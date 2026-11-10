@@ -189,4 +189,5 @@
 /* 0xAC */ DEFINE_SCENE(sounds_276_scene, none, SCENE_SOUNDS_276, SDC_DEFAULT, 0, 0) // project 52760276-0276-4000-8000-000000000276 name sounds_276
 /* 0xAD */ DEFINE_SCENE(boat_docks_282_scene, none, SCENE_BOAT_DOCKS_282, SDC_DEFAULT, 0, 0) // project 8a0dd776-0163-40b3-b9fe-a6176850128e name boat_docks_282
 /* 0xAE */ DEFINE_SCENE(tempor_tantrum_scene, none, SCENE_TEMPOR_TANTRUM, SDC_DEFAULT, 0, 0) // world tempor_tantrum_289 name tempor_tantrum
+/* 0xAF */ DEFINE_SCENE(scene_314_rs_npc_line_up_scene, none, SCENE_SCENE_314_RS_NPC_LINE_UP, SDC_DEFAULT, 0, 0) // project a3140000-0314-4000-8000-000000000314 name scene_314_rs_npc_line_up
 // END GRID TOOL EXPORTS
