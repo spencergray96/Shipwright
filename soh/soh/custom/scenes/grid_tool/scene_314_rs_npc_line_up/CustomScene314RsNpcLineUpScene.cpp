@@ -191,6 +191,9 @@ extern "C" void CustomScene314RsNpcLineUpScene_InitRoom(PlayState* play, RoomCon
         // HAND EDIT (sturdy-bassoon#314 slice 3, idle): the Man, idling, one tile from the Hylian man (x 20), so the
         // two idles are side by side. Every Rs_NpcModel 3106 idles; this one is placed for the comparison.
         { 0, { 60, 0, -20 }, { 0, -32768, 0 }, 3106 },
+        // HAND EDIT (sturdy-bassoon#314 slice 3, walk): a Man patrolling 7 tiles (rot.x) along -x (yaw 0xC000) from x -160 to
+        // -440, on the empty floor left of the line-up, so a view from (-300, -300) sees him side on, 200 away.
+        { 0, { -160, 0, -100 }, { 7, -16384, 0 }, 3106 },
     };
     for (size_t i = 2; i < ARRAY_COUNT(sLineUpHylians); i++) {
         sLineUpHylians[i].id = (s16)ActorDB::Instance->RetrieveId("Rs_NpcModel");

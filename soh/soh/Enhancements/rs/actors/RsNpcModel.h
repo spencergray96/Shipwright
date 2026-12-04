@@ -28,16 +28,38 @@
 // is the same in every pose) and then copy 0's pose, in the list's own space under the actor's matrix, picked by
 // RsAnimProp_PoseAt on the bake's clock: a boat facility's way (RsBoat.c, RsBoat_FacilityPose), so `animprop pose`
 // forces it too. The pose is picked once a 20 Hz tick, in Draw, not per rendered frame.
+//
+// THE WALK (#314 slice 3): a row whose rot.x is N (1..) patrols: it walks N tiles along its yaw, stands, turns
+// round, walks back, stands, and so on. Walking it draws a second archive, `rs_npc_<id>_walk` (the kind's walk
+// sequence as a flipbook, a row of its own: rs-props.json's npc-<name>-<id>-walk), and standing the idle. Each
+// sequence plays from its own start, counted from the switch, as the client restarts an NPC's movement sequence.
+// It moves at RS's walking speed, one tile an RS game tick (600 ms), and turns while it walks, as RS's NPCs do.
+// The pose is still picked once a tick: the bake clock's flip heads (RsAnimProp.h, WHERE THE POSE IS PICKED) run
+// from the scene's start, not from a switch. A walk frame is 120 ms, so a tick pick holds it 100 or 150 ms.
 
 #include "z64actor.h"
 
 // The kind's scale over the room's: rs-props.json's unitsPerTile for an npc row (160) over 40.
 #define RS_NPC_MODEL_SCALE 4.0f
 
+// RS's walk: one 128-unit tile a 600 ms game tick, in OoT units (40 a tile) a 20 Hz tick.
+#define RS_NPC_MODEL_WALK_SPEED (40.0f * 0.05f / 0.6f)
+// How long a patroller stands at each end: four RS game ticks.
+#define RS_NPC_MODEL_STAND_SECONDS 2.4
+// Its turn, a 20 Hz tick: a half turn in about 0.4 s.
+#define RS_NPC_MODEL_TURN_STEP 0x1000
+
 typedef struct RsNpcModel {
     /* 0x0000 */ Actor actor;
-    /* */ char list[64]; // the archive list's path
-    /* */ s16 pose;      // the idle pose last drawn, -1 none (a still kind, or nothing drawn yet)
+    /* */ char list[64];     // the archive list's path
+    /* */ char walkList[64]; // the walk's list, "" for a row that stands
+    /* */ s16 pose;          // the pose last drawn, -1 none (a still kind, or nothing drawn yet)
+    /* */ s16 walking;       // 1 while it walks (the walk list draws), 0 standing
+    /* */ s16 tiles;         // rot.x: the patrol's length in tiles, 0 none
+    /* */ s16 leg;           // 0 out along the home yaw, 1 back
+    /* */ s16 targetYaw;     // the yaw it turns to as it walks
+    /* */ f32 travelled;     // along this leg, OoT units
+    /* */ f64 seqStart;      // the bake clock when the drawn sequence began
 } RsNpcModel;
 
 #endif // SOH_RS_NPC_MODEL_ACTOR_H
