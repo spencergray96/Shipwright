@@ -14,7 +14,8 @@
     0,
     0
    ],
-   "rot": 0
+   "rot": 0,
+   "flipbook": true
   }
  ]
 }
