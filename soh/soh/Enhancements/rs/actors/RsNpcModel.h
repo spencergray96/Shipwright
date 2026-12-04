@@ -22,6 +22,12 @@
 // is where its feet stand.
 //
 // THE LIGHTS: ACTOR_FLAG_IGNORE_POINTLIGHTS, Rs_AnimProp's, so it is lit as the room's baked copy beside it is.
+//
+// THE IDLE (#314 slice 3): when the list's kind is a flipbook (its row's stand sequence, every frame), the
+// generator wrote its pose lists and `<list>.anim` as it does for a boat's facility. The actor draws the list (what
+// is the same in every pose) and then copy 0's pose, in the list's own space under the actor's matrix, picked by
+// RsAnimProp_PoseAt on the bake's clock: a boat facility's way (RsBoat.c, RsBoat_FacilityPose), so `animprop pose`
+// forces it too. The pose is picked once a 20 Hz tick, in Draw, not per rendered frame.
 
 #include "z64actor.h"
 
@@ -31,6 +37,7 @@
 typedef struct RsNpcModel {
     /* 0x0000 */ Actor actor;
     /* */ char list[64]; // the archive list's path
+    /* */ s16 pose;      // the idle pose last drawn, -1 none (a still kind, or nothing drawn yet)
 } RsNpcModel;
 
 #endif // SOH_RS_NPC_MODEL_ACTOR_H
