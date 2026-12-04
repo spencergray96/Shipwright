@@ -1,0 +1,20 @@
+{
+ "format": 2,
+ "scene": "rs_npc",
+ "list": "objects/rs_props/rs_npc_4626/props",
+ "kinds": {
+  "npc-cook-4626": "rs_npc_4626"
+ },
+ "props": [
+  {
+   "id": "npc",
+   "kind": "npc-cook-4626",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "rot": 0
+  }
+ ]
+}

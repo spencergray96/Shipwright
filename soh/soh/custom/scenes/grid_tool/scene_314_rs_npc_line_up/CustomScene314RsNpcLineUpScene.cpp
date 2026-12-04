@@ -170,10 +170,19 @@ extern "C" void CustomScene314RsNpcLineUpScene_InitRoom(PlayState* play, RoomCon
     // v1 scope has no actor/NPC placement - only Link spawns, via linkActorEntry above.
     // HAND EDIT (sturdy-bassoon#314 slice 2): a Hylian man (En_Hy type 10, BOJ, the standing one in blue) and woman (type 8, CNE), no path
     // (index 15), standing in the line-up and facing Link's spawn.
+    // HAND EDIT (sturdy-bassoon#314, face detail): Rs_NpcModel copies of the Man, the Cook and the goblin, each one
+    // tile (40) to +x of its baked twin, so a view from Link's spawn has the actor copy on the left of each pair. The
+    // actor has no compile-time id: ActorDB gives it one, so the rows' ids are filled in here, every load.
     static ActorEntry sLineUpHylians[] = {
         { ACTOR_EN_HY, { 20, 0, -20 }, { 0, -32768, 0 }, (15 << 7) | 10 },
         { ACTOR_EN_HY, { -140, 0, -20 }, { 0, -32768, 0 }, (15 << 7) | 8 },
+        { 0, { 220, 0, -20 }, { 0, -32768, 0 }, 3106 },
+        { 0, { 300, 0, -20 }, { 0, -32768, 0 }, 4626 },
+        { 0, { -20, 0, -20 }, { 0, -32768, 0 }, 3029 },
     };
+    for (size_t i = 2; i < ARRAY_COUNT(sLineUpHylians); i++) {
+        sLineUpHylians[i].id = (s16)ActorDB::Instance->RetrieveId("Rs_NpcModel");
+    }
     play->numSetupActors = ARRAY_COUNT(sLineUpHylians);
     play->setupActorList = sLineUpHylians;
 

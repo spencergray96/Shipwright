@@ -1,0 +1,20 @@
+{
+ "format": 2,
+ "scene": "rs_npc",
+ "list": "objects/rs_props/rs_npc_3029/props",
+ "kinds": {
+  "npc-goblin-3029": "rs_npc_3029"
+ },
+ "props": [
+  {
+   "id": "npc",
+   "kind": "npc-goblin-3029",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "rot": 0
+  }
+ ]
+}
