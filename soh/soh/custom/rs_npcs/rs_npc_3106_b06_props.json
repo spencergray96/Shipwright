@@ -1,0 +1,20 @@
+{
+ "format": 2,
+ "scene": "rs_npc",
+ "list": "objects/rs_props/rs_npc_3106_b06/props",
+ "kinds": {
+  "npc-man-3106-b06": "rs_npc_3106_b06"
+ },
+ "props": [
+  {
+   "id": "npc",
+   "kind": "npc-man-3106-b06",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "rot": 0
+  }
+ ]
+}
