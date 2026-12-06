@@ -1,0 +1,21 @@
+{
+ "format": 2,
+ "scene": "rs_npc",
+ "list": "objects/rs_props/rs_npc_12250_extra4/props",
+ "kinds": {
+  "npc-axe-12250-10383": "rs_npc_12250_10383"
+ },
+ "props": [
+  {
+   "id": "npc",
+   "kind": "npc-axe-12250-10383",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "rot": 0,
+   "flipbook": true
+  }
+ ]
+}

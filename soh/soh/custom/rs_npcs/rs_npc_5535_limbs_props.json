@@ -1,0 +1,30 @@
+{
+ "format": 2,
+ "scene": "rs_npc",
+ "list": "objects/rs_props/rs_npc_5535_limbs/props",
+ "kinds": {
+  "npc-tentacle-5535": "rs_npc_5535"
+ },
+ "limbs": {
+  "sequences": {
+   "stand": "npc-tentacle-5535",
+   "attack": "npc-tentacle-5535-3618",
+   "defend": "npc-tentacle-5535-3619",
+   "death": "npc-tentacle-5535-3620",
+   "emerge": "npc-tentacle-5535-3860"
+  },
+  "blend": true
+ },
+ "props": [
+  {
+   "id": "npc",
+   "kind": "npc-tentacle-5535",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "rot": 0
+  }
+ ]
+}

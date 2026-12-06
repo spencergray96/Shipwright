@@ -7,7 +7,11 @@
  },
  "limbs": {
   "sequences": {
-   "stand": "npc-goblin-3029"
+   "stand": "npc-goblin-3029",
+   "walk": "npc-goblin-3029-walk",
+   "attack": "npc-goblin-3029-6184",
+   "defend": "npc-goblin-3029-6183",
+   "death": "npc-goblin-3029-6182"
   },
   "blend": true
  },

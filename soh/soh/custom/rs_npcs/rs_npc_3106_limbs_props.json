@@ -8,7 +8,10 @@
  "limbs": {
   "sequences": {
    "stand": "npc-man-3106",
-   "walk": "npc-man-3106-walk"
+   "walk": "npc-man-3106-walk",
+   "attack": "npc-man-3106-422",
+   "defend": "npc-man-3106-424",
+   "death": "npc-man-3106-836"
   },
   "blend": true
  },

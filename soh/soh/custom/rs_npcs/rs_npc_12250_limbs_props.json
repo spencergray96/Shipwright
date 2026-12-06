@@ -1,0 +1,30 @@
+{
+ "format": 2,
+ "scene": "rs_npc",
+ "list": "objects/rs_props/rs_npc_12250_limbs/props",
+ "kinds": {
+  "npc-axe-12250": "rs_npc_12250"
+ },
+ "limbs": {
+  "sequences": {
+   "stand": "npc-axe-12250",
+   "extra1": "npc-axe-12250-10379",
+   "extra2": "npc-axe-12250-10381",
+   "extra3": "npc-axe-12250-10382",
+   "extra4": "npc-axe-12250-10383"
+  },
+  "blend": true
+ },
+ "props": [
+  {
+   "id": "npc",
+   "kind": "npc-axe-12250",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "rot": 0
+  }
+ ]
+}

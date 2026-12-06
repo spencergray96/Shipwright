@@ -1,0 +1,21 @@
+{
+ "format": 2,
+ "scene": "rs_npc",
+ "list": "objects/rs_props/rs_npc_494_attack/props",
+ "kinds": {
+  "npc-kraken-494-3991": "rs_npc_494_3991"
+ },
+ "props": [
+  {
+   "id": "npc",
+   "kind": "npc-kraken-494-3991",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "rot": 0,
+   "flipbook": true
+  }
+ ]
+}

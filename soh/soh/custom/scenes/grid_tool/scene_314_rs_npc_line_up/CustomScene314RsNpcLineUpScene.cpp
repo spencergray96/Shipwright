@@ -179,15 +179,12 @@ extern "C" void CustomScene314RsNpcLineUpScene_InitRoom(PlayState* play, RoomCon
         { 0, { 220, 0, -20 }, { 0, -32768, 0 }, 3106 },
         { 0, { 300, 0, -20 }, { 0, -32768, 0 }, 4626 },
         { 0, { -20, 0, -20 }, { 0, -32768, 0 }, 3029 },
-        // HAND EDIT (sturdy-bassoon#314 step 2, brightness): a row three tiles nearer the spawn, each NPC twice, from
-        // Link's left to right at palette brightness 0.7 (the kinds' own, the owner's pick) and 0.6 (z rotation 6:
-        // Rs_NpcModel's trial build), kept for a later look against darker surroundings. World x falls to Link's right.
+        // HAND EDIT (sturdy-bassoon#314 step 2, brightness): a row three tiles nearer the spawn at the kinds' own palette
+        // brightness, 0.7 (the owner's pick, 2026-12-04). The 0.6 copies that stood between them are gone; a trial build
+        // comes back with brightness_trial.py and a z rotation of 6 (Rs_NpcModel's trial route).
         { 0, { 340, 0, -140 }, { 0, -32768, 0 }, 3106 },
-        { 0, { 260, 0, -140 }, { 0, -32768, 6 }, 3106 },
         { 0, { 180, 0, -140 }, { 0, -32768, 0 }, 4626 },
-        { 0, { 100, 0, -140 }, { 0, -32768, 6 }, 4626 },
         { 0, { 20, 0, -140 }, { 0, -32768, 0 }, 3029 },
-        { 0, { -60, 0, -140 }, { 0, -32768, 6 }, 3029 },
         // HAND EDIT (sturdy-bassoon#314 slice 3, idle): the Man, idling, one tile from the Hylian man (x 20), so the
         // two idles are side by side. Every Rs_NpcModel 3106 idles; this one is placed for the comparison.
         { 0, { 60, 0, -20 }, { 0, -32768, 0 }, 3106 },
@@ -197,19 +194,51 @@ extern "C" void CustomScene314RsNpcLineUpScene_InitRoom(PlayState* play, RoomCon
         // HAND EDIT (sturdy-bassoon#314 slice 3, limbs): the limb route (rot.z 1) beside each flipbook, a row at z 50
         // before the wall behind the line-up, each pair limbs at the lower x and the flipbook a tile to +x. They face -z, so a view
         // from the front row (z -20) facing +z (yaw 0) sees their faces.
-        { 0, { 360, 0, 50 }, { 0, -32768, 1 }, 3106 },
-        { 0, { 400, 0, 50 }, { 0, -32768, 0 }, 3106 },
+        { 0, { 360, 0, 50 }, { 0, -32768, 0x100 | 1 }, 3106 },
+        { 0, { 400, 0, 50 }, { 0, -32768, 0x100 | 0 }, 3106 },
         { 0, { 240, 0, 50 }, { 0, -32768, 1 }, 4626 },
         { 0, { 280, 0, 50 }, { 0, -32768, 0 }, 4626 },
-        { 0, { 120, 0, 50 }, { 0, -32768, 1 }, 3029 },
-        { 0, { 160, 0, 50 }, { 0, -32768, 0 }, 3029 },
+        { 0, { 120, 0, 50 }, { 0, -32768, 0x100 | 1 }, 3029 },
+        { 0, { 160, 0, 50 }, { 0, -32768, 0x100 | 0 }, 3029 },
         // and limbs without the blend (rot.z 2: RS's own frame steps, frame interpolation's lerp only), a tile to -x
         // of each blending copy: seen from the front, flipbook, blending limbs, stepped limbs, left to right.
-        { 0, { 320, 0, 50 }, { 0, -32768, 2 }, 3106 },
+        { 0, { 320, 0, 50 }, { 0, -32768, 0x100 | 2 }, 3106 },
         { 0, { 200, 0, 50 }, { 0, -32768, 2 }, 4626 },
-        { 0, { 80, 0, 50 }, { 0, -32768, 2 }, 3029 },
+        { 0, { 80, 0, 50 }, { 0, -32768, 0x100 | 2 }, 3029 },
         // and a limb Man patrolling beside the flipbook one, a tile and a half nearer the spawn.
         { 0, { -160, 0, -160 }, { 7, -16384, 1 }, 3106 },
+        // HAND EDIT (sturdy-bassoon#314, the other sequences): the Man's and the goblin's three copies above carry
+        // 0x100 in rot.z, Rs_NpcModel's SHOWCASE: stand, attack, stand, defend, stand, death, on one shared clock. And
+        // the monsters, off the floor: they are bigger than any free patch of it (the kraken's frames reach x -123..160
+        // and z -146..130 facing -z, the tentacle's 130 x 220, the whirlpool's 260 across; the floor behind the wall
+        // is 200 deep). The actor has no gravity, so they stand in the air past the edge. All in the showcase but the
+        // whirlpool, from the left of a view toward them: flipbook, blending limbs, stepped limbs.
+        // The kraken boss (494), past the back edge (z 320), facing -z, 340 apart: seen whole from the back strip,
+        // about (0, 0, 250) facing +z, over the wall at z 120.
+        { 0, { 340, 0, 640 }, { 0, -32768, 0x100 | 0 }, 494 },
+        { 0, { 0, 0, 640 }, { 0, -32768, 0x100 | 1 }, 494 },
+        { 0, { -340, 0, 640 }, { 0, -32768, 0x100 | 2 }, 494 },
+        // The Enormous Tentacle of its lair (5535) and the Whirlpool the boss waits as (496), idling, past the -x edge
+        // (x -480), facing +x, 320 out so a first-person view from the edge, about (-470, 0, 60) facing -x, takes in
+        // all three tentacles.
+        { 0, { -800, 0, 240 }, { 0, 16384, 0x100 | 0 }, 5535 },
+        { 0, { -800, 0, 80 }, { 0, 16384, 0x100 | 1 }, 5535 },
+        { 0, { -800, 0, -80 }, { 0, 16384, 0x100 | 2 }, 5535 },
+        { 0, { -760, 0, -300 }, { 0, 16384, 0 }, 496 },
+        // HAND EDIT (sturdy-bassoon#314, skeletal): Vardorvis and his pieces, on RS's skeletal animation, so on limbs
+        // only (no flipbook): on the front floor behind the spawn, facing +z, so a view from z -150 facing -z sees
+        // them: from the left, Vardorvis blending and stepped, his Head, the Large Tendril, the tendril with an axe,
+        // and his flying axe (classic frames) as a flipbook and on limbs. The tendril that rises under the player
+        // (loc 47602, played from its spot animations; a LOC id where the others are NPC ids) at x -50. All in the
+        // showcase.
+        { 0, { -400, 0, -290 }, { 0, 0, 0x100 | 1 }, 12224 },
+        { 0, { -300, 0, -290 }, { 0, 0, 0x100 | 2 }, 12224 },
+        { 0, { -200, 0, -290 }, { 0, 0, 0x100 | 1 }, 12226 },
+        { 0, { -50, 0, -290 }, { 0, 0, 0x100 | 1 }, (s16)47602 },
+        { 0, { 110, 0, -290 }, { 0, 0, 0x100 | 1 }, 12225 },
+        { 0, { 250, 0, -290 }, { 0, 0, 0x100 | 1 }, 12229 },
+        { 0, { 370, 0, -290 }, { 0, 0, 0x100 | 0 }, 12250 },
+        { 0, { 440, 0, -290 }, { 0, 0, 0x100 | 1 }, 12250 },
     };
     for (size_t i = 2; i < ARRAY_COUNT(sLineUpHylians); i++) {
         sLineUpHylians[i].id = (s16)ActorDB::Instance->RetrieveId("Rs_NpcModel");

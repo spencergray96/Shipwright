@@ -1,0 +1,21 @@
+{
+ "format": 2,
+ "scene": "rs_npc",
+ "list": "objects/rs_props/rs_npc_5535_emerge/props",
+ "kinds": {
+  "npc-tentacle-5535-3860": "rs_npc_5535_3860"
+ },
+ "props": [
+  {
+   "id": "npc",
+   "kind": "npc-tentacle-5535-3860",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "rot": 0,
+   "flipbook": true
+  }
+ ]
+}

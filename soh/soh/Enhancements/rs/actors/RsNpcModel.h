@@ -1,9 +1,9 @@
 #ifndef SOH_RS_NPC_MODEL_ACTOR_H
 #define SOH_RS_NPC_MODEL_ACTOR_H
 
-// Rs_NpcModel (sturdy-bassoon#314, a discovery spike): one RS NPC still, drawn from its own archive under the
-// actor's matrix. Nothing else: no dialogue, no collision, no animation. The quest-giver (Rs_Npc) still draws
-// its signpost; whether it should draw this instead is the owner's call, not this spike's.
+// Rs_NpcModel (sturdy-bassoon#314): one RS NPC, drawn and animated from its own archive under the actor's matrix
+// (sturdy-bassoon docs/reference/RS_NPCS.md). It has no dialogue and no collision: a quest-giver (Rs_Npc) whose
+// definition names an rsModel spawns one as its child and keeps the talk, the collider and the shadow (RsNpc.c).
 //
 // WHY AN ACTOR AND NOT THE ROOM'S BAKE: a baked prop's vertices are whole OoT units in the room, and an NPC's face
 // detail is 1 to 3 RS units deep (3.2 RS units to one OoT unit), so the nose, the mouth and the eyes round flat.
@@ -51,6 +51,24 @@
 // overrides every NPC's, and `default` hands each its own back; it is not saved and not in any menu, by the owner's
 // decision: a player-facing switch would blur which NPCs were left out of the default on purpose.
 
+//
+// THE OTHER SEQUENCES (#314, after #321): an NPC plays more than stand and walk - an attack, a defend, a death, and
+// for a monster whatever else its skeleton carries. Each is a NAME, the same on both routes: on limbs a table in the
+// limb archive (`<list>.<name>.limbs`, the limb list's `sequences` key), on the flipbook an archive of its own
+// (`rs_npc_<id>_<name>`; the stand's is `rs_npc_<id>`). The names, in RsNpcModel.c's kSeqNames: stand and walk loop;
+// death plays once and holds its last frame; every other plays once and goes back to stand (or walk, walking).
+// `rsnpc play <idx|all> <name>` starts one.
+//
+// THE SHOWCASE: a placement whose rot.z carries RS_NPC_MODEL_SHOWCASE (on top of its route) plays every sequence it
+// has in turn - stand, attack, stand, defend, stand, death, ... - one RS_NPC_MODEL_SHOWCASE_SLOT a step on the bake's
+// clock from the scene's start. The clock is shared, so the flipbook, blending and stepped copies of one NPC switch
+// together, for the owner's side-by-side look.
+//
+// THE CROSS-FADE (the owner's ask, 2026-12-05): on a blending limb copy a switch of sequence does not jump - the old
+// sequence's matrices, still running on their own clock, are blended into the new one's over gRsNpcCrossFade
+// seconds (0.25 by default; `rsnpc fade <s>|default`, 0 is off), eased in and out. A stepped copy (rot.z 2, or the
+// console's `blend off`) switches as RS does, at once; the flipbook cannot blend two meshes and switches at once too.
+
 #include "z64actor.h"
 
 // The kind's scale over the room's: rs-props.json's unitsPerTile for an npc row (160) over 40.
@@ -83,10 +101,27 @@ typedef struct RsNpcLimbs {
 // The console's override of every NPC's blend (WHETHER IT BLENDS): -1 each its own, 0 none blends, 1 every one does.
 extern s32 gRsNpcLimbBlendOverride;
 
+// THE CROSS-FADE's length in seconds, 0 off; the console's `rsnpc fade`. Not saved.
+#define RS_NPC_MODEL_CROSS_FADE_DEFAULT 0.25f
+extern f32 gRsNpcCrossFade;
+
+// THE CULL (sturdy-bassoon#314 perf): the actor's cull volume is sized from its own model, not vanilla's 350-unit
+// default, so an NPC out of view is not drawn - a line-up of 36 spent ~1.5 ms a frame on NPCs behind the camera. The
+// radius is the farthest rest-pose vertex from the origin (RsVehicleDeck_ArchiveReach, at the drawn scale) times this
+// margin, for the poses that reach past the rest: across the #314 NPCs the farthest frame is 1.0-1.3x the rest's, the
+// flying axe's 1.64x. Too tight and a limb at the screen's edge drops out; too loose only culls less.
+// Only the draw is culled: the actor registers ACTOR_FLAG_UPDATE_CULLING_DISABLED (RsActors.cpp), so out of view it
+// still updates - a patroller keeps walking - where vanilla's volume would pause its Update too.
+#define RS_NPC_MODEL_CULL_MARGIN 2.0f
+
+// THE SHOWCASE: the rot.z bit, and one step's length in seconds.
+#define RS_NPC_MODEL_SHOWCASE 0x100
+#define RS_NPC_MODEL_SHOWCASE_SLOT 5.0
+#define RS_NPC_MODEL_SEQ_NAME 16
+
 typedef struct RsNpcModel {
     /* 0x0000 */ Actor actor;
-    /* */ char list[64];     // the archive list's path
-    /* */ char walkList[64]; // the walk's list, "" for a row that stands
+    /* */ char list[64];     // the archive list's path (the stand's, on the flipbook)
     /* */ s16 pose;          // the pose last drawn, -1 none (a still kind, or nothing drawn yet)
     /* */ s16 walking;       // 1 while it walks (the walk list draws), 0 standing
     /* */ s16 tiles;         // rot.x: the patrol's length in tiles, 0 none
@@ -95,7 +130,20 @@ typedef struct RsNpcModel {
     /* */ f32 travelled;     // along this leg, OoT units
     /* */ f64 seqStart;      // the bake clock when the drawn sequence began
     /* */ s16 limbs;         // the limb route (THE LIMBS): 0 off, 1 blending RS frames, 2 RS's own steps
+    /* */ s16 showcase;      // 1: THE SHOWCASE
+    /* */ s16 showStep;      // the showcase step last applied, -1 none
+    /* */ s16 trial;         // a brightness trial's rot.z low byte (3..255; 6 draws rs_npc_<id>_b06), 0 none: its stand only
+    /* */ char seq[RS_NPC_MODEL_SEQ_NAME];     // the sequence it plays (THE OTHER SEQUENCES)
+    /* */ char prevSeq[RS_NPC_MODEL_SEQ_NAME]; // the one it is fading from, "" none (THE CROSS-FADE)
+    /* */ f64 prevStart;     // prevSeq's own start
 } RsNpcModel;
+
+// THE OTHER SEQUENCES: switch to `name` now (1), or 0 when this copy has no such sequence. From the console.
+s32 RsNpcModel_Play(RsNpcModel* npc, const char* name);
+// Whether this copy has sequence `name`: a limb table, or a flipbook archive.
+s32 RsNpcModel_Has(const RsNpcModel* npc, const char* name);
+// Its sequences, in kSeqNames' order, joined with ',' into `out` (the console's status).
+void RsNpcModel_ListSeqs(const RsNpcModel* npc, char* out, size_t size);
 
 // WHETHER IT BLENDS, for a limb copy: its own choice (OwnBlends) and what it draws now, the console's override over
 // it. 0 for a copy not on limbs or with no table.

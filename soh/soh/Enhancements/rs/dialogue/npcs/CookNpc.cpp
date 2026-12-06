@@ -108,7 +108,8 @@ const RsDialogueRule sCookRules[] = {
 };
 
 const RsNpcDef sCook = {
-    NPC_COOK, QUEST_TIER_PROD, "cook", "The Cook", sCookRules, 6,
+    NPC_COOK, QUEST_TIER_PROD, "cook", "The Cook", sCookRules, 6, nullptr, 0,
+    4626, // THE MODEL (#314): RS's Cook, on the limb route; z-targeted at an RS human's head
 };
 
 // RsNpc_Register is idempotent for the same pointer, which is what makes a ShipInit "*" re-run safe.

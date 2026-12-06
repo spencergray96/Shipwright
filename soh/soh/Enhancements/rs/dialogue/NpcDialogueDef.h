@@ -314,6 +314,13 @@ typedef struct RsNpcDef {
     // every definition written before #96 meant.
     const RsDialogueNode* nodes;
     int32_t nodeCount; // [0, RS_DIALOGUE_MAX_NODES]; every node must be REACHABLE
+
+    // THE MODEL (sturdy-bassoon#314), also safe to append: 0 draws the signpost. Otherwise the RS NPC id whose
+    // limb archive (`rs_npc_<id>_limbs`) the quest-giver stands in, drawn by an Rs_NpcModel it spawns (RsNpc.c).
+    int32_t rsModel;
+    // Its z-target point over its feet, OoT units: 0 is the default, an RS human's head (RS_NPC_FOCUS_HUMAN) when it
+    // has a model and vanilla's 30 when it has none. Set it for a character whose head is not an RS human's.
+    float focusHeight;
 } RsNpcDef;
 
 #define RS_DIALOGUE_MAX_RULES 32

@@ -1,0 +1,21 @@
+{
+ "format": 2,
+ "scene": "rs_npc",
+ "list": "objects/rs_props/rs_npc_5535_death/props",
+ "kinds": {
+  "npc-tentacle-5535-3620": "rs_npc_5535_3620"
+ },
+ "props": [
+  {
+   "id": "npc",
+   "kind": "npc-tentacle-5535-3620",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "rot": 0,
+   "flipbook": true
+  }
+ ]
+}
