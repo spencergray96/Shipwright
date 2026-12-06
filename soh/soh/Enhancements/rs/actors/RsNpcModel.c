@@ -270,6 +270,21 @@ static s32 RsNpcModel_Pose(const ArchivePropsAnimCopy* copy, f64 since, s32 mode
                                                                       total > 0 ? total : 1, mode)));
 }
 
+// The last frame of a table in which some label still has a body (a 3x3 part that does not squash space to nothing).
+static s32 RsNpcModel_LastLiveFrame(const RsNpcLimbs* t) {
+    for (s32 k = t->frames - 1; k > 0; k--) {
+        for (s32 i = 0; i < t->slots; i++) {
+            const f32* m = &t->m[(k * t->slots + i) * 12];
+            const f32 det = m[0] * (m[5] * m[10] - m[6] * m[9]) - m[1] * (m[4] * m[10] - m[6] * m[8]) +
+                            m[2] * (m[4] * m[9] - m[5] * m[8]);
+            if (fabsf(det) > 1e-3f) {
+                return k;
+            }
+        }
+    }
+    return 0;
+}
+
 // THE LIMBS: one sequence's label matrices now, into `out` (12 floats a slot, the table's row-major 3x4). Frame k and
 // k + 1 blended by the time into k when `blend`, from `since` in the sequence's mode; a forced pose is that frame
 // alone, the rest pose the identity.
@@ -300,6 +315,18 @@ static void RsNpcModel_SeqMatrices(const RsNpcLimbs* t, f64 since, s32 mode, s32
         frac = blend ? (f32)(cycle / (t->cycles[k] > 0 ? t->cycles[k] : 1)) : 0.0f;
         // A looping sequence blends its last frame into its first; a one-shot's last frame blends into nothing.
         next = (k + 1 < t->frames) ? k + 1 : (mode == 0 ? 0 : k);
+        if (mode == 2) {
+            // A death holds its last frame - but RS ends some deaths on the model collapsed to nothing (the despawn,
+            // the goblin's 6182): hold the last frame that has a body instead, as the flipbook row, which leaves
+            // that frame out, does.
+            const s32 live = RsNpcModel_LastLiveFrame(t);
+            if (k >= live) {
+                k = next = live;
+                frac = 0.0f;
+            } else if (next > live) {
+                next = live;
+            }
+        }
     }
     for (s32 i = 0; i < t->slots; i++) {
         const f32* a = &t->m[(k * t->slots + i) * 12];
@@ -310,7 +337,7 @@ static void RsNpcModel_SeqMatrices(const RsNpcLimbs* t, f64 since, s32 mode, s32
     }
 }
 
-#define RS_NPC_MAX_SLOTS 256
+#define RS_NPC_MAX_SLOTS 1024 // Vardorvis is 390 weight sets (skeletal): 390 Mtx, ~1,560 of POLY_OPA's 32,768 16-byte words
 static f32 sMatNow[RS_NPC_MAX_SLOTS * 12];
 static f32 sMatPrev[RS_NPC_MAX_SLOTS * 12];
 

@@ -223,6 +223,20 @@ extern "C" void CustomScene314RsNpcLineUpScene_InitRoom(PlayState* play, RoomCon
         { 0, { -210, 0, 260 }, { 0, -32768, 0x100 | 1 }, 5535 },
         { 0, { -320, 0, 260 }, { 0, -32768, 0x100 | 2 }, 5535 },
         { 0, { -420, 0, 260 }, { 0, -32768, 0 }, 496 },
+        // HAND EDIT (sturdy-bassoon#314, skeletal): Vardorvis and his pieces, on RS's skeletal animation, so on limbs
+        // only (no flipbook): on the front floor behind the spawn, facing +z, so a view from z -150 facing -z sees
+        // them: from the left, Vardorvis blending and stepped, his Head, the Large Tendril, the tendril with an axe,
+        // and his flying axe (classic frames) as a flipbook and on limbs. The tendril that rises under the player
+        // (loc 47602, played from its spot animations; a LOC id where the others are NPC ids) at x -50. All in the
+        // showcase.
+        { 0, { -400, 0, -290 }, { 0, 0, 0x100 | 1 }, 12224 },
+        { 0, { -300, 0, -290 }, { 0, 0, 0x100 | 2 }, 12224 },
+        { 0, { -200, 0, -290 }, { 0, 0, 0x100 | 1 }, 12226 },
+        { 0, { -50, 0, -290 }, { 0, 0, 0x100 | 1 }, (s16)47602 },
+        { 0, { 110, 0, -290 }, { 0, 0, 0x100 | 1 }, 12225 },
+        { 0, { 250, 0, -290 }, { 0, 0, 0x100 | 1 }, 12229 },
+        { 0, { 370, 0, -290 }, { 0, 0, 0x100 | 0 }, 12250 },
+        { 0, { 440, 0, -290 }, { 0, 0, 0x100 | 1 }, 12250 },
     };
     for (size_t i = 2; i < ARRAY_COUNT(sLineUpHylians); i++) {
         sLineUpHylians[i].id = (s16)ActorDB::Instance->RetrieveId("Rs_NpcModel");

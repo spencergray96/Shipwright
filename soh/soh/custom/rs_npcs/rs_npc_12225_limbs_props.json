@@ -1,0 +1,28 @@
+{
+ "format": 2,
+ "scene": "rs_npc",
+ "list": "objects/rs_props/rs_npc_12225_limbs/props",
+ "kinds": {
+  "npc-large-tendril-12225": "rs_npc_12225"
+ },
+ "limbs": {
+  "sequences": {
+   "stand": "npc-large-tendril-12225#stand",
+   "emerge": "npc-large-tendril-12225#emerge",
+   "attack": "npc-large-tendril-12225#attack"
+  },
+  "blend": true
+ },
+ "props": [
+  {
+   "id": "npc",
+   "kind": "npc-large-tendril-12225",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "rot": 0
+  }
+ ]
+}

@@ -1,0 +1,32 @@
+{
+ "format": 2,
+ "scene": "rs_npc",
+ "list": "objects/rs_props/rs_npc_47602_limbs/props",
+ "kinds": {
+  "tendril-47602": "rs_47602"
+ },
+ "limbs": {
+  "sequences": {
+   "stand": "tendril-47602#stand",
+   "emerge": "tendril-47602#emerge",
+   "death": "tendril-47602#death",
+   "extra1": "tendril-47602#extra1",
+   "extra2": "tendril-47602#extra2",
+   "extra3": "tendril-47602#extra3",
+   "extra4": "tendril-47602#extra4"
+  },
+  "blend": true
+ },
+ "props": [
+  {
+   "id": "npc",
+   "kind": "tendril-47602",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "rot": 0
+  }
+ ]
+}
