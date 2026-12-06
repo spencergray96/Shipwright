@@ -1,9 +1,9 @@
 #ifndef SOH_RS_NPC_MODEL_ACTOR_H
 #define SOH_RS_NPC_MODEL_ACTOR_H
 
-// Rs_NpcModel (sturdy-bassoon#314, a discovery spike): one RS NPC still, drawn from its own archive under the
-// actor's matrix. Nothing else: no dialogue, no collision, no animation. The quest-giver (Rs_Npc) still draws
-// its signpost; whether it should draw this instead is the owner's call, not this spike's.
+// Rs_NpcModel (sturdy-bassoon#314): one RS NPC, drawn and animated from its own archive under the actor's matrix
+// (sturdy-bassoon docs/reference/RS_NPCS.md). It has no dialogue and no collision: a quest-giver (Rs_Npc) whose
+// definition names an rsModel spawns one as its child and keeps the talk, the collider and the shadow (RsNpc.c).
 //
 // WHY AN ACTOR AND NOT THE ROOM'S BAKE: a baked prop's vertices are whole OoT units in the room, and an NPC's face
 // detail is 1 to 3 RS units deep (3.2 RS units to one OoT unit), so the nose, the mouth and the eyes round flat.
@@ -132,7 +132,7 @@ typedef struct RsNpcModel {
     /* */ s16 limbs;         // the limb route (THE LIMBS): 0 off, 1 blending RS frames, 2 RS's own steps
     /* */ s16 showcase;      // 1: THE SHOWCASE
     /* */ s16 showStep;      // the showcase step last applied, -1 none
-    /* */ s16 trial;         // a brightness trial's rot.z (3..99), 0 none: its stand only
+    /* */ s16 trial;         // a brightness trial's rot.z low byte (3..255; 6 draws rs_npc_<id>_b06), 0 none: its stand only
     /* */ char seq[RS_NPC_MODEL_SEQ_NAME];     // the sequence it plays (THE OTHER SEQUENCES)
     /* */ char prevSeq[RS_NPC_MODEL_SEQ_NAME]; // the one it is fading from, "" none (THE CROSS-FADE)
     /* */ f64 prevStart;     // prevSeq's own start
