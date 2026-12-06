@@ -1,0 +1,32 @@
+{
+ "format": 2,
+ "scene": "rs_npc",
+ "list": "objects/rs_props/rs_npc_494_limbs/props",
+ "kinds": {
+  "npc-kraken-494": "rs_npc_494"
+ },
+ "limbs": {
+  "sequences": {
+   "stand": "npc-kraken-494",
+   "attack": "npc-kraken-494-3991",
+   "defend": "npc-kraken-494-3990",
+   "death": "npc-kraken-494-3993",
+   "emerge": "npc-kraken-494-7135",
+   "extra1": "npc-kraken-494-3992",
+   "extra2": "npc-kraken-494-13244"
+  },
+  "blend": true
+ },
+ "props": [
+  {
+   "id": "npc",
+   "kind": "npc-kraken-494",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "rot": 0
+  }
+ ]
+}

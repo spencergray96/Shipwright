@@ -1,6 +1,7 @@
 #include "RsNpcModelConsole.h"
 
 #include <cmath>
+#include <cstdlib>
 
 #include <ship/debug/Console.h>
 
@@ -20,7 +21,7 @@ namespace {
 
 using ConsoleSink::Addf;
 
-#define RS_NPC_GRAMMAR "status | blend [on|off|default]"
+#define RS_NPC_GRAMMAR "status | blend [on|off|default] | fade [<seconds>|default] | play <idx|all> <name>"
 
 const char* kUsage = "op=usage result=error usage=\"rsnpc " RS_NPC_GRAMMAR "\"";
 
@@ -32,14 +33,13 @@ const char* MotionName(s32 blends) {
     return blends ? "blend" : "steps";
 }
 
-// The limb NPCs in the scene, OLDEST FIRST (a new actor goes at the head of its list, RsBoatConsole's Boats()).
-std::vector<RsNpcModel*> LimbNpcs() {
+// Every Rs_NpcModel in the scene, OLDEST FIRST (a new actor goes at the head of its list, RsBoatConsole's Boats()).
+std::vector<RsNpcModel*> Npcs() {
     std::vector<RsNpcModel*> npcs;
     const s16 id = (s16)ActorDB::Instance->RetrieveId("Rs_NpcModel");
     for (Actor* a = gPlayState->actorCtx.actorLists[ACTORCAT_PROP].head; a != nullptr; a = a->next) {
-        RsNpcModel* npc = reinterpret_cast<RsNpcModel*>(a);
-        if (a->id == id && a->update != nullptr && npc->limbs != 0) {
-            npcs.insert(npcs.begin(), npc);
+        if (a->id == id && a->update != nullptr) {
+            npcs.insert(npcs.begin(), reinterpret_cast<RsNpcModel*>(a));
         }
     }
     return npcs;
@@ -50,14 +50,18 @@ int32_t Status(std::vector<std::string>& lines) {
         Addf(lines, "op=status result=error error=no_scene");
         return 1;
     }
-    const std::vector<RsNpcModel*> npcs = LimbNpcs();
+    const std::vector<RsNpcModel*> npcs = Npcs();
     for (size_t i = 0; i < npcs.size(); i++) {
         const RsNpcModel* npc = npcs[i];
-        Addf(lines, "npc idx=%d id=%u own=%s draws=%s walking=%d x=%d z=%d", (int)i, (unsigned)(u16)npc->actor.params,
-             MotionName(RsNpcModel_OwnBlends(npc)), MotionName(RsNpcModel_Blends(npc)), npc->walking,
+        char seqs[160];
+        RsNpcModel_ListSeqs(npc, seqs, sizeof(seqs));
+        Addf(lines, "npc idx=%d id=%u route=%s own=%s draws=%s seq=%s seqs=%s showcase=%d walking=%d x=%d z=%d", (int)i,
+             (unsigned)(u16)npc->actor.params, npc->limbs ? "limbs" : "flipbook", MotionName(RsNpcModel_OwnBlends(npc)),
+             MotionName(RsNpcModel_Blends(npc)), npc->seq, seqs[0] ? seqs : "none", npc->showcase, npc->walking,
              (int)lroundf(npc->actor.world.pos.x), (int)lroundf(npc->actor.world.pos.z));
     }
-    Addf(lines, "op=status result=ok count=%d override=%s", (int)npcs.size(), OverrideName());
+    Addf(lines, "op=status result=ok count=%d override=%s fade=%.2f", (int)npcs.size(), OverrideName(),
+         gRsNpcCrossFade);
     return 0;
 }
 
@@ -81,6 +85,61 @@ int32_t Blend(const std::vector<std::string>& args, std::vector<std::string>& li
     return 0;
 }
 
+int32_t Fade(const std::vector<std::string>& args, std::vector<std::string>& lines) {
+    if (args.size() == 2) {
+        if (args[1] == "default") {
+            gRsNpcCrossFade = RS_NPC_MODEL_CROSS_FADE_DEFAULT;
+        } else {
+            char* end = nullptr;
+            const double v = strtod(args[1].c_str(), &end);
+            if (end == args[1].c_str() || *end != '\0' || !(v >= 0.0 && v <= 5.0)) {
+                Addf(lines, "op=fade result=error error=bad_value");
+                return 1;
+            }
+            gRsNpcCrossFade = (f32)v;
+        }
+    } else if (args.size() != 1) {
+        lines.push_back(kUsage);
+        return 1;
+    }
+    Addf(lines, "op=fade result=ok fade=%.2f", gRsNpcCrossFade);
+    return 0;
+}
+
+int32_t Play(const std::vector<std::string>& args, std::vector<std::string>& lines) {
+    if (args.size() != 3) {
+        lines.push_back(kUsage);
+        return 1;
+    }
+    if (gPlayState == nullptr) {
+        Addf(lines, "op=status result=error error=no_scene");
+        return 1;
+    }
+    const std::vector<RsNpcModel*> npcs = Npcs();
+    const std::string& name = args[2];
+    int count = 0;
+    if (args[1] == "all") {
+        for (RsNpcModel* npc : npcs) {
+            count += RsNpcModel_Play(npc, name.c_str());
+        }
+    } else {
+        char* end = nullptr;
+        const long idx = strtol(args[1].c_str(), &end, 10);
+        if (end == args[1].c_str() || *end != '\0' || idx < 0 || idx >= (long)npcs.size()) {
+            Addf(lines, "op=play result=error error=bad_index");
+            return 1;
+        }
+        count = RsNpcModel_Play(npcs[idx], name.c_str());
+    }
+    if (count == 0) {
+        Addf(lines, "op=play result=error error=no_sequence");
+        return 1;
+    }
+    // The name is one the NPC has, so one of RsNpcModel.c's fixed words: safe to print.
+    Addf(lines, "op=play result=ok name=%s count=%d", name.c_str(), count);
+    return 0;
+}
+
 } // namespace
 
 int32_t RsNpcModelConsole_Run(const std::vector<std::string>& args, std::vector<std::string>& lines) {
@@ -94,6 +153,12 @@ int32_t RsNpcModelConsole_Run(const std::vector<std::string>& args, std::vector<
     if (args[0] == "blend") {
         return Blend(args, lines);
     }
+    if (args[0] == "fade") {
+        return Fade(args, lines);
+    }
+    if (args[0] == "play") {
+        return Play(args, lines);
+    }
     lines.push_back(kUsage);
     return 1;
 }
@@ -102,18 +167,27 @@ namespace {
 
 const ConsoleSink::Command rsNpcCommand(
     "rsnpc", RsNpcModelConsole_Run,
-    "RS NPCs on limbs (sturdy-bassoon#321): " RS_NPC_GRAMMAR ". status lists the limb NPCs in the scene, each with "
-    "its own motion (its limb list's blend, or RS's frame steps) and what it draws now; blend overrides every NPC's "
-    "(on: all blend, off: none does, default: each its own). Not saved: a look, not a setting.",
-    { { "status|blend", Ship::ArgumentType::TEXT }, { "on|off|default", Ship::ArgumentType::TEXT, true } });
+    "RS NPCs (sturdy-bassoon#321, #314): " RS_NPC_GRAMMAR ". status lists the RS NPC models in the scene: each one's "
+    "route, its own motion (its limb list's blend, or RS's frame steps), what it draws now and the sequences it has; "
+    "blend overrides every limb NPC's (on: all blend, off: none does, default: each its own); fade sets the "
+    "cross-fade between sequences; play starts one. Not saved: a look, not a setting.",
+    { { "status|blend|fade|play", Ship::ArgumentType::TEXT },
+      { "on|off|default|<seconds>|<idx|all>", Ship::ArgumentType::TEXT, true },
+      { "name", Ship::ArgumentType::TEXT, true } });
 
 // The dev console's hint tree for the command (sturdy-bassoon#292).
 const ConsoleSink::Hints rsNpcHints("rsnpc", R"(
-status                  the limb NPCs here and how each one moves
+status                  the RS NPC models here and how each one moves
 blend                   override how every limb NPC moves (not saved)
   on                    every one blends between RS frames
   off                   every one plays RS's own frame steps
   default               each follows its own limb list
+fade                    the cross-fade between sequences (not saved)
+  <seconds>             0 to 5, 0 is off
+  default               back to 0.25 s
+play                    start a sequence
+  all                   on every NPC that has it
+  <idx>                 on one, by status's idx
 )");
 
 } // namespace

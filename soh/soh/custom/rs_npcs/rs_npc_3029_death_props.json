@@ -1,0 +1,21 @@
+{
+ "format": 2,
+ "scene": "rs_npc",
+ "list": "objects/rs_props/rs_npc_3029_death/props",
+ "kinds": {
+  "npc-goblin-3029-6182": "rs_npc_3029_6182"
+ },
+ "props": [
+  {
+   "id": "npc",
+   "kind": "npc-goblin-3029-6182",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "rot": 0,
+   "flipbook": true
+  }
+ ]
+}

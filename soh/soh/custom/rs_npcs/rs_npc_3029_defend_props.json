@@ -1,0 +1,21 @@
+{
+ "format": 2,
+ "scene": "rs_npc",
+ "list": "objects/rs_props/rs_npc_3029_defend/props",
+ "kinds": {
+  "npc-goblin-3029-6183": "rs_npc_3029_6183"
+ },
+ "props": [
+  {
+   "id": "npc",
+   "kind": "npc-goblin-3029-6183",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "rot": 0,
+   "flipbook": true
+  }
+ ]
+}

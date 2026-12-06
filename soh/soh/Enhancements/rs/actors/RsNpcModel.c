@@ -2,6 +2,7 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
 #include "RsNpcModel.h"
 #include "RsAnimProp.h"
 #include "global.h"
@@ -16,6 +17,52 @@ void RsNpcModel_Update(Actor* thisx, PlayState* play);
 void RsNpcModel_Draw(Actor* thisx, PlayState* play);
 
 s32 gRsNpcLimbBlendOverride = -1;
+f32 gRsNpcCrossFade = RS_NPC_MODEL_CROSS_FADE_DEFAULT;
+
+// THE OTHER SEQUENCES: every name a copy may have, in the showcase's order. A monster's sequences whose role is not
+// known are extra1..extra4 in its limb list, so the showcase still finds them.
+static const char* const kSeqNames[] = { "stand",  "walk",   "attack", "defend", "death",
+                                         "emerge", "extra1", "extra2", "extra3", "extra4" };
+#define RS_NPC_SEQ_COUNT (s32)(sizeof(kSeqNames) / sizeof(kSeqNames[0]))
+
+// How a sequence plays: 0 loops (stand, walk), 1 once and back to the base, 2 once and holds its last frame (death).
+static s32 RsNpcModel_SeqMode(const char* name) {
+    if (strcmp(name, "stand") == 0 || strcmp(name, "walk") == 0) {
+        return 0;
+    }
+    return strcmp(name, "death") == 0 ? 2 : 1;
+}
+
+// A flipbook copy's list for `name`: the stand's is the actor's own list, any other `rs_npc_<id>_<name>`.
+static void RsNpcModel_FlipList(const RsNpcModel* this, const char* name, char* out, size_t size) {
+    if (strcmp(name, "stand") == 0) {
+        snprintf(out, size, "%s", this->list);
+    } else {
+        snprintf(out, size, "objects/rs_props/rs_npc_%u_%s/props", (u16)this->actor.params, name);
+    }
+}
+
+s32 RsNpcModel_Has(const RsNpcModel* npc, const char* name) {
+    char path[96];
+    if (npc->limbs) {
+        return RsBoat_Limbs(npc->list, name) != NULL;
+    }
+    if (npc->trial) {
+        return strcmp(name, "stand") == 0;
+    }
+    RsNpcModel_FlipList(npc, name, path, sizeof(path));
+    return RsBoat_ModelList(path) != NULL; // a missing archive is logged once, then cached
+}
+
+void RsNpcModel_ListSeqs(const RsNpcModel* npc, char* out, size_t size) {
+    size_t n = 0;
+    out[0] = '\0';
+    for (s32 i = 0; i < RS_NPC_SEQ_COUNT && n + 1 < size; i++) {
+        if (RsNpcModel_Has(npc, kSeqNames[i])) {
+            n += snprintf(out + n, size - n, "%s%s", n ? "," : "", kSeqNames[i]);
+        }
+    }
+}
 
 // WHETHER IT BLENDS (RsNpcModel.h): a rot.z 2 copy draws RS's steps whatever its list says.
 s32 RsNpcModel_OwnBlends(const RsNpcModel* npc) {
@@ -33,31 +80,52 @@ s32 RsNpcModel_Blends(const RsNpcModel* npc) {
     return gRsNpcLimbBlendOverride >= 0 ? gRsNpcLimbBlendOverride : RsNpcModel_OwnBlends(npc);
 }
 
+// Switch to `name` from now. The old one is kept to fade from (THE CROSS-FADE) unless it is the same sequence.
+static void RsNpcModel_Start(RsNpcModel* this, const char* name) {
+    const f64 now = RsAnimProp_ClockSeconds();
+    if (strcmp(this->seq, name) == 0 && RsNpcModel_SeqMode(name) == 0) {
+        return; // already looping it: a restart would jump its phase
+    }
+    if (strcmp(this->seq, name) != 0) {
+        snprintf(this->prevSeq, sizeof(this->prevSeq), "%s", this->seq);
+        this->prevStart = this->seqStart;
+    }
+    snprintf(this->seq, sizeof(this->seq), "%s", name);
+    this->seqStart = now;
+}
+
+s32 RsNpcModel_Play(RsNpcModel* npc, const char* name) {
+    if (!RsNpcModel_Has(npc, name)) {
+        return 0;
+    }
+    RsNpcModel_Start(npc, name);
+    return 1;
+}
+
 void RsNpcModel_Init(Actor* thisx, PlayState* play) {
     RsNpcModel* this = (RsNpcModel*)thisx;
+    const s16 route = thisx->home.rot.z & 0xFF;
 
     // %u: params is s16, and an NPC id past 32767 would print negative.
-    // A placement's z rotation, when not 0, names a trial build of the kind (#314 step 2, brightness): 7 draws
-    // rs_npc_<id>_b07, the still at palette brightness 0.7. The rotation is then cleared, so it never tilts.
-    this->limbs = (thisx->home.rot.z == 1 || thisx->home.rot.z == 2) ? thisx->home.rot.z : 0;
+    // A placement's z rotation, when not 0, picks the route (THE LIMBS: 1 blending, 2 stepped) or names a trial build
+    // of the kind (#314 step 2, brightness: 7 draws rs_npc_<id>_b07, the still at palette brightness 0.7); its
+    // RS_NPC_MODEL_SHOWCASE bit, the showcase. The rotation is then cleared, so it never tilts.
+    this->limbs = (route == 1 || route == 2) ? route : 0;
+    this->trial = (!this->limbs && route != 0) ? route : 0;
+    this->showcase = (thisx->home.rot.z & RS_NPC_MODEL_SHOWCASE) != 0;
+    this->showStep = -1;
     if (this->limbs) {
         snprintf(this->list, sizeof(this->list), "objects/rs_props/rs_npc_%u_limbs/props", (u16)thisx->params);
-        thisx->world.rot.z = 0;
-    } else if (thisx->home.rot.z != 0) {
+    } else if (this->trial) {
         snprintf(this->list, sizeof(this->list), "objects/rs_props/rs_npc_%u_b%02d/props", (u16)thisx->params,
-                 thisx->home.rot.z);
-        thisx->world.rot.z = 0;
+                 this->trial);
     } else {
         snprintf(this->list, sizeof(this->list), "objects/rs_props/rs_npc_%u/props", (u16)thisx->params);
     }
+    thisx->world.rot.z = 0;
     // A patrol (THE WALK, RsNpcModel.h): rot.x tiles. Cleared too, for the same reason.
     this->tiles = thisx->home.rot.x;
     thisx->world.rot.x = 0;
-    this->walkList[0] = '\0';
-    if (this->tiles > 0 && !this->limbs) {
-        snprintf(this->walkList, sizeof(this->walkList), "objects/rs_props/rs_npc_%u_walk/props",
-                 (u16)thisx->params);
-    }
     // Actor_Draw applies the actor's scale after its position and yaw: the kind is SCALE times the room's size.
     Actor_SetScale(thisx, 1.0f / RS_NPC_MODEL_SCALE);
     thisx->shape.rot = thisx->world.rot;
@@ -66,48 +134,85 @@ void RsNpcModel_Init(Actor* thisx, PlayState* play) {
     this->leg = 1; // as if it had just walked back: its first stand ends in the walk out
     this->targetYaw = thisx->world.rot.y;
     this->travelled = 0.0f;
+    snprintf(this->seq, sizeof(this->seq), "stand");
+    this->prevSeq[0] = '\0';
     this->seqStart = RsAnimProp_ClockSeconds();
-}
-
-// The idle's pose now (THE IDLE, RsNpcModel.h): RsBoat_FacilityPose's pick, the bake's clock from the copy's start.
-// An NPC's stand sequence replays for as long as it stands (the client restarts its movement sequence when one ends),
-// though the sequence itself may say play-once (frameStep -1, the Man's 808): so it always loops, whole.
-// The sequence plays from `since` (THE WALK): the bake clock when this actor last switched sequence.
-static s32 RsNpcModel_Pose(const ArchivePropsAnimCopy* copy, f64 since) {
-    const int32_t forced = RsAnimProp_ForcedPose();
-    ArchivePropsAnimCopy looped = *copy;
-    f64 elapsed = RsAnimProp_ClockSeconds() - since;
-
-    looped.frameStep = copy->poseCount;
-    copy = &looped;
-    if (forced == RS_ANIMPROP_FORCE_REST) {
-        return copy->poseCount;
-    }
-    if (forced >= 0) {
-        return MIN(forced, copy->poseCount - 1);
-    }
-    // A pinned or rewound clock (`staticbake clock`) can read before the switch: hold the first pose.
-    return RsAnimProp_PoseAt(copy, elapsed > 0.0 ? (int64_t)floor(elapsed * 50.0) : 0);
-}
-
-static void RsNpcModel_Switch(RsNpcModel* this, s16 walking) {
-    this->walking = walking;
-    this->seqStart = RsAnimProp_ClockSeconds();
+    this->prevStart = this->seqStart;
 }
 
 void RsNpcModel_Destroy(Actor* thisx, PlayState* play) {
 }
 
-// THE WALK: stand, turn round, walk a leg, stand. A row without a patrol does nothing a tick.
+// The base it goes back to after a one-shot: walking, the walk; else the stand.
+static const char* RsNpcModel_Base(const RsNpcModel* this) {
+    return this->walking && RsNpcModel_Has(this, "walk") ? "walk" : "stand";
+}
+
+static void RsNpcModel_Switch(RsNpcModel* this, s16 walking) {
+    this->walking = walking;
+    RsNpcModel_Start(this, RsNpcModel_Base(this));
+}
+
+// A sequence's length in seconds, for a one-shot's end: a limb table's cycles, or a flipbook copy's.
+static f64 RsNpcModel_SeqSeconds(const RsNpcModel* this, const char* name) {
+    if (this->limbs) {
+        const RsNpcLimbs* t = RsBoat_Limbs(this->list, name);
+        return t != NULL ? t->totalCycles / 50.0 : 0.0;
+    } else {
+        char path[96];
+        const ArchivePropsAnimCopy* c;
+        u32 total = 0;
+        RsNpcModel_FlipList(this, name, path, sizeof(path));
+        c = RsBoat_AnimCopy(path, 0);
+        for (s32 k = 0; c != NULL && k < c->poseCount; k++) {
+            total += c->cycles[k];
+        }
+        return total / 50.0;
+    }
+}
+
+// THE SHOWCASE: the step the shared clock is on, and its sequence. The playlist is stand, then each other sequence
+// the copy has (walk aside: it is the patrol's), each followed by the stand again.
+static void RsNpcModel_Showcase(RsNpcModel* this) {
+    const char* list[2 * RS_NPC_SEQ_COUNT];
+    s32 n = 0, step;
+    for (s32 i = 0; i < RS_NPC_SEQ_COUNT; i++) {
+        const char* name = kSeqNames[i];
+        if (strcmp(name, "stand") == 0 || strcmp(name, "walk") == 0 || !RsNpcModel_Has(this, name)) {
+            continue;
+        }
+        list[n++] = "stand";
+        list[n++] = name;
+    }
+    if (n == 0) {
+        return;
+    }
+    step = (s32)fmod(floor(RsAnimProp_ClockSeconds() / RS_NPC_MODEL_SHOWCASE_SLOT), (f64)n);
+    if (step != this->showStep) {
+        this->showStep = (s16)step;
+        RsNpcModel_Start(this, list[step]);
+    }
+}
+
+// THE WALK: stand, turn round, walk a leg, stand. A one-shot that has run its length goes back to the base.
 void RsNpcModel_Update(Actor* thisx, PlayState* play) {
     RsNpcModel* this = (RsNpcModel*)thisx;
     const f32 length = this->tiles * 40.0f;
 
+    if (RsNpcModel_SeqMode(this->seq) == 1 &&
+        RsAnimProp_ClockSeconds() - this->seqStart >= RsNpcModel_SeqSeconds(this, this->seq)) {
+        RsNpcModel_Start(this, RsNpcModel_Base(this));
+    }
+    if (this->showcase && this->tiles <= 0) {
+        RsNpcModel_Showcase(this);
+        return;
+    }
     if (this->tiles <= 0) {
         return;
     }
     if (!this->walking) {
-        if (RsAnimProp_ClockSeconds() - this->seqStart >= RS_NPC_MODEL_STAND_SECONDS) {
+        if (RsAnimProp_ClockSeconds() - this->seqStart >= RS_NPC_MODEL_STAND_SECONDS &&
+            strcmp(this->seq, "stand") == 0) {
             this->leg ^= 1;
             this->travelled = 0.0f;
             this->targetYaw = thisx->home.rot.y + (this->leg ? 0x8000 : 0);
@@ -132,18 +237,59 @@ void RsNpcModel_Update(Actor* thisx, PlayState* play) {
     }
 }
 
-// THE LIMBS: the label matrices now, into `mtx` (one a slot) under the actor's matrix. Frame k and k + 1 blended by
-// the time into k, as the sequence loops from `since`; a forced pose is that frame alone.
-static void RsNpcModel_LimbMatrices(const RsNpcLimbs* t, f64 since, s32 blend, Mtx* mtx, PlayState* play) {
+// The cycle into a sequence `elapsed` seconds after its start: looped (mode 0) or held at the end (modes 1 and 2).
+static f64 RsNpcModel_Cycle(f64 elapsed, u32 total, s32 mode) {
+    const f64 c = (elapsed > 0.0 ? elapsed : 0.0) * 50.0;
+    if (mode == 0) {
+        return fmod(c, (f64)total);
+    }
+    return c < total ? c : (f64)total - 0.001;
+}
+
+// The idle's pose now (THE IDLE, RsNpcModel.h): RsBoat_FacilityPose's pick, the bake's clock from the copy's start.
+// An NPC's stand sequence replays for as long as it stands (the client restarts its movement sequence when one ends),
+// though the sequence itself may say play-once (frameStep -1, the Man's 808): so a looping sequence loops, whole. A
+// one-shot holds its last pose once it has run (its end hands it back to the base in Update).
+static s32 RsNpcModel_Pose(const ArchivePropsAnimCopy* copy, f64 since, s32 mode) {
+    const int32_t forced = RsAnimProp_ForcedPose();
+    ArchivePropsAnimCopy looped = *copy;
+    u32 total = 0;
+
+    looped.frameStep = copy->poseCount;
+    if (forced == RS_ANIMPROP_FORCE_REST) {
+        return copy->poseCount;
+    }
+    if (forced >= 0) {
+        return MIN(forced, copy->poseCount - 1);
+    }
+    for (s32 k = 0; k < copy->poseCount; k++) {
+        total += copy->cycles[k];
+    }
+    // A pinned or rewound clock (`staticbake clock`) can read before the switch: hold the first pose.
+    return RsAnimProp_PoseAt(&looped, (int64_t)floor(RsNpcModel_Cycle(RsAnimProp_ClockSeconds() - since,
+                                                                      total > 0 ? total : 1, mode)));
+}
+
+// THE LIMBS: one sequence's label matrices now, into `out` (12 floats a slot, the table's row-major 3x4). Frame k and
+// k + 1 blended by the time into k when `blend`, from `since` in the sequence's mode; a forced pose is that frame
+// alone, the rest pose the identity.
+static void RsNpcModel_SeqMatrices(const RsNpcLimbs* t, f64 since, s32 mode, s32 blend, f32* out) {
     const int32_t forced = RsAnimProp_ForcedPose();
     s32 k = 0, next = 0;
     f32 frac = 0.0f;
 
-    if (forced >= 0 && forced != RS_ANIMPROP_FORCE_REST) {
+    if (forced == RS_ANIMPROP_FORCE_REST) {
+        for (s32 i = 0; i < t->slots; i++) {
+            f32* o = &out[i * 12];
+            memset(o, 0, 12 * sizeof(f32));
+            o[0] = o[5] = o[10] = 1.0f;
+        }
+        return;
+    }
+    if (forced >= 0) {
         k = next = MIN(forced, t->frames - 1);
-    } else if (forced != RS_ANIMPROP_FORCE_REST) {
-        f64 elapsed = RsAnimProp_ClockSeconds() - since;
-        f64 cycle = fmod((elapsed > 0.0 ? elapsed : 0.0) * 50.0, (f64)t->totalCycles);
+    } else {
+        f64 cycle = RsNpcModel_Cycle(RsAnimProp_ClockSeconds() - since, t->totalCycles > 0 ? t->totalCycles : 1, mode);
         for (k = 0; k < t->frames - 1; k++) {
             const f64 len = t->cycles[k] > 0 ? t->cycles[k] : 1;
             if (cycle < len) {
@@ -152,25 +298,51 @@ static void RsNpcModel_LimbMatrices(const RsNpcLimbs* t, f64 since, s32 blend, M
             cycle -= len;
         }
         frac = blend ? (f32)(cycle / (t->cycles[k] > 0 ? t->cycles[k] : 1)) : 0.0f;
-        next = (k + 1) % t->frames;
+        // A looping sequence blends its last frame into its first; a one-shot's last frame blends into nothing.
+        next = (k + 1 < t->frames) ? k + 1 : (mode == 0 ? 0 : k);
     }
     for (s32 i = 0; i < t->slots; i++) {
-        MtxF mf;
-        if (forced == RS_ANIMPROP_FORCE_REST) {
-            SkinMatrix_Clear(&mf); // the identity
-        } else {
-            const f32* a = &t->m[(k * t->slots + i) * 12];
-            const f32* b = &t->m[(next * t->slots + i) * 12];
-            f32 l[12];
-            for (s32 j = 0; j < 12; j++) {
-                l[j] = a[j] + (b[j] - a[j]) * frac;
-            }
-            // MtxF's mf[column][row]: the table is row-major, translation in its fourth column.
-            mf.xx = l[0]; mf.xy = l[1]; mf.xz = l[2]; mf.xw = l[3];
-            mf.yx = l[4]; mf.yy = l[5]; mf.yz = l[6]; mf.yw = l[7];
-            mf.zx = l[8]; mf.zy = l[9]; mf.zz = l[10]; mf.zw = l[11];
-            mf.wx = 0.0f; mf.wy = 0.0f; mf.wz = 0.0f; mf.ww = 1.0f;
+        const f32* a = &t->m[(k * t->slots + i) * 12];
+        const f32* b = &t->m[(next * t->slots + i) * 12];
+        for (s32 j = 0; j < 12; j++) {
+            out[i * 12 + j] = a[j] + (b[j] - a[j]) * frac;
         }
+    }
+}
+
+#define RS_NPC_MAX_SLOTS 256
+static f32 sMatNow[RS_NPC_MAX_SLOTS * 12];
+static f32 sMatPrev[RS_NPC_MAX_SLOTS * 12];
+
+// THE LIMBS, with THE CROSS-FADE: the matrices now under the actor's matrix, one Mtx a slot into `mtx`.
+static void RsNpcModel_LimbMatrices(RsNpcModel* this, const RsNpcLimbs* t, s32 blend, Mtx* mtx) {
+    const f64 now = RsAnimProp_ClockSeconds();
+    f32 w = 1.0f; // the new sequence's share
+
+    RsNpcModel_SeqMatrices(t, this->seqStart, RsNpcModel_SeqMode(this->seq), blend, sMatNow);
+    if (blend && gRsNpcCrossFade > 0.0f && this->prevSeq[0] != '\0' && RsAnimProp_ForcedPose() < 0) {
+        const f64 into = now - this->seqStart;
+        const RsNpcLimbs* p = RsBoat_Limbs(this->list, this->prevSeq);
+        if (into < gRsNpcCrossFade && p != NULL && p->slots == t->slots) {
+            const f32 x = (f32)(into > 0.0 ? into / gRsNpcCrossFade : 0.0);
+            w = x * x * (3.0f - 2.0f * x); // eased in and out
+            RsNpcModel_SeqMatrices(p, this->prevStart, RsNpcModel_SeqMode(this->prevSeq), blend, sMatPrev);
+        } else {
+            this->prevSeq[0] = '\0'; // done fading, or nothing to fade from
+        }
+    }
+    for (s32 i = 0; i < t->slots; i++) {
+        f32 l[12];
+        MtxF mf;
+        for (s32 j = 0; j < 12; j++) {
+            const f32 b = sMatNow[i * 12 + j];
+            l[j] = w < 1.0f ? sMatPrev[i * 12 + j] + (b - sMatPrev[i * 12 + j]) * w : b;
+        }
+        // MtxF's mf[column][row]: the table is row-major, translation in its fourth column.
+        mf.xx = l[0]; mf.xy = l[1]; mf.xz = l[2]; mf.xw = l[3];
+        mf.yx = l[4]; mf.yy = l[5]; mf.yz = l[6]; mf.yw = l[7];
+        mf.zx = l[8]; mf.zy = l[9]; mf.zz = l[10]; mf.zw = l[11];
+        mf.wx = 0.0f; mf.wy = 0.0f; mf.wz = 0.0f; mf.ww = 1.0f;
         Matrix_Push();
         Matrix_Mult(&mf, MTXMODE_APPLY);
         MATRIX_TOMTX(&mtx[i]);
@@ -180,7 +352,7 @@ static void RsNpcModel_LimbMatrices(const RsNpcLimbs* t, f64 since, s32 blend, M
 
 static void RsNpcModel_DrawLimbs(RsNpcModel* this, PlayState* play) {
     Gfx* model = RsBoat_ModelList(this->list);
-    const RsNpcLimbs* t = RsBoat_Limbs(this->list, this->walking ? "walk" : "stand");
+    const RsNpcLimbs* t = RsBoat_Limbs(this->list, this->seq);
     const RsNpcLimbs* rest = RsBoat_Limbs(this->list, "stand");
     Mtx* mtx;
 
@@ -188,11 +360,14 @@ static void RsNpcModel_DrawLimbs(RsNpcModel* this, PlayState* play) {
         return; // logged once by RsBoat_ModelList / RsBoat_Limbs
     }
     if (t == NULL || t->slots != rest->slots) {
-        t = rest; // a walk table missing or of another mesh: stand
+        t = rest; // a table missing or of another mesh: stand
+    }
+    if (t->slots > RS_NPC_MAX_SLOTS) {
+        return;
     }
     OPEN_DISPS(play->state.gfxCtx);
     mtx = Graph_Alloc(play->state.gfxCtx, t->slots * sizeof(Mtx));
-    RsNpcModel_LimbMatrices(t, this->seqStart, RsNpcModel_Blends(this), mtx, play);
+    RsNpcModel_LimbMatrices(this, t, RsNpcModel_Blends(this), mtx);
     Gfx_SetupDL_25Opa(play->state.gfxCtx);
     gSPSegment(POLY_OPA_DISP++, 0x0D, (uintptr_t)mtx); // a pointer in a C integer: the cast says so
     gSPMatrix(POLY_OPA_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_MODELVIEW | G_MTX_LOAD);
@@ -202,15 +377,22 @@ static void RsNpcModel_DrawLimbs(RsNpcModel* this, PlayState* play) {
 
 void RsNpcModel_Draw(Actor* thisx, PlayState* play) {
     RsNpcModel* this = (RsNpcModel*)thisx;
+    char path[96];
+    Gfx* model;
+    const ArchivePropsAnimCopy* copy;
+
     if (this->limbs) {
         RsNpcModel_DrawLimbs(this, play);
         return;
     }
-    // Walking, the walk's list and its copy; standing, the idle's (THE WALK).
-    const char* path = this->walking ? this->walkList : this->list;
-    Gfx* model = RsBoat_ModelList(path);
-    const ArchivePropsAnimCopy* idle = RsBoat_AnimCopy(path, 0);
-
+    // The drawn sequence's own archive (THE OTHER SEQUENCES); the stand's when it has none.
+    RsNpcModel_FlipList(this, this->seq, path, sizeof(path));
+    model = RsBoat_ModelList(path);
+    if (model == NULL) {
+        snprintf(path, sizeof(path), "%s", this->list);
+        model = RsBoat_ModelList(path);
+    }
+    copy = RsBoat_AnimCopy(path, 0);
     if (model == NULL) {
         return; // RsBoat_ModelList has logged the missing path, once
     }
@@ -219,10 +401,10 @@ void RsNpcModel_Draw(Actor* thisx, PlayState* play) {
     Gfx_SetupDL_25Opa(play->state.gfxCtx);
     gSPMatrix(POLY_OPA_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_MODELVIEW | G_MTX_LOAD);
     gSPDisplayList(POLY_OPA_DISP++, model);
-    if (idle != NULL) {
-        this->pose = (s16)RsNpcModel_Pose(idle, this->seqStart);
-        if (idle->lists[this->pose][ARCHIVE_PROPS_PASS_OPA] != NULL) {
-            gSPDisplayList(POLY_OPA_DISP++, idle->lists[this->pose][ARCHIVE_PROPS_PASS_OPA]);
+    if (copy != NULL) {
+        this->pose = (s16)RsNpcModel_Pose(copy, this->seqStart, RsNpcModel_SeqMode(this->seq));
+        if (this->pose < copy->poseCount && copy->lists[this->pose][ARCHIVE_PROPS_PASS_OPA] != NULL) {
+            gSPDisplayList(POLY_OPA_DISP++, copy->lists[this->pose][ARCHIVE_PROPS_PASS_OPA]);
         }
     }
     CLOSE_DISPS(play->state.gfxCtx);

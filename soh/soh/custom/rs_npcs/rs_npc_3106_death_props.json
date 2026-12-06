@@ -1,0 +1,21 @@
+{
+ "format": 2,
+ "scene": "rs_npc",
+ "list": "objects/rs_props/rs_npc_3106_death/props",
+ "kinds": {
+  "npc-man-3106-836": "rs_npc_3106_836"
+ },
+ "props": [
+  {
+   "id": "npc",
+   "kind": "npc-man-3106-836",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "rot": 0,
+   "flipbook": true
+  }
+ ]
+}

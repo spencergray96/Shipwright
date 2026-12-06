@@ -197,19 +197,32 @@ extern "C" void CustomScene314RsNpcLineUpScene_InitRoom(PlayState* play, RoomCon
         // HAND EDIT (sturdy-bassoon#314 slice 3, limbs): the limb route (rot.z 1) beside each flipbook, a row at z 50
         // before the wall behind the line-up, each pair limbs at the lower x and the flipbook a tile to +x. They face -z, so a view
         // from the front row (z -20) facing +z (yaw 0) sees their faces.
-        { 0, { 360, 0, 50 }, { 0, -32768, 1 }, 3106 },
-        { 0, { 400, 0, 50 }, { 0, -32768, 0 }, 3106 },
+        { 0, { 360, 0, 50 }, { 0, -32768, 0x100 | 1 }, 3106 },
+        { 0, { 400, 0, 50 }, { 0, -32768, 0x100 | 0 }, 3106 },
         { 0, { 240, 0, 50 }, { 0, -32768, 1 }, 4626 },
         { 0, { 280, 0, 50 }, { 0, -32768, 0 }, 4626 },
-        { 0, { 120, 0, 50 }, { 0, -32768, 1 }, 3029 },
-        { 0, { 160, 0, 50 }, { 0, -32768, 0 }, 3029 },
+        { 0, { 120, 0, 50 }, { 0, -32768, 0x100 | 1 }, 3029 },
+        { 0, { 160, 0, 50 }, { 0, -32768, 0x100 | 0 }, 3029 },
         // and limbs without the blend (rot.z 2: RS's own frame steps, frame interpolation's lerp only), a tile to -x
         // of each blending copy: seen from the front, flipbook, blending limbs, stepped limbs, left to right.
-        { 0, { 320, 0, 50 }, { 0, -32768, 2 }, 3106 },
+        { 0, { 320, 0, 50 }, { 0, -32768, 0x100 | 2 }, 3106 },
         { 0, { 200, 0, 50 }, { 0, -32768, 2 }, 4626 },
-        { 0, { 80, 0, 50 }, { 0, -32768, 2 }, 3029 },
+        { 0, { 80, 0, 50 }, { 0, -32768, 0x100 | 2 }, 3029 },
         // and a limb Man patrolling beside the flipbook one, a tile and a half nearer the spawn.
         { 0, { -160, 0, -160 }, { 7, -16384, 1 }, 3106 },
+        // HAND EDIT (sturdy-bassoon#314, the other sequences): the Man's and the goblin's three copies above carry
+        // 0x100 in rot.z, Rs_NpcModel's SHOWCASE: stand, attack, stand, defend, stand, death, on one shared clock. And
+        // the monsters, behind the wall at z 120 (the front floor is too shallow for a kraken four tiles across),
+        // facing -z, so a view from z 140 facing +z sees them: from the left, flipbook, blending limbs, stepped limbs.
+        // The kraken boss (494) and the Enormous Tentacle of its lair (5535), both in the showcase; the Whirlpool the
+        // boss waits as (496), idling.
+        { 0, { 360, 0, 260 }, { 0, -32768, 0x100 | 0 }, 494 },
+        { 0, { 200, 0, 260 }, { 0, -32768, 0x100 | 1 }, 494 },
+        { 0, { 40, 0, 260 }, { 0, -32768, 0x100 | 2 }, 494 },
+        { 0, { -100, 0, 260 }, { 0, -32768, 0x100 | 0 }, 5535 },
+        { 0, { -210, 0, 260 }, { 0, -32768, 0x100 | 1 }, 5535 },
+        { 0, { -320, 0, 260 }, { 0, -32768, 0x100 | 2 }, 5535 },
+        { 0, { -420, 0, 260 }, { 0, -32768, 0 }, 496 },
     };
     for (size_t i = 2; i < ARRAY_COUNT(sLineUpHylians); i++) {
         sLineUpHylians[i].id = (s16)ActorDB::Instance->RetrieveId("Rs_NpcModel");

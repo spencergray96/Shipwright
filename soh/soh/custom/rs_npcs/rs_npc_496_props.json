@@ -1,0 +1,21 @@
+{
+ "format": 2,
+ "scene": "rs_npc",
+ "list": "objects/rs_props/rs_npc_496/props",
+ "kinds": {
+  "npc-whirlpool-496": "rs_npc_496"
+ },
+ "props": [
+  {
+   "id": "npc",
+   "kind": "npc-whirlpool-496",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "rot": 0,
+   "flipbook": true
+  }
+ ]
+}

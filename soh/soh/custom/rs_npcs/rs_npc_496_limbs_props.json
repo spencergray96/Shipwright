@@ -1,0 +1,26 @@
+{
+ "format": 2,
+ "scene": "rs_npc",
+ "list": "objects/rs_props/rs_npc_496_limbs/props",
+ "kinds": {
+  "npc-whirlpool-496": "rs_npc_496"
+ },
+ "limbs": {
+  "sequences": {
+   "stand": "npc-whirlpool-496"
+  },
+  "blend": true
+ },
+ "props": [
+  {
+   "id": "npc",
+   "kind": "npc-whirlpool-496",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "rot": 0
+  }
+ ]
+}

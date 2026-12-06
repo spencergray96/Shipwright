@@ -1,0 +1,21 @@
+{
+ "format": 2,
+ "scene": "rs_npc",
+ "list": "objects/rs_props/rs_npc_494_emerge/props",
+ "kinds": {
+  "npc-kraken-494-7135": "rs_npc_494_7135"
+ },
+ "props": [
+  {
+   "id": "npc",
+   "kind": "npc-kraken-494-7135",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "rot": 0,
+   "flipbook": true
+  }
+ ]
+}
