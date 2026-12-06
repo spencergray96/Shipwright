@@ -43,6 +43,8 @@
 // sequence, `<list>.stand.limbs` and `<list>.walk.limbs` (limb_pack.py's format, read by RsBoat_Limbs). Draw blends
 // the two RS frames either side of now, so the motion is continuous at 20 Hz, and frame interpolation lerps the
 // matrices between ticks above it. `animprop pose <k>` forces frame k, unblended, as it forces a flipbook's pose.
+// rot.z 2 is the same without the blend (the owner's comparison, 2026-12-05): each RS frame held for its length, as
+// the client shows it, so the only smoothing is frame interpolation's lerp across the tick where the frame changes.
 
 #include "z64actor.h"
 
@@ -81,7 +83,7 @@ typedef struct RsNpcModel {
     /* */ s16 targetYaw;     // the yaw it turns to as it walks
     /* */ f32 travelled;     // along this leg, OoT units
     /* */ f64 seqStart;      // the bake clock when the drawn sequence began
-    /* */ s16 limbs;         // 1: the limb route (THE LIMBS), rot.z 1
+    /* */ s16 limbs;         // the limb route (THE LIMBS): 0 off, 1 blending RS frames, 2 RS's own steps
 } RsNpcModel;
 
 #endif // SOH_RS_NPC_MODEL_ACTOR_H

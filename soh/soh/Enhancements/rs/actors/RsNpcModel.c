@@ -21,7 +21,7 @@ void RsNpcModel_Init(Actor* thisx, PlayState* play) {
     // %u: params is s16, and an NPC id past 32767 would print negative.
     // A placement's z rotation, when not 0, names a trial build of the kind (#314 step 2, brightness): 7 draws
     // rs_npc_<id>_b07, the still at palette brightness 0.7. The rotation is then cleared, so it never tilts.
-    this->limbs = thisx->home.rot.z == 1;
+    this->limbs = (thisx->home.rot.z == 1 || thisx->home.rot.z == 2) ? thisx->home.rot.z : 0;
     if (this->limbs) {
         snprintf(this->list, sizeof(this->list), "objects/rs_props/rs_npc_%u_limbs/props", (u16)thisx->params);
         thisx->world.rot.z = 0;
@@ -116,7 +116,7 @@ void RsNpcModel_Update(Actor* thisx, PlayState* play) {
 
 // THE LIMBS: the label matrices now, into `mtx` (one a slot) under the actor's matrix. Frame k and k + 1 blended by
 // the time into k, as the sequence loops from `since`; a forced pose is that frame alone.
-static void RsNpcModel_LimbMatrices(const RsNpcLimbs* t, f64 since, Mtx* mtx, PlayState* play) {
+static void RsNpcModel_LimbMatrices(const RsNpcLimbs* t, f64 since, s32 blend, Mtx* mtx, PlayState* play) {
     const int32_t forced = RsAnimProp_ForcedPose();
     s32 k = 0, next = 0;
     f32 frac = 0.0f;
@@ -133,7 +133,7 @@ static void RsNpcModel_LimbMatrices(const RsNpcLimbs* t, f64 since, Mtx* mtx, Pl
             }
             cycle -= len;
         }
-        frac = (f32)(cycle / (t->cycles[k] > 0 ? t->cycles[k] : 1));
+        frac = blend ? (f32)(cycle / (t->cycles[k] > 0 ? t->cycles[k] : 1)) : 0.0f;
         next = (k + 1) % t->frames;
     }
     for (s32 i = 0; i < t->slots; i++) {
@@ -174,7 +174,7 @@ static void RsNpcModel_DrawLimbs(RsNpcModel* this, PlayState* play) {
     }
     OPEN_DISPS(play->state.gfxCtx);
     mtx = Graph_Alloc(play->state.gfxCtx, t->slots * sizeof(Mtx));
-    RsNpcModel_LimbMatrices(t, this->seqStart, mtx, play);
+    RsNpcModel_LimbMatrices(t, this->seqStart, this->limbs == 1, mtx, play);
     Gfx_SetupDL_25Opa(play->state.gfxCtx);
     gSPSegment(POLY_OPA_DISP++, 0x0D, (uintptr_t)mtx); // a pointer in a C integer: the cast says so
     gSPMatrix(POLY_OPA_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_MODELVIEW | G_MTX_LOAD);

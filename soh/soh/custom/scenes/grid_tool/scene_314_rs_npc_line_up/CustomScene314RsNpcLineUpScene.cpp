@@ -203,6 +203,11 @@ extern "C" void CustomScene314RsNpcLineUpScene_InitRoom(PlayState* play, RoomCon
         { 0, { 280, 0, 50 }, { 0, -32768, 0 }, 4626 },
         { 0, { 120, 0, 50 }, { 0, -32768, 1 }, 3029 },
         { 0, { 160, 0, 50 }, { 0, -32768, 0 }, 3029 },
+        // and limbs without the blend (rot.z 2: RS's own frame steps, frame interpolation's lerp only), a tile to -x
+        // of each blending copy: seen from the front, flipbook, blending limbs, stepped limbs, left to right.
+        { 0, { 320, 0, 50 }, { 0, -32768, 2 }, 3106 },
+        { 0, { 200, 0, 50 }, { 0, -32768, 2 }, 4626 },
+        { 0, { 80, 0, 50 }, { 0, -32768, 2 }, 3029 },
         // and a limb Man patrolling beside the flipbook one, a tile and a half nearer the spawn.
         { 0, { -160, 0, -160 }, { 7, -16384, 1 }, 3106 },
     };
