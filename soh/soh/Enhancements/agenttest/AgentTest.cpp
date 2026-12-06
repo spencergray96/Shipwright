@@ -323,6 +323,8 @@
  *                                        sunk_reason reason=<under_bed|cap|faded> ticks= y= floor= reach=
  *   rs_boat <line>                       one line of RsBoatConsole_Run output per marker, from
  *                                        `agenttest boat ...` - `boat idx=...` or `op=...`, never `event=...`
+ *   rs_npc <line>                        one line of RsNpcModelConsole_Run output per marker, from
+ *                                        `agenttest rsnpc ...` - `npc idx=...` or `op=...` (sturdy-bassoon#321)
  *   rs_balloon event=<spawn|controls_on|controls_off|liftoff|landed|blocked|abandoned|home> x= y= z= yaw= vy=
  *              speed= controls= landed= on_water= blocked= ground= height=
  *                                        the balloon prototype (sturdy-bassoon#274): spawned, the controls
@@ -679,6 +681,10 @@
  *                                          Since #282 where they are and the piers' operations
  *                                          (boats/RsBoatDock.h). Since #284 their HP (boats/RsBoatHealth.h).
  *                                          RsBoatConsole.h documents every line
+ *   agenttest rsnpc status|blend [on|off|default]
+ *                                          RS NPCs on limbs (sturdy-bassoon#321): how each limb NPC moves
+ *                                          (blending RS frames or RS's own steps), and an override for all.
+ *                                          RsNpcModelConsole.h documents every line
  *   agenttest balloon list|spawn [<x> <z> [<yaw> [<height>]]]|board [<idx>]|controls on|off [<idx>]|
  *                  drive <t> <turn> <lift> <ticks>|tune [..]|cam [..]|abandon [sink|hang|home]|field [on|off]|clear
  *                                          the balloon prototype (sturdy-bassoon#274): where each is, its
@@ -799,6 +805,7 @@
 #include "soh/Enhancements/rs/prefs/RegionConsole.h"
 #include "soh/Enhancements/rs/actors/RsBoatConsole.h"
 #include "soh/Enhancements/rs/actors/RsBalloonConsole.h"
+#include "soh/Enhancements/rs/actors/RsNpcModelConsole.h"
 #include "soh/Enhancements/rs/items/RsItemsConsole.h"
 #include "soh/Enhancements/rs/trials/RsTrial.h"
 #include "soh/Enhancements/rs/actors/RsFireConsole.h"
@@ -3253,6 +3260,11 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
         const std::vector<std::string> sub(args.begin() + 2, args.end());
         return ConsoleSink::RunToMarkers(RsBoatConsole_Run, sub, "rs_boat ", output, WriteMarker);
     }
+    // RS NPCs on limbs (sturdy-bassoon#321): how each moves, and the blend override.
+    if (args.size() >= 3 && args[1] == "rsnpc") {
+        const std::vector<std::string> sub(args.begin() + 2, args.end());
+        return ConsoleSink::RunToMarkers(RsNpcModelConsole_Run, sub, "rs_npc ", output, WriteMarker);
+    }
     // The inventory (sturdy-bassoon#286). Same prefix as its own event markers, the boats' arrangement:
     // `rs_items item token=...` is an answer, `rs_items event=...` a gain or a take reporting.
     if (args.size() >= 3 && args[1] == "items") {
@@ -3380,6 +3392,7 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
               "interaction status|list|describe <id>|badcheck|spawn <id> <n> [dist] [cols] [spacing]|clear | "
               "boat list|spawn [<x> <z> [<yaw>]]|probe <x> <z>|water <x0> <z0> <x1> <z1> <y>|water clear|board [<idx>]|helm on|off [<idx>]|drive <t> <turn> <ticks>|"
               "lakehylia [on|off]|lakelevel [full|drained]|cam [..]|hud [on|off]|cull [on|off]|clear | "
+              "rsnpc status|blend [on|off|default] | "
               "balloon list|spawn [<x> <z> [<yaw> [<height>]]]|board [<idx>]|controls on|off [<idx>]|"
               "drive <t> <turn> <lift> <ticks>|tune [..]|cam [..]|abandon [..]|field [on|off]|clear | "
               "items list|give <item> [n]|take <item> [n]|set <item> <n>|reset|float <item> [n]|"
@@ -3507,6 +3520,7 @@ warps =warps             the warps command's options
 interaction =interaction  the interaction command's options
 boat =boat               the boat command's options
 balloon =balloon         the balloon command's options
+rsnpc =rsnpc             the rsnpc command's options
 items =items             the items command's options
 trial =trial             the trial command's options
 rsfire =rsfire           the rsfire command's options
@@ -3576,6 +3590,7 @@ void RegisterAgentTest() {
               "interaction status|list|describe <id>|badcheck|spawn <id> <n> [dist] [cols] [spacing]|clear | "
               "boat list|spawn [<x> <z> [<yaw>]]|probe <x> <z>|water <x0> <z0> <x1> <z1> <y>|water clear|board [<idx>]|helm on|off [<idx>]|drive <t> <turn> <ticks>|"
               "lakehylia [on|off]|lakelevel [full|drained]|cam [..]|hud [on|off]|cull [on|off]|clear | "
+              "rsnpc status|blend [on|off|default] | "
               "balloon list|spawn [<x> <z> [<yaw> [<height>]]]|board [<idx>]|controls on|off [<idx>]|"
               "drive <t> <turn> <lift> <ticks>|tune [..]|cam [..]|abandon [..]|field [on|off]|clear | "
               "items list|give <item> [n]|take <item> [n]|set <item> <n>|reset|float <item> [n]|"

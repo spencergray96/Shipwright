@@ -13,14 +13,17 @@
 
 
 #include "RsBoat.h"
+#include "RsNpcModel.h"
 #include "soh/Enhancements/rs/boats/RsBoatFit.h"
 #include "soh/Enhancements/rs/boats/RsBoatSail.h"
 
 #include <cstdio>
+#include <cstring>
 #include <map>
 #include <memory>
 #include <sstream>
 #include <string>
+#include <vector>
 
 #include <fast/resource/type/DisplayList.h>
 #include <ship/Context.h>
@@ -262,6 +265,78 @@ extern "C" const ArchivePropsAnimCopy* RsBoat_AnimCopy(const char* listPath, s32
         found = sAnims.emplace(listPath, ReadAnim(listPath)).first;
     }
     return copy >= 0 && copy < (s32)found->second.size() ? &found->second[copy]->c : nullptr;
+}
+
+namespace {
+
+// THE LIMBS (RsNpcModel.h): one `<list>.<name>.limbs` table, limb_pack.py's format, held once a path.
+struct NpcLimbTable {
+    RsNpcLimbs c{};
+    std::vector<u16> labels;
+    std::vector<u16> cycles;
+    std::vector<f32> m;
+};
+std::map<std::string, std::unique_ptr<NpcLimbTable>> sLimbs;
+
+std::unique_ptr<NpcLimbTable> ReadLimbs(const std::string& path) {
+    auto archives = Ship::Context::GetRawInstance()->GetResourceManager()->GetArchiveManager();
+    if (!archives->HasFile(path)) {
+        SPDLOG_INFO("[rs_npc] {} is in no mounted archive: that NPC stands at rest", path);
+        return nullptr;
+    }
+    auto file = archives->LoadFile(path);
+    if (file == nullptr || file->Buffer == nullptr) {
+        SPDLOG_WARN("[rs_npc] {} would not load: that NPC stands at rest", path);
+        return nullptr;
+    }
+    const uint8_t* p = (const uint8_t*)file->Buffer->data() + file->BufferOffset;
+    const size_t size = file->Buffer->size() - file->BufferOffset;
+    uint16_t head[6];
+    if (size < 16 || memcmp(p, "RSLB", 4) != 0) {
+        SPDLOG_ERROR("[rs_npc] {} is not a limb table: that NPC stands at rest", path);
+        return nullptr;
+    }
+    memcpy(head, p + 4, sizeof(head));
+    auto out = std::make_unique<NpcLimbTable>();
+    const size_t slots = head[1], frames = head[2];
+    const size_t want = 16 + 2 * slots + 2 * frames + 4 * 12 * slots * frames;
+    if (head[0] != 1 || slots == 0 || frames == 0 || size != want) {
+        SPDLOG_ERROR("[rs_npc] {}: version {} slots {} frames {} in {} bytes does not read: that NPC stands at rest",
+                     path, head[0], slots, frames, size);
+        return nullptr;
+    }
+    out->labels.resize(slots);
+    out->cycles.resize(frames);
+    out->m.resize(12 * slots * frames);
+    memcpy(out->labels.data(), p + 16, 2 * slots);
+    memcpy(out->cycles.data(), p + 16 + 2 * slots, 2 * frames);
+    memcpy(out->m.data(), p + 16 + 2 * slots + 2 * frames, 4 * 12 * slots * frames);
+    out->c.slots = (u16)slots;
+    out->c.frames = (u16)frames;
+    out->c.frameStep = (s16)head[3];
+    out->c.sequence = head[4];
+    out->c.flags = head[5];
+    out->c.labels = out->labels.data();
+    out->c.cycles = out->cycles.data();
+    out->c.m = out->m.data();
+    out->c.totalCycles = 0;
+    for (u16 c : out->cycles) {
+        out->c.totalCycles += c > 0 ? c : 1;
+    }
+    SPDLOG_INFO("[rs_npc] {}: {} labels, {} frames, {} cycles a loop", path, slots, frames, out->c.totalCycles);
+    return out;
+}
+
+} // namespace
+
+// THE LIMBS: `<listPath>.<name>.limbs`, or NULL (logged once) when the archive has none or it does not read.
+extern "C" const RsNpcLimbs* RsBoat_Limbs(const char* listPath, const char* name) {
+    const std::string path = std::string(listPath) + "." + name + ".limbs";
+    auto found = sLimbs.find(path);
+    if (found == sLimbs.end()) {
+        found = sLimbs.emplace(path, ReadLimbs(path)).first;
+    }
+    return found->second != nullptr ? &found->second->c : nullptr;
 }
 
 extern "C" const char* RsBoat_AnimRestPath(const char* listPath, s32 copy) {

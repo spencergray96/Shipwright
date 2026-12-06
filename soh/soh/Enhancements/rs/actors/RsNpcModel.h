@@ -1,0 +1,105 @@
+#ifndef SOH_RS_NPC_MODEL_ACTOR_H
+#define SOH_RS_NPC_MODEL_ACTOR_H
+
+// Rs_NpcModel (sturdy-bassoon#314, a discovery spike): one RS NPC still, drawn from its own archive under the
+// actor's matrix. Nothing else: no dialogue, no collision, no animation. The quest-giver (Rs_Npc) still draws
+// its signpost; whether it should draw this instead is the owner's call, not this spike's.
+//
+// WHY AN ACTOR AND NOT THE ROOM'S BAKE: a baked prop's vertices are whole OoT units in the room, and an NPC's face
+// detail is 1 to 3 RS units deep (3.2 RS units to one OoT unit), so the nose, the mouth and the eyes round flat.
+// The kind is built SCALE times over (its manifest row's unitsPerTile, 160 for 40 a tile) and drawn at 1/SCALE, so
+// it keeps RS's own detail (docs/test-runs/2026-11-10-issue-314-rs-npc, "The missing face detail").
+//
+// THE ARCHIVE: `rs-props-rs_npc_<id>.o2r` in mods/, generate_props.py's output for the one-placement list
+// soh/soh/custom/rs_npcs/rs_npc_<id>_props.json (the kind at the origin, turn 0), as a boat's is. Its list is
+// objects/rs_props/rs_npc_<id>/props, loaded once by exact path through RsBoat_ModelList. No archive: nothing is
+// drawn and the engine log says why.
+//
+// THE ID: none in z64actor_enum.h. ActorDB gives it one at registration (RsActors.cpp), and a scene that places it
+// looks it up by name, ActorDB_RetrieveId("Rs_NpcModel"), when it fills its setup actor rows.
+//
+// The ActorEntry row: params the RS NPC id (3106 the Man); rot.y its yaw (0x8000 faces -z). The row's position
+// is where its feet stand.
+//
+// THE LIGHTS: ACTOR_FLAG_IGNORE_POINTLIGHTS, Rs_AnimProp's, so it is lit as the room's baked copy beside it is.
+//
+// THE IDLE (#314 slice 3): when the list's kind is a flipbook (its row's stand sequence, every frame), the
+// generator wrote its pose lists and `<list>.anim` as it does for a boat's facility. The actor draws the list (what
+// is the same in every pose) and then copy 0's pose, in the list's own space under the actor's matrix, picked by
+// RsAnimProp_PoseAt on the bake's clock: a boat facility's way (RsBoat.c, RsBoat_FacilityPose), so `animprop pose`
+// forces it too. The pose is picked once a 20 Hz tick, in Draw, not per rendered frame.
+//
+// THE WALK (#314 slice 3): a row whose rot.x is N (1..) patrols: it walks N tiles along its yaw, stands, turns
+// round, walks back, stands, and so on. Walking it draws a second archive, `rs_npc_<id>_walk` (the kind's walk
+// sequence as a flipbook, a row of its own: rs-props.json's npc-<name>-<id>-walk), and standing the idle. Each
+// sequence plays from its own start, counted from the switch, as the client restarts an NPC's movement sequence.
+// It moves at RS's walking speed, one tile an RS game tick (600 ms), and turns while it walks, as RS's NPCs do.
+// The pose is still picked once a tick: the bake clock's flip heads (RsAnimProp.h, WHERE THE POSE IS PICKED) run
+// from the scene's start, not from a switch. A walk frame is 120 ms, so a tick pick holds it 100 or 150 ms.
+//
+// THE LIMBS (#314 slice 3, the limb route; sturdy-bassoon docs/notes/2026-12-04-rs-npc-limb-route.md): a row whose
+// rot.z is 1 draws `rs_npc_<id>_limbs` instead, one rest mesh for every sequence, each vertex loaded under its RS
+// label's matrix from segment 0x0D (one Mtx a slot, 0x40 apart). The archive carries a table of those matrices a
+// sequence, `<list>.stand.limbs` and `<list>.walk.limbs` (limb_pack.py's format, read by RsBoat_Limbs). Draw blends
+// the two RS frames either side of now, so the motion is continuous at 20 Hz, and frame interpolation lerps the
+// matrices between ticks above it. `animprop pose <k>` forces frame k, unblended, as it forces a flipbook's pose.
+// rot.z 2 is the same without the blend (the owner's comparison, 2026-12-05): each RS frame held for its length, as
+// the client shows it, so the only smoothing is frame interpolation's lerp across the tick where the frame changes.
+//
+// WHETHER IT BLENDS (sturdy-bassoon#321): the NPC's own choice, written in its limb list (`"blend": false` sets the
+// table's LIMB_FLAG_STEPS; absent, it blends), or RS's steps for a rot.z 2 copy. The console's `rsnpc blend on|off`
+// overrides every NPC's, and `default` hands each its own back; it is not saved and not in any menu, by the owner's
+// decision: a player-facing switch would blur which NPCs were left out of the default on purpose.
+
+#include "z64actor.h"
+
+// The kind's scale over the room's: rs-props.json's unitsPerTile for an npc row (160) over 40.
+#define RS_NPC_MODEL_SCALE 4.0f
+
+// RS's walk: one 128-unit tile a 600 ms game tick, in OoT units (40 a tile) a 20 Hz tick.
+#define RS_NPC_MODEL_WALK_SPEED (40.0f * 0.05f / 0.6f)
+// How long a patroller stands at each end: four RS game ticks.
+#define RS_NPC_MODEL_STAND_SECONDS 2.4
+// Its turn, a 20 Hz tick: a half turn in about 0.4 s.
+#define RS_NPC_MODEL_TURN_STEP 0x1000
+
+// One sequence's label matrices (THE LIMBS): frames x slots matrices, each 12 floats, 3x4 row-major in the kind's
+// space (rows x, y, z; columns x, y, z, translation), the label's rest-to-posed map. cycles: each frame's length in
+// 20 ms client cycles.
+typedef struct RsNpcLimbs {
+    u16 slots;
+    u16 frames;
+    s16 frameStep;
+    u16 sequence;
+    u16 flags; // RS_NPC_LIMB_FLAG_*
+    const u16* labels;
+    const u16* cycles;
+    const f32* m;
+    u32 totalCycles;
+} RsNpcLimbs;
+
+#define RS_NPC_LIMB_FLAG_STEPS 1 // the NPC draws RS's own frame steps, not a blend (limb_pack.py's LIMB_FLAG_STEPS)
+
+// The console's override of every NPC's blend (WHETHER IT BLENDS): -1 each its own, 0 none blends, 1 every one does.
+extern s32 gRsNpcLimbBlendOverride;
+
+typedef struct RsNpcModel {
+    /* 0x0000 */ Actor actor;
+    /* */ char list[64];     // the archive list's path
+    /* */ char walkList[64]; // the walk's list, "" for a row that stands
+    /* */ s16 pose;          // the pose last drawn, -1 none (a still kind, or nothing drawn yet)
+    /* */ s16 walking;       // 1 while it walks (the walk list draws), 0 standing
+    /* */ s16 tiles;         // rot.x: the patrol's length in tiles, 0 none
+    /* */ s16 leg;           // 0 out along the home yaw, 1 back
+    /* */ s16 targetYaw;     // the yaw it turns to as it walks
+    /* */ f32 travelled;     // along this leg, OoT units
+    /* */ f64 seqStart;      // the bake clock when the drawn sequence began
+    /* */ s16 limbs;         // the limb route (THE LIMBS): 0 off, 1 blending RS frames, 2 RS's own steps
+} RsNpcModel;
+
+// WHETHER IT BLENDS, for a limb copy: its own choice (OwnBlends) and what it draws now, the console's override over
+// it. 0 for a copy not on limbs or with no table.
+s32 RsNpcModel_OwnBlends(const RsNpcModel* npc);
+s32 RsNpcModel_Blends(const RsNpcModel* npc);
+
+#endif // SOH_RS_NPC_MODEL_ACTOR_H

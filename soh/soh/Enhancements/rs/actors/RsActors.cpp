@@ -9,6 +9,7 @@
 #include "RsBoat.h"
 #include "RsBalloon.h"
 #include "RsItemPickup.h"
+#include "RsNpcModel.h"
 
 #include <array>
 #include <cstdio>
@@ -85,6 +86,11 @@ void RsTrial_Init(Actor* thisx, PlayState* play);
 void RsTrial_Destroy(Actor* thisx, PlayState* play);
 void RsTrial_Update(Actor* thisx, PlayState* play);
 void RsTrial_Draw(Actor* thisx, PlayState* play);
+
+void RsNpcModel_Init(Actor* thisx, PlayState* play);
+void RsNpcModel_Destroy(Actor* thisx, PlayState* play);
+void RsNpcModel_Update(Actor* thisx, PlayState* play);
+void RsNpcModel_Draw(Actor* thisx, PlayState* play);
 }
 
 // The C++ half of the mod's actors (sturdy-bassoon#58 P3 / #64):
@@ -1003,6 +1009,24 @@ void RegisterRsActors() {
             nullptr,
         };
         ActorDB::Instance->AddEntry(trial);
+
+        // An RS NPC still from its own archive (sturdy-bassoon#314 spike, RsNpcModel.h). Id -1: ActorDB hands one
+        // out, and a scene placing it looks it up by name. IGNORE_POINTLIGHTS so it is lit as a baked prop is.
+        ActorDBInit npcModel = {
+            "Rs_NpcModel",
+            "RS NPC still (its own archive, built four times over and drawn at a quarter)",
+            -1,
+            ACTORCAT_PROP,
+            (u32)(ACTOR_FLAG_IGNORE_POINTLIGHTS),
+            OBJECT_GAMEPLAY_KEEP,
+            sizeof(RsNpcModel),
+            (ActorFunc)RsNpcModel_Init,
+            (ActorFunc)RsNpcModel_Destroy,
+            (ActorFunc)RsNpcModel_Update,
+            (ActorFunc)RsNpcModel_Draw,
+            nullptr,
+        };
+        ActorDB::Instance->AddEntry(npcModel);
 
         sAddedToActorDB = true;
     }
