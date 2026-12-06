@@ -15,6 +15,24 @@ void RsNpcModel_Destroy(Actor* thisx, PlayState* play);
 void RsNpcModel_Update(Actor* thisx, PlayState* play);
 void RsNpcModel_Draw(Actor* thisx, PlayState* play);
 
+s32 gRsNpcLimbBlendOverride = -1;
+
+// WHETHER IT BLENDS (RsNpcModel.h): a rot.z 2 copy draws RS's steps whatever its list says.
+s32 RsNpcModel_OwnBlends(const RsNpcModel* npc) {
+    const RsNpcLimbs* rest = npc->limbs ? RsBoat_Limbs(npc->list, "stand") : NULL;
+    if (rest == NULL) {
+        return 0;
+    }
+    return npc->limbs == 1 && !(rest->flags & RS_NPC_LIMB_FLAG_STEPS);
+}
+
+s32 RsNpcModel_Blends(const RsNpcModel* npc) {
+    if (!npc->limbs || RsBoat_Limbs(npc->list, "stand") == NULL) {
+        return 0;
+    }
+    return gRsNpcLimbBlendOverride >= 0 ? gRsNpcLimbBlendOverride : RsNpcModel_OwnBlends(npc);
+}
+
 void RsNpcModel_Init(Actor* thisx, PlayState* play) {
     RsNpcModel* this = (RsNpcModel*)thisx;
 
@@ -174,7 +192,7 @@ static void RsNpcModel_DrawLimbs(RsNpcModel* this, PlayState* play) {
     }
     OPEN_DISPS(play->state.gfxCtx);
     mtx = Graph_Alloc(play->state.gfxCtx, t->slots * sizeof(Mtx));
-    RsNpcModel_LimbMatrices(t, this->seqStart, this->limbs == 1, mtx, play);
+    RsNpcModel_LimbMatrices(t, this->seqStart, RsNpcModel_Blends(this), mtx, play);
     Gfx_SetupDL_25Opa(play->state.gfxCtx);
     gSPSegment(POLY_OPA_DISP++, 0x0D, (uintptr_t)mtx); // a pointer in a C integer: the cast says so
     gSPMatrix(POLY_OPA_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_MODELVIEW | G_MTX_LOAD);

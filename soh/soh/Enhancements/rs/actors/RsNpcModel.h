@@ -45,6 +45,11 @@
 // matrices between ticks above it. `animprop pose <k>` forces frame k, unblended, as it forces a flipbook's pose.
 // rot.z 2 is the same without the blend (the owner's comparison, 2026-12-05): each RS frame held for its length, as
 // the client shows it, so the only smoothing is frame interpolation's lerp across the tick where the frame changes.
+//
+// WHETHER IT BLENDS (sturdy-bassoon#321): the NPC's own choice, written in its limb list (`"blend": false` sets the
+// table's LIMB_FLAG_STEPS; absent, it blends), or RS's steps for a rot.z 2 copy. The console's `rsnpc blend on|off`
+// overrides every NPC's, and `default` hands each its own back; it is not saved and not in any menu, by the owner's
+// decision: a player-facing switch would blur which NPCs were left out of the default on purpose.
 
 #include "z64actor.h"
 
@@ -66,11 +71,17 @@ typedef struct RsNpcLimbs {
     u16 frames;
     s16 frameStep;
     u16 sequence;
+    u16 flags; // RS_NPC_LIMB_FLAG_*
     const u16* labels;
     const u16* cycles;
     const f32* m;
     u32 totalCycles;
 } RsNpcLimbs;
+
+#define RS_NPC_LIMB_FLAG_STEPS 1 // the NPC draws RS's own frame steps, not a blend (limb_pack.py's LIMB_FLAG_STEPS)
+
+// The console's override of every NPC's blend (WHETHER IT BLENDS): -1 each its own, 0 none blends, 1 every one does.
+extern s32 gRsNpcLimbBlendOverride;
 
 typedef struct RsNpcModel {
     /* 0x0000 */ Actor actor;
@@ -85,5 +96,10 @@ typedef struct RsNpcModel {
     /* */ f64 seqStart;      // the bake clock when the drawn sequence began
     /* */ s16 limbs;         // the limb route (THE LIMBS): 0 off, 1 blending RS frames, 2 RS's own steps
 } RsNpcModel;
+
+// WHETHER IT BLENDS, for a limb copy: its own choice (OwnBlends) and what it draws now, the console's override over
+// it. 0 for a copy not on limbs or with no table.
+s32 RsNpcModel_OwnBlends(const RsNpcModel* npc);
+s32 RsNpcModel_Blends(const RsNpcModel* npc);
 
 #endif // SOH_RS_NPC_MODEL_ACTOR_H

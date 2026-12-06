@@ -315,6 +315,7 @@ std::unique_ptr<NpcLimbTable> ReadLimbs(const std::string& path) {
     out->c.frames = (u16)frames;
     out->c.frameStep = (s16)head[3];
     out->c.sequence = head[4];
+    out->c.flags = head[5];
     out->c.labels = out->labels.data();
     out->c.cycles = out->cycles.data();
     out->c.m = out->m.data();

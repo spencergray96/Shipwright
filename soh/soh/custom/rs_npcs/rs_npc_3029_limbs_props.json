@@ -5,6 +5,12 @@
  "kinds": {
   "npc-goblin-3029": "rs_npc_3029"
  },
+ "limbs": {
+  "sequences": {
+   "stand": "npc-goblin-3029"
+  },
+  "blend": true
+ },
  "props": [
   {
    "id": "npc",

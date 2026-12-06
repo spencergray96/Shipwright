@@ -5,6 +5,13 @@
  "kinds": {
   "npc-man-3106": "rs_npc_3106"
  },
+ "limbs": {
+  "sequences": {
+   "stand": "npc-man-3106",
+   "walk": "npc-man-3106-walk"
+  },
+  "blend": true
+ },
  "props": [
   {
    "id": "npc",

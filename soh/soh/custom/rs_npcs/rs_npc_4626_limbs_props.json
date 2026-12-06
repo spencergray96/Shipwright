@@ -5,6 +5,12 @@
  "kinds": {
   "npc-cook-4626": "rs_npc_4626"
  },
+ "limbs": {
+  "sequences": {
+   "stand": "npc-cook-4626"
+  },
+  "blend": true
+ },
  "props": [
   {
    "id": "npc",
