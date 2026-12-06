@@ -212,17 +212,22 @@ extern "C" void CustomScene314RsNpcLineUpScene_InitRoom(PlayState* play, RoomCon
         { 0, { -160, 0, -160 }, { 7, -16384, 1 }, 3106 },
         // HAND EDIT (sturdy-bassoon#314, the other sequences): the Man's and the goblin's three copies above carry
         // 0x100 in rot.z, Rs_NpcModel's SHOWCASE: stand, attack, stand, defend, stand, death, on one shared clock. And
-        // the monsters, behind the wall at z 120 (the front floor is too shallow for a kraken four tiles across),
-        // facing -z, so a view from z 140 facing +z sees them: from the left, flipbook, blending limbs, stepped limbs.
-        // The kraken boss (494) and the Enormous Tentacle of its lair (5535), both in the showcase; the Whirlpool the
-        // boss waits as (496), idling.
-        { 0, { 360, 0, 260 }, { 0, -32768, 0x100 | 0 }, 494 },
-        { 0, { 200, 0, 260 }, { 0, -32768, 0x100 | 1 }, 494 },
-        { 0, { 40, 0, 260 }, { 0, -32768, 0x100 | 2 }, 494 },
-        { 0, { -100, 0, 260 }, { 0, -32768, 0x100 | 0 }, 5535 },
-        { 0, { -210, 0, 260 }, { 0, -32768, 0x100 | 1 }, 5535 },
-        { 0, { -320, 0, 260 }, { 0, -32768, 0x100 | 2 }, 5535 },
-        { 0, { -420, 0, 260 }, { 0, -32768, 0 }, 496 },
+        // the monsters, off the floor: they are bigger than any free patch of it (the kraken's frames reach x -123..160
+        // and z -146..130 facing -z, the tentacle's 130 x 220, the whirlpool's 260 across; the floor behind the wall
+        // is 200 deep). The actor has no gravity, so they stand in the air past the edge. All in the showcase but the
+        // whirlpool, from the left of a view toward them: flipbook, blending limbs, stepped limbs.
+        // The kraken boss (494), past the back edge (z 320), facing -z, 340 apart: seen whole from the back strip,
+        // about (0, 0, 250) facing +z, over the wall at z 120.
+        { 0, { 340, 0, 640 }, { 0, -32768, 0x100 | 0 }, 494 },
+        { 0, { 0, 0, 640 }, { 0, -32768, 0x100 | 1 }, 494 },
+        { 0, { -340, 0, 640 }, { 0, -32768, 0x100 | 2 }, 494 },
+        // The Enormous Tentacle of its lair (5535) and the Whirlpool the boss waits as (496), idling, past the -x edge
+        // (x -480), facing +x, 320 out so a first-person view from the edge, about (-470, 0, 60) facing -x, takes in
+        // all three tentacles.
+        { 0, { -800, 0, 240 }, { 0, 16384, 0x100 | 0 }, 5535 },
+        { 0, { -800, 0, 80 }, { 0, 16384, 0x100 | 1 }, 5535 },
+        { 0, { -800, 0, -80 }, { 0, 16384, 0x100 | 2 }, 5535 },
+        { 0, { -760, 0, -300 }, { 0, 16384, 0 }, 496 },
         // HAND EDIT (sturdy-bassoon#314, skeletal): Vardorvis and his pieces, on RS's skeletal animation, so on limbs
         // only (no flipbook): on the front floor behind the spawn, facing +z, so a view from z -150 facing -z sees
         // them: from the left, Vardorvis blending and stepped, his Head, the Large Tendril, the tendril with an axe,
