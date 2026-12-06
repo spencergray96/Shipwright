@@ -342,7 +342,25 @@ extern "C" f32 RsVehicleDeck_ArchiveReach(const char* listPath) {
         double reach = 0.0;
         auto archives = Ship::Context::GetRawInstance()->GetResourceManager()->GetArchiveManager();
         if (archives->HasFile(listPath)) {
-            for (const DeckTri& tri : ArchiveTris(listPath, nullptr)) {
+            // A flipbook pose list (`.../copies/<id>/rest`, `f<n>`) is not a list root: its triangles are the pose's own
+            // `<pose>_tri_*` beside it plus the copy's still `tri_*`, and ArchiveTris (a root's `copies/*/tri_*`)
+            // would find none of them - every flipbook NPC's and boat facility's reach read 0 (#314).
+            const std::string path = listPath;
+            const size_t slash = path.rfind('/');
+            std::vector<DeckTri> tris;
+            if (path.find("/copies/") != std::string::npos && slash != std::string::npos) {
+                const std::string dir = path.substr(0, slash + 1);
+                std::map<std::string, std::vector<std::array<double, 3>>> vertexFiles;
+                for (const std::string glob : { path + "_tri_*", dir + "tri_*" }) {
+                    auto files = archives->ListFiles(glob);
+                    for (const auto& file : *files) {
+                        ReadTris(file, vertexFiles, tris);
+                    }
+                }
+            } else {
+                tris = ArchiveTris(listPath, nullptr);
+            }
+            for (const DeckTri& tri : tris) {
                 for (const double* v : { tri.a, tri.b, tri.c }) {
                     reach = std::max(reach, std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]));
                 }

@@ -51,16 +51,20 @@ int32_t Status(std::vector<std::string>& lines) {
         return 1;
     }
     const std::vector<RsNpcModel*> npcs = Npcs();
+    int drawn = 0;
     for (size_t i = 0; i < npcs.size(); i++) {
         const RsNpcModel* npc = npcs[i];
         char seqs[160];
         RsNpcModel_ListSeqs(npc, seqs, sizeof(seqs));
-        Addf(lines, "npc idx=%d id=%u route=%s own=%s draws=%s seq=%s seqs=%s showcase=%d walking=%d x=%d z=%d", (int)i,
-             (unsigned)(u16)npc->actor.params, npc->limbs ? "limbs" : "flipbook", MotionName(RsNpcModel_OwnBlends(npc)),
-             MotionName(RsNpcModel_Blends(npc)), npc->seq, seqs[0] ? seqs : "none", npc->showcase, npc->walking,
+        drawn += npc->actor.isDrawn ? 1 : 0;
+        Addf(lines,
+             "npc idx=%d id=%u route=%s own=%s draws=%s seq=%s seqs=%s showcase=%d walking=%d cull=%d drawn=%d x=%d z=%d",
+             (int)i, (unsigned)(u16)npc->actor.params, npc->limbs ? "limbs" : "flipbook",
+             MotionName(RsNpcModel_OwnBlends(npc)), MotionName(RsNpcModel_Blends(npc)), npc->seq, seqs[0] ? seqs : "none",
+             npc->showcase, npc->walking, (int)lroundf(npc->actor.uncullZoneScale), npc->actor.isDrawn ? 1 : 0,
              (int)lroundf(npc->actor.world.pos.x), (int)lroundf(npc->actor.world.pos.z));
     }
-    Addf(lines, "op=status result=ok count=%d override=%s fade=%.2f", (int)npcs.size(), OverrideName(),
+    Addf(lines, "op=status result=ok count=%d drawn=%d override=%s fade=%.2f", (int)npcs.size(), drawn, OverrideName(),
          gRsNpcCrossFade);
     return 0;
 }

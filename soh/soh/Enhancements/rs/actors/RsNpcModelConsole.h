@@ -16,10 +16,11 @@
 //
 // `args[0]` is the subcommand:
 //   status          one `npc idx=<i> id=<RS NPC id> route=flipbook|limbs own=blend|steps draws=blend|steps
-//                   seq=<name> seqs=<a,b,..> showcase=0|1 walking=0|1 x= z=` per Rs_NpcModel in the scene, oldest first
+//                   seq=<name> seqs=<a,b,..> showcase=0|1 walking=0|1 cull=<units> drawn=0|1 x= z=` per Rs_NpcModel, oldest first
 //                   (own: its list's choice, steps for a rot.z 2 copy or a flipbook; draws: what it draws now, the
-//                   override over own; seq: the sequence it plays; seqs: the ones it has), then
-//                   `op=status result=ok count=<n> override=default|on|off fade=<seconds>`
+//                   override over own; seq: the sequence it plays; seqs: the ones it has; cull: its cull radius, THE CULL;
+//                   drawn: whether the last frame drew it), then
+//                   `op=status result=ok count=<n> drawn=<n> override=default|on|off fade=<seconds>`
 //   blend           `op=blend result=ok override=default|on|off`, the override in force. Works with no scene
 //   blend on|off|default
 //                   sets it: on, every limb NPC blends; off, none does; default, each its own. The same line

@@ -10,6 +10,8 @@
 Gfx* RsBoat_ModelList(const char* listPath); // RsBoatModel.cpp: any archive list by exact path, held once
 const ArchivePropsAnimCopy* RsBoat_AnimCopy(const char* listPath, s32 copy); // and its flipbook copies (#291)
 const RsNpcLimbs* RsBoat_Limbs(const char* listPath, const char* name);      // and its limb tables (THE LIMBS)
+const char* RsBoat_AnimRestPath(const char* listPath, s32 copy);             // a flipbook copy's rest-pose list
+f32 RsVehicleDeck_ArchiveReach(const char* listPath); // RsVehicleDeck.cpp: a list's farthest vertex, read once
 
 void RsNpcModel_Init(Actor* thisx, PlayState* play);
 void RsNpcModel_Destroy(Actor* thisx, PlayState* play);
@@ -102,6 +104,31 @@ s32 RsNpcModel_Play(RsNpcModel* npc, const char* name) {
     return 1;
 }
 
+// THE CULL (RsNpcModel.h): a limb copy's rest mesh is its list's own triangles; a flipbook copy's are in each
+// sequence's rest-pose list, so the farthest of those. No model found keeps vanilla's volume.
+static void RsNpcModel_SizeCull(RsNpcModel* this) {
+    f32 reach = 0.0f;
+
+    if (this->limbs) {
+        reach = RsVehicleDeck_ArchiveReach(this->list);
+    } else {
+        char path[96];
+        for (s32 i = 0; i < RS_NPC_SEQ_COUNT; i++) {
+            const char* rest;
+            if (!RsNpcModel_Has(this, kSeqNames[i])) {
+                continue;
+            }
+            RsNpcModel_FlipList(this, kSeqNames[i], path, sizeof(path));
+            rest = RsBoat_AnimRestPath(path, 0);
+            reach = MAX(reach, RsVehicleDeck_ArchiveReach(rest != NULL ? rest : path));
+        }
+    }
+    if (reach > 0.0f) {
+        this->actor.uncullZoneScale = reach / RS_NPC_MODEL_SCALE * RS_NPC_MODEL_CULL_MARGIN;
+        this->actor.uncullZoneDownward = this->actor.uncullZoneScale;
+    }
+}
+
 void RsNpcModel_Init(Actor* thisx, PlayState* play) {
     RsNpcModel* this = (RsNpcModel*)thisx;
     const s16 route = thisx->home.rot.z & 0xFF;
@@ -138,6 +165,7 @@ void RsNpcModel_Init(Actor* thisx, PlayState* play) {
     this->prevSeq[0] = '\0';
     this->seqStart = RsAnimProp_ClockSeconds();
     this->prevStart = this->seqStart;
+    RsNpcModel_SizeCull(this);
 }
 
 void RsNpcModel_Destroy(Actor* thisx, PlayState* play) {

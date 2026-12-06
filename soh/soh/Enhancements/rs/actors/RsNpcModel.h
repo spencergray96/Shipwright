@@ -105,6 +105,13 @@ extern s32 gRsNpcLimbBlendOverride;
 #define RS_NPC_MODEL_CROSS_FADE_DEFAULT 0.25f
 extern f32 gRsNpcCrossFade;
 
+// THE CULL (sturdy-bassoon#314 perf): the actor's cull volume is sized from its own model, not vanilla's 350-unit
+// default, so an NPC out of view is not drawn - a line-up of 36 spent ~1.5 ms a frame on NPCs behind the camera. The
+// radius is the farthest rest-pose vertex from the origin (RsVehicleDeck_ArchiveReach, at the drawn scale) times this
+// margin, for the poses that reach past the rest: across the #314 NPCs the farthest frame is 1.0-1.3x the rest's, the
+// flying axe's 1.64x. Too tight and a limb at the screen's edge drops out; too loose only culls less.
+#define RS_NPC_MODEL_CULL_MARGIN 2.0f
+
 // THE SHOWCASE: the rot.z bit, and one step's length in seconds.
 #define RS_NPC_MODEL_SHOWCASE 0x100
 #define RS_NPC_MODEL_SHOWCASE_SLOT 5.0
