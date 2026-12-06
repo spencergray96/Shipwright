@@ -46,6 +46,11 @@ typedef struct RsNpc {
     /* */ int32_t ruleIndex; // the rule currently speaking; recomputed every idle frame
     /* */ const struct RsDialogueOption* giving; // the GIVE_ITEM or BUY_ITEM being handed over, or NULL
     /* */ int32_t openWait; // ticks left for a talk's first box to open (RS_TALK_OPEN_WAIT); 0 once it has
+    /* */ int32_t hasModel; // 1 while its RS model (RsNpcDef.rsModel) stands: the signpost is not drawn
 } RsNpc;
+
+// An RS human's head centre over its feet, OoT units (#314): the Man's and the Cook's rest pose put the shoulders at 53,
+// the neck at ~56 and the head at 57-63 (the Cook's hat above it). Vanilla's humanoid NPCs are z-targeted at the head.
+#define RS_NPC_FOCUS_HUMAN 59.0f
 
 #endif // SOH_RS_NPC_ACTOR_H

@@ -48,6 +48,7 @@
 #include "RsSpeaker.h"
 #include "global.h"
 #include "objects/gameplay_keep/gameplay_keep.h"
+#include "soh/ActorDB.h"
 #include "soh/Enhancements/rs/dialogue/NpcDialogue.h"
 #include "soh/Enhancements/rs/dialogue/NpcDialogueDef.h"
 #include "soh/Enhancements/rs/interactions/Interaction.h"
@@ -161,13 +162,53 @@ void RsNpc_Init(Actor* thisx, PlayState* play) {
     // geometry nobody can read off a coordinate.
     thisx->gravity = -1.5f;
 
+    // THE MODEL (#314): a character with an RS model stands in it, drawn by an Rs_NpcModel on the limb route (rot.z 1,
+    // blending) that follows this actor. It is a separate actor so it carries everything Rs_NpcModel draws (the idle,
+    // the blend, the cull) unchanged; this one keeps the talk, the collider and the shadow.
+    {
+        const RsNpcDef* def = RsNpc_GetDef(this->npcId);
+        if (def != NULL && def->rsModel > 0) {
+            Actor_SpawnAsChild(&play->actorCtx, thisx, play, (s16)ActorDB_RetrieveId("Rs_NpcModel"), thisx->world.pos.x,
+                               thisx->world.pos.y, thisx->world.pos.z, 0, thisx->shape.rot.y, 1, (s16)def->rsModel);
+        }
+    }
+
     this->actionFunc = RsNpc_Wait;
+}
+
+// Its model, found afresh each time rather than kept: Actor_Delete does not clear a parent's pointer to a deleted child.
+static Actor* RsNpc_Model(RsNpc* this, PlayState* play) {
+    const s16 id = (s16)ActorDB_RetrieveId("Rs_NpcModel");
+    Actor* actor = play->actorCtx.actorLists[ACTORCAT_PROP].head;
+
+    for (; actor != NULL; actor = actor->next) {
+        if (actor->id == id && actor->parent == &this->actor && actor->update != NULL) {
+            return actor;
+        }
+    }
+    return NULL;
+}
+
+// The z-target point over the feet (RsNpcDef.focusHeight).
+static f32 RsNpc_FocusHeight(RsNpc* this) {
+    const RsNpcDef* def = RsNpc_GetDef(this->npcId);
+
+    if (def != NULL && def->focusHeight > 0.0f) {
+        return def->focusHeight;
+    }
+    return (def != NULL && def->rsModel > 0) ? RS_NPC_FOCUS_HUMAN : 30.0f;
 }
 
 void RsNpc_Destroy(Actor* thisx, PlayState* play) {
     RsNpc* this = (RsNpc*)thisx;
 
     RsSpeaker_ActorGone(play, thisx); /* never leave Player or the camera on a freed speaker (#281) */
+    {
+        Actor* model = RsNpc_Model(this, play); /* THE MODEL goes with it */
+        if (model != NULL) {
+            Actor_Kill(model);
+        }
+    }
     Collider_DestroyCylinder(play, &this->collider);
 }
 
@@ -569,12 +610,23 @@ void RsNpc_Update(Actor* thisx, PlayState* play) {
     Actor_MoveXZGravity(thisx);
     Actor_UpdateBgCheckInfo(play, thisx, 5.0f, 40.0f, 0.0f, 0x1D);
 
-    Actor_SetFocus(thisx, 30.0f);
+    Actor_SetFocus(thisx, RsNpc_FocusHeight(this));
+    {
+        Actor* model = RsNpc_Model(this, play);
+        this->hasModel = model != NULL;
+        if (model != NULL) { // it stands where this one settled, facing as this one faces
+            model->world.pos = thisx->world.pos;
+            model->world.rot.y = model->shape.rot.y = thisx->shape.rot.y;
+        }
+    }
     Collider_UpdateCylinder(thisx, &this->collider);
     CollisionCheck_SetOC(play, &play->colChkCtx, &this->collider.base);
 }
 
 void RsNpc_Draw(Actor* thisx, PlayState* play) {
+    if (((RsNpc*)thisx)->hasModel) {
+        return; // THE MODEL draws it (RsNpc_Init)
+    }
     OPEN_DISPS(play->state.gfxCtx);
 
     Gfx_SetupDL_25Opa(play->state.gfxCtx);

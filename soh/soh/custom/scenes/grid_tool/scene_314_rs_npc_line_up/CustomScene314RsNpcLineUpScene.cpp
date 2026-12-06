@@ -179,15 +179,12 @@ extern "C" void CustomScene314RsNpcLineUpScene_InitRoom(PlayState* play, RoomCon
         { 0, { 220, 0, -20 }, { 0, -32768, 0 }, 3106 },
         { 0, { 300, 0, -20 }, { 0, -32768, 0 }, 4626 },
         { 0, { -20, 0, -20 }, { 0, -32768, 0 }, 3029 },
-        // HAND EDIT (sturdy-bassoon#314 step 2, brightness): a row three tiles nearer the spawn, each NPC twice, from
-        // Link's left to right at palette brightness 0.7 (the kinds' own, the owner's pick) and 0.6 (z rotation 6:
-        // Rs_NpcModel's trial build), kept for a later look against darker surroundings. World x falls to Link's right.
+        // HAND EDIT (sturdy-bassoon#314 step 2, brightness): a row three tiles nearer the spawn at the kinds' own palette
+        // brightness, 0.7 (the owner's pick, 2026-12-04). The 0.6 copies that stood between them are gone; a trial build
+        // comes back with brightness_trial.py and a z rotation of 6 (Rs_NpcModel's trial route).
         { 0, { 340, 0, -140 }, { 0, -32768, 0 }, 3106 },
-        { 0, { 260, 0, -140 }, { 0, -32768, 6 }, 3106 },
         { 0, { 180, 0, -140 }, { 0, -32768, 0 }, 4626 },
-        { 0, { 100, 0, -140 }, { 0, -32768, 6 }, 4626 },
         { 0, { 20, 0, -140 }, { 0, -32768, 0 }, 3029 },
-        { 0, { -60, 0, -140 }, { 0, -32768, 6 }, 3029 },
         // HAND EDIT (sturdy-bassoon#314 slice 3, idle): the Man, idling, one tile from the Hylian man (x 20), so the
         // two idles are side by side. Every Rs_NpcModel 3106 idles; this one is placed for the comparison.
         { 0, { 60, 0, -20 }, { 0, -32768, 0 }, 3106 },
