@@ -1012,12 +1012,14 @@ void RegisterRsActors() {
 
         // An RS NPC still from its own archive (sturdy-bassoon#314 spike, RsNpcModel.h). Id -1: ActorDB hands one
         // out, and a scene placing it looks it up by name. IGNORE_POINTLIGHTS so it is lit as a baked prop is.
+        // UPDATE_CULLING_DISABLED: it updates out of view too, so a patroller is where it would be when the camera
+        // comes back, not frozen where it left the view; only its draw is culled (RsNpcModel.h, THE CULL).
         ActorDBInit npcModel = {
             "Rs_NpcModel",
             "RS NPC still (its own archive, built four times over and drawn at a quarter)",
             -1,
             ACTORCAT_PROP,
-            (u32)(ACTOR_FLAG_IGNORE_POINTLIGHTS),
+            (u32)(ACTOR_FLAG_IGNORE_POINTLIGHTS | ACTOR_FLAG_UPDATE_CULLING_DISABLED),
             OBJECT_GAMEPLAY_KEEP,
             sizeof(RsNpcModel),
             (ActorFunc)RsNpcModel_Init,

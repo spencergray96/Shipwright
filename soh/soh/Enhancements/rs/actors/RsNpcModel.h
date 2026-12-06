@@ -110,6 +110,8 @@ extern f32 gRsNpcCrossFade;
 // radius is the farthest rest-pose vertex from the origin (RsVehicleDeck_ArchiveReach, at the drawn scale) times this
 // margin, for the poses that reach past the rest: across the #314 NPCs the farthest frame is 1.0-1.3x the rest's, the
 // flying axe's 1.64x. Too tight and a limb at the screen's edge drops out; too loose only culls less.
+// Only the draw is culled: the actor registers ACTOR_FLAG_UPDATE_CULLING_DISABLED (RsActors.cpp), so out of view it
+// still updates - a patroller keeps walking - where vanilla's volume would pause its Update too.
 #define RS_NPC_MODEL_CULL_MARGIN 2.0f
 
 // THE SHOWCASE: the rot.z bit, and one step's length in seconds.
