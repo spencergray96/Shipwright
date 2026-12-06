@@ -194,6 +194,17 @@ extern "C" void CustomScene314RsNpcLineUpScene_InitRoom(PlayState* play, RoomCon
         // HAND EDIT (sturdy-bassoon#314 slice 3, walk): a Man patrolling 7 tiles (rot.x) along -x (yaw 0xC000) from x -160 to
         // -440, on the empty floor left of the line-up, so a view from (-300, -300) sees him side on, 200 away.
         { 0, { -160, 0, -100 }, { 7, -16384, 0 }, 3106 },
+        // HAND EDIT (sturdy-bassoon#314 slice 3, limbs): the limb route (rot.z 1) beside each flipbook, a row at z 50
+        // before the wall behind the line-up, each pair limbs at the lower x and the flipbook a tile to +x. They face -z, so a view
+        // from the front row (z -20) facing +z (yaw 0) sees their faces.
+        { 0, { 360, 0, 50 }, { 0, -32768, 1 }, 3106 },
+        { 0, { 400, 0, 50 }, { 0, -32768, 0 }, 3106 },
+        { 0, { 240, 0, 50 }, { 0, -32768, 1 }, 4626 },
+        { 0, { 280, 0, 50 }, { 0, -32768, 0 }, 4626 },
+        { 0, { 120, 0, 50 }, { 0, -32768, 1 }, 3029 },
+        { 0, { 160, 0, 50 }, { 0, -32768, 0 }, 3029 },
+        // and a limb Man patrolling beside the flipbook one, a tile and a half nearer the spawn.
+        { 0, { -160, 0, -160 }, { 7, -16384, 1 }, 3106 },
     };
     for (size_t i = 2; i < ARRAY_COUNT(sLineUpHylians); i++) {
         sLineUpHylians[i].id = (s16)ActorDB::Instance->RetrieveId("Rs_NpcModel");

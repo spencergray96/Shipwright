@@ -8,6 +8,7 @@
 
 Gfx* RsBoat_ModelList(const char* listPath); // RsBoatModel.cpp: any archive list by exact path, held once
 const ArchivePropsAnimCopy* RsBoat_AnimCopy(const char* listPath, s32 copy); // and its flipbook copies (#291)
+const RsNpcLimbs* RsBoat_Limbs(const char* listPath, const char* name);      // and its limb tables (THE LIMBS)
 
 void RsNpcModel_Init(Actor* thisx, PlayState* play);
 void RsNpcModel_Destroy(Actor* thisx, PlayState* play);
@@ -20,7 +21,11 @@ void RsNpcModel_Init(Actor* thisx, PlayState* play) {
     // %u: params is s16, and an NPC id past 32767 would print negative.
     // A placement's z rotation, when not 0, names a trial build of the kind (#314 step 2, brightness): 7 draws
     // rs_npc_<id>_b07, the still at palette brightness 0.7. The rotation is then cleared, so it never tilts.
-    if (thisx->home.rot.z != 0) {
+    this->limbs = thisx->home.rot.z == 1;
+    if (this->limbs) {
+        snprintf(this->list, sizeof(this->list), "objects/rs_props/rs_npc_%u_limbs/props", (u16)thisx->params);
+        thisx->world.rot.z = 0;
+    } else if (thisx->home.rot.z != 0) {
         snprintf(this->list, sizeof(this->list), "objects/rs_props/rs_npc_%u_b%02d/props", (u16)thisx->params,
                  thisx->home.rot.z);
         thisx->world.rot.z = 0;
@@ -31,7 +36,7 @@ void RsNpcModel_Init(Actor* thisx, PlayState* play) {
     this->tiles = thisx->home.rot.x;
     thisx->world.rot.x = 0;
     this->walkList[0] = '\0';
-    if (this->tiles > 0) {
+    if (this->tiles > 0 && !this->limbs) {
         snprintf(this->walkList, sizeof(this->walkList), "objects/rs_props/rs_npc_%u_walk/props",
                  (u16)thisx->params);
     }
@@ -109,8 +114,80 @@ void RsNpcModel_Update(Actor* thisx, PlayState* play) {
     }
 }
 
+// THE LIMBS: the label matrices now, into `mtx` (one a slot) under the actor's matrix. Frame k and k + 1 blended by
+// the time into k, as the sequence loops from `since`; a forced pose is that frame alone.
+static void RsNpcModel_LimbMatrices(const RsNpcLimbs* t, f64 since, Mtx* mtx, PlayState* play) {
+    const int32_t forced = RsAnimProp_ForcedPose();
+    s32 k = 0, next = 0;
+    f32 frac = 0.0f;
+
+    if (forced >= 0 && forced != RS_ANIMPROP_FORCE_REST) {
+        k = next = MIN(forced, t->frames - 1);
+    } else if (forced != RS_ANIMPROP_FORCE_REST) {
+        f64 elapsed = RsAnimProp_ClockSeconds() - since;
+        f64 cycle = fmod((elapsed > 0.0 ? elapsed : 0.0) * 50.0, (f64)t->totalCycles);
+        for (k = 0; k < t->frames - 1; k++) {
+            const f64 len = t->cycles[k] > 0 ? t->cycles[k] : 1;
+            if (cycle < len) {
+                break;
+            }
+            cycle -= len;
+        }
+        frac = (f32)(cycle / (t->cycles[k] > 0 ? t->cycles[k] : 1));
+        next = (k + 1) % t->frames;
+    }
+    for (s32 i = 0; i < t->slots; i++) {
+        MtxF mf;
+        if (forced == RS_ANIMPROP_FORCE_REST) {
+            SkinMatrix_Clear(&mf); // the identity
+        } else {
+            const f32* a = &t->m[(k * t->slots + i) * 12];
+            const f32* b = &t->m[(next * t->slots + i) * 12];
+            f32 l[12];
+            for (s32 j = 0; j < 12; j++) {
+                l[j] = a[j] + (b[j] - a[j]) * frac;
+            }
+            // MtxF's mf[column][row]: the table is row-major, translation in its fourth column.
+            mf.xx = l[0]; mf.xy = l[1]; mf.xz = l[2]; mf.xw = l[3];
+            mf.yx = l[4]; mf.yy = l[5]; mf.yz = l[6]; mf.yw = l[7];
+            mf.zx = l[8]; mf.zy = l[9]; mf.zz = l[10]; mf.zw = l[11];
+            mf.wx = 0.0f; mf.wy = 0.0f; mf.wz = 0.0f; mf.ww = 1.0f;
+        }
+        Matrix_Push();
+        Matrix_Mult(&mf, MTXMODE_APPLY);
+        MATRIX_TOMTX(&mtx[i]);
+        Matrix_Pop();
+    }
+}
+
+static void RsNpcModel_DrawLimbs(RsNpcModel* this, PlayState* play) {
+    Gfx* model = RsBoat_ModelList(this->list);
+    const RsNpcLimbs* t = RsBoat_Limbs(this->list, this->walking ? "walk" : "stand");
+    const RsNpcLimbs* rest = RsBoat_Limbs(this->list, "stand");
+    Mtx* mtx;
+
+    if (model == NULL || rest == NULL) {
+        return; // logged once by RsBoat_ModelList / RsBoat_Limbs
+    }
+    if (t == NULL || t->slots != rest->slots) {
+        t = rest; // a walk table missing or of another mesh: stand
+    }
+    OPEN_DISPS(play->state.gfxCtx);
+    mtx = Graph_Alloc(play->state.gfxCtx, t->slots * sizeof(Mtx));
+    RsNpcModel_LimbMatrices(t, this->seqStart, mtx, play);
+    Gfx_SetupDL_25Opa(play->state.gfxCtx);
+    gSPSegment(POLY_OPA_DISP++, 0x0D, (uintptr_t)mtx); // a pointer in a C integer: the cast says so
+    gSPMatrix(POLY_OPA_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_MODELVIEW | G_MTX_LOAD);
+    gSPDisplayList(POLY_OPA_DISP++, model);
+    CLOSE_DISPS(play->state.gfxCtx);
+}
+
 void RsNpcModel_Draw(Actor* thisx, PlayState* play) {
     RsNpcModel* this = (RsNpcModel*)thisx;
+    if (this->limbs) {
+        RsNpcModel_DrawLimbs(this, play);
+        return;
+    }
     // Walking, the walk's list and its copy; standing, the idle's (THE WALK).
     const char* path = this->walking ? this->walkList : this->list;
     Gfx* model = RsBoat_ModelList(path);

@@ -36,6 +36,13 @@
 // It moves at RS's walking speed, one tile an RS game tick (600 ms), and turns while it walks, as RS's NPCs do.
 // The pose is still picked once a tick: the bake clock's flip heads (RsAnimProp.h, WHERE THE POSE IS PICKED) run
 // from the scene's start, not from a switch. A walk frame is 120 ms, so a tick pick holds it 100 or 150 ms.
+//
+// THE LIMBS (#314 slice 3, the limb route; sturdy-bassoon docs/notes/2026-12-04-rs-npc-limb-route.md): a row whose
+// rot.z is 1 draws `rs_npc_<id>_limbs` instead, one rest mesh for every sequence, each vertex loaded under its RS
+// label's matrix from segment 0x0D (one Mtx a slot, 0x40 apart). The archive carries a table of those matrices a
+// sequence, `<list>.stand.limbs` and `<list>.walk.limbs` (limb_pack.py's format, read by RsBoat_Limbs). Draw blends
+// the two RS frames either side of now, so the motion is continuous at 20 Hz, and frame interpolation lerps the
+// matrices between ticks above it. `animprop pose <k>` forces frame k, unblended, as it forces a flipbook's pose.
 
 #include "z64actor.h"
 
@@ -49,6 +56,20 @@
 // Its turn, a 20 Hz tick: a half turn in about 0.4 s.
 #define RS_NPC_MODEL_TURN_STEP 0x1000
 
+// One sequence's label matrices (THE LIMBS): frames x slots matrices, each 12 floats, 3x4 row-major in the kind's
+// space (rows x, y, z; columns x, y, z, translation), the label's rest-to-posed map. cycles: each frame's length in
+// 20 ms client cycles.
+typedef struct RsNpcLimbs {
+    u16 slots;
+    u16 frames;
+    s16 frameStep;
+    u16 sequence;
+    const u16* labels;
+    const u16* cycles;
+    const f32* m;
+    u32 totalCycles;
+} RsNpcLimbs;
+
 typedef struct RsNpcModel {
     /* 0x0000 */ Actor actor;
     /* */ char list[64];     // the archive list's path
@@ -60,6 +81,7 @@ typedef struct RsNpcModel {
     /* */ s16 targetYaw;     // the yaw it turns to as it walks
     /* */ f32 travelled;     // along this leg, OoT units
     /* */ f64 seqStart;      // the bake clock when the drawn sequence began
+    /* */ s16 limbs;         // 1: the limb route (THE LIMBS), rot.z 1
 } RsNpcModel;
 
 #endif // SOH_RS_NPC_MODEL_ACTOR_H
