@@ -104,6 +104,8 @@ s32 RsNpcModel_Play(RsNpcModel* npc, const char* name) {
     return 1;
 }
 
+static const char* RsNpcModel_Base(const RsNpcModel* this);
+
 // THE CULL (RsNpcModel.h): a limb copy's rest mesh is its list's own triangles; a flipbook copy's are in each
 // sequence's rest-pose list, so the farthest of those. No model found keeps vanilla's volume.
 static void RsNpcModel_SizeCull(RsNpcModel* this) {
@@ -141,6 +143,7 @@ void RsNpcModel_Init(Actor* thisx, PlayState* play) {
     this->trial = (!this->limbs && route != 0) ? route : 0;
     this->showcase = (thisx->home.rot.z & RS_NPC_MODEL_SHOWCASE) != 0;
     this->showStep = -1;
+    this->loopSeq = (s16)(((u16)thisx->home.rot.z >> RS_NPC_MODEL_LOOP_SHIFT) & 0xF);
     if (this->limbs) {
         snprintf(this->list, sizeof(this->list), "objects/rs_props/rs_npc_%u_limbs/props", (u16)thisx->params);
     } else if (this->trial) {
@@ -166,13 +169,20 @@ void RsNpcModel_Init(Actor* thisx, PlayState* play) {
     this->seqStart = RsAnimProp_ClockSeconds();
     this->prevStart = this->seqStart;
     RsNpcModel_SizeCull(this);
+    if (strcmp(RsNpcModel_Base(this), "stand") != 0) {
+        snprintf(this->seq, sizeof(this->seq), "%s", RsNpcModel_Base(this)); // THE LOOP, from the start
+    }
 }
 
 void RsNpcModel_Destroy(Actor* thisx, PlayState* play) {
 }
 
-// The base it goes back to after a one-shot: walking, the walk; else the stand.
+// The base it goes back to after a one-shot: THE LOOP's sequence when the placement names one; walking, the walk;
+// else the stand.
 static const char* RsNpcModel_Base(const RsNpcModel* this) {
+    if (this->loopSeq > 0 && this->loopSeq < RS_NPC_SEQ_COUNT && RsNpcModel_Has(this, kSeqNames[this->loopSeq])) {
+        return kSeqNames[this->loopSeq];
+    }
     return this->walking && RsNpcModel_Has(this, "walk") ? "walk" : "stand";
 }
 
@@ -227,7 +237,9 @@ void RsNpcModel_Update(Actor* thisx, PlayState* play) {
     RsNpcModel* this = (RsNpcModel*)thisx;
     const f32 length = this->tiles * 40.0f;
 
-    if (RsNpcModel_SeqMode(this->seq) == 1 &&
+    // A one-shot ends; so does THE LOOP's sequence, even a death that would hold, so it starts over.
+    if ((RsNpcModel_SeqMode(this->seq) == 1 || strcmp(this->seq, RsNpcModel_Base(this)) == 0) &&
+        RsNpcModel_SeqMode(this->seq) != 0 &&
         RsAnimProp_ClockSeconds() - this->seqStart >= RsNpcModel_SeqSeconds(this, this->seq)) {
         RsNpcModel_Start(this, RsNpcModel_Base(this));
     }

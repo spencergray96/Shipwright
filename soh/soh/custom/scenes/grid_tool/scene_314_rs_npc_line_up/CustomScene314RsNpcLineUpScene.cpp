@@ -244,6 +244,9 @@ extern "C" void CustomScene314RsNpcLineUpScene_InitRoom(PlayState* play, RoomCon
         // in the air past the front edge (z -320), as the krakens do past the back: seen over Vardorvis from about
         // (-350, 0, -150) facing -z. Blending limbs, no showcase: he only sleeps.
         { 0, { -350, 0, -520 }, { 0, 0, 1 }, 12166 },
+        // and a second Duke beside him, 300 to -x, looping one sequence (Rs_NpcModel's THE LOOP) rather than sleeping.
+        // rot.z (i << 12) | 1: sequence i of kSeqNames (RS_NPC_MODEL_LOOP in RsNpcModel.h) on blending limbs.
+        { 0, { -650, 0, -520 }, { 0, 0, (2 << 12) | 1 }, 12166 },
     };
     for (size_t i = 2; i < ARRAY_COUNT(sLineUpHylians); i++) {
         sLineUpHylians[i].id = (s16)ActorDB::Instance->RetrieveId("Rs_NpcModel");
