@@ -1,0 +1,26 @@
+{
+ "format": 2,
+ "scene": "rs_npc",
+ "list": "objects/rs_props/rs_npc_12166_limbs/props",
+ "kinds": {
+  "npc-duke-sucellus-12166": "rs_npc_12166"
+ },
+ "limbs": {
+  "sequences": {
+   "stand": "npc-duke-sucellus-12166#stand"
+  },
+  "blend": true
+ },
+ "props": [
+  {
+   "id": "npc",
+   "kind": "npc-duke-sucellus-12166",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "rot": 0
+  }
+ ]
+}

@@ -239,6 +239,11 @@ extern "C" void CustomScene314RsNpcLineUpScene_InitRoom(PlayState* play, RoomCon
         { 0, { 250, 0, -290 }, { 0, 0, 0x100 | 1 }, 12229 },
         { 0, { 370, 0, -290 }, { 0, 0, 0x100 | 0 }, 12250 },
         { 0, { 440, 0, -290 }, { 0, 0, 0x100 | 1 }, 12250 },
+        // HAND EDIT (sturdy-bassoon#314, the owner's ask 2026-12-06): Duke Sucellus asleep (12166, his sleep loop 10174),
+        // behind the two Vardorvises, facing +z like them. He is 7 tiles across (280 units) and 290 tall, so he stands
+        // in the air past the front edge (z -320), as the krakens do past the back: seen over Vardorvis from about
+        // (-350, 0, -150) facing -z. Blending limbs, no showcase: he only sleeps.
+        { 0, { -350, 0, -520 }, { 0, 0, 1 }, 12166 },
     };
     for (size_t i = 2; i < ARRAY_COUNT(sLineUpHylians); i++) {
         sLineUpHylians[i].id = (s16)ActorDB::Instance->RetrieveId("Rs_NpcModel");
