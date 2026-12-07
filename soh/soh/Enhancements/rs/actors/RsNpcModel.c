@@ -8,6 +8,7 @@
 #include "global.h"
 
 Gfx* RsBoat_ModelList(const char* listPath); // RsBoatModel.cpp: any archive list by exact path, held once
+Gfx* RsBoat_TranslucentList(const char* listPath); // and its `.xlu` beside it, the translucent faces (#216 T2)
 const ArchivePropsAnimCopy* RsBoat_AnimCopy(const char* listPath, s32 copy); // and its flipbook copies (#291)
 const RsNpcLimbs* RsBoat_Limbs(const char* listPath, const char* name);      // and its limb tables (THE LIMBS)
 const char* RsBoat_AnimRestPath(const char* listPath, s32 copy);             // a flipbook copy's rest-pose list
@@ -419,6 +420,7 @@ static void RsNpcModel_LimbMatrices(RsNpcModel* this, const RsNpcLimbs* t, s32 b
 
 static void RsNpcModel_DrawLimbs(RsNpcModel* this, PlayState* play) {
     Gfx* model = RsBoat_ModelList(this->list);
+    Gfx* xlu = RsBoat_TranslucentList(this->list); // NULL for a list with no translucent faces
     const RsNpcLimbs* t = RsBoat_Limbs(this->list, this->seq);
     const RsNpcLimbs* rest = RsBoat_Limbs(this->list, "stand");
     Mtx* mtx;
@@ -439,6 +441,14 @@ static void RsNpcModel_DrawLimbs(RsNpcModel* this, PlayState* play) {
     gSPSegment(POLY_OPA_DISP++, 0x0D, (uintptr_t)mtx); // a pointer in a C integer: the cast says so
     gSPMatrix(POLY_OPA_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_MODELVIEW | G_MTX_LOAD);
     gSPDisplayList(POLY_OPA_DISP++, model);
+    // The faces RS draws see-through (a row whose `translucency` is translucent: Duke's dome) are the list's `.xlu`,
+    // on the same label matrices, in the translucent pass. Segment 0x0D is set again: other draws come between.
+    if (xlu != NULL) {
+        Gfx_SetupDL_25Xlu(play->state.gfxCtx);
+        gSPSegment(POLY_XLU_DISP++, 0x0D, (uintptr_t)mtx);
+        gSPMatrix(POLY_XLU_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_MODELVIEW | G_MTX_LOAD);
+        gSPDisplayList(POLY_XLU_DISP++, xlu);
+    }
     CLOSE_DISPS(play->state.gfxCtx);
 }
 
