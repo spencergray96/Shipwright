@@ -246,7 +246,8 @@ extern "C" void CustomScene314RsNpcLineUpScene_InitRoom(PlayState* play, RoomCon
         { 0, { -350, 0, -520 }, { 0, 0, 1 }, 12166 },
         // and a second Duke beside him, 300 to -x, looping one sequence (Rs_NpcModel's THE LOOP) rather than sleeping.
         // rot.z (i << 12) | 1: sequence i of kSeqNames (RS_NPC_MODEL_LOOP in RsNpcModel.h) on blending limbs.
-        { 0, { -650, 0, -520 }, { 0, 0, (2 << 12) | 1 }, 12166 },
+        // Loops emerge (5, sequence 10180), the owner's pick 2026-12-07: he wakes and his eye shows.
+        { 0, { -650, 0, -520 }, { 0, 0, (5 << 12) | 1 }, 12166 },
     };
     for (size_t i = 2; i < ARRAY_COUNT(sLineUpHylians); i++) {
         sLineUpHylians[i].id = (s16)ActorDB::Instance->RetrieveId("Rs_NpcModel");
