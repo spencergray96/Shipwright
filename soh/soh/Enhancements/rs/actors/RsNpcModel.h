@@ -116,6 +116,14 @@ extern f32 gRsNpcCrossFade;
 // slot: the console's `rsnpc palette on|off`, for comparing the two. Not saved.
 extern s32 gRsNpcPalette;
 
+// THE SKIN SPIKE (sturdy-bassoon#331 option 1): `rsnpc skin all|<text>` has the static bake record a limb list once
+// and replay it with the palette in the vertex stage (libultraship StaticMeshCache.h, StaticBakeRegisterSkinned),
+// for every limb NPC or the ones whose list path holds <text>. RsNpcModel_SkinOffer is called for each limb draw
+// and registers the lists it wants; RsNpcModel_SkinOn is 1 while the setting is not off. Both: RsNpcModelConsole.cpp.
+// Needs the palette route. Not saved.
+void RsNpcModel_SkinOffer(const char* listPath, const void* opa, const void* xlu);
+s32 RsNpcModel_SkinOn(void);
+
 // THE CULL (sturdy-bassoon#314 perf): the actor's cull volume is sized from its own model, not vanilla's 350-unit
 // default, so an NPC out of view is not drawn - a line-up of 36 spent ~1.5 ms a frame on NPCs behind the camera. The
 // radius is the farthest rest-pose vertex from the origin (RsVehicleDeck_ArchiveReach, at the drawn scale) times this

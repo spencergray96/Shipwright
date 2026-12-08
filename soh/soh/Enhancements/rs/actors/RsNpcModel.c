@@ -449,6 +449,9 @@ static void RsNpcModel_DrawLimbs(RsNpcModel* this, PlayState* play) {
     if (t->slots > RS_NPC_MAX_SLOTS) {
         return;
     }
+    if (gRsNpcPalette) {
+        RsNpcModel_SkinOffer(this->list, model, xlu); // THE SKIN SPIKE: `rsnpc skin`
+    }
     OPEN_DISPS(play->state.gfxCtx);
     mtx = Graph_Alloc(play->state.gfxCtx, t->slots * sizeof(Mtx));
     RsNpcModel_LimbMatrices(this, t, RsNpcModel_Blends(this), mtx);
