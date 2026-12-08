@@ -38,10 +38,12 @@
  *        cell_p95=<n> cells=<occupied>/<total> heap_kb=<free>/<total> colchk_at=<peak>/<max>
  *        colchk_ac=<peak>/<max> colchk_oc=<peak>/<max> colchk_rej=<at>/<ac>/<oc>
  *        dynapoly=<peak>/<max> dynapoly_rej=<n> fog=<near>/<far> wfog=<start>/<end>|off cap=<n>
- *        scene=0x<hex> frame=<n> ... frame_max_ms=<f> frame_late=<n> frame_gaps=<n>
+ *        scene=0x<hex> frame=<n> ... frame_max_ms=<f> frame_late=<n> frame_gaps=<n> fi_ms=<f>
  *                                        (frame_*: the longest gap between two rendered frames over
  *                                        the interval, and how many of frame_gaps ran past 1.2x the
- *                                        cap's frame - AgentTest_NoteFrameEnd, sturdy-bassoon#253)
+ *                                        cap's frame - AgentTest_NoteFrameEnd, sturdy-bassoon#253;
+ *                                        fi_ms: mean wall time a rendered frame spent in
+ *                                        FrameInterpolation_Interpolate, which sub_ms excludes - #330)
  *                                        every PerfInterval ticks (0 disables). fps/ms = ImGui render
  *                                        framerate (capped by the FPS setting); sub_ms = mean wall time
  *                                        one rendered frame spent inside the Fast3D interpreter, and
@@ -787,6 +789,7 @@
 #include <fast/PerfCounters.h>
 #include <libultraship/bridge/consolevariablebridge.h>
 #include "soh/OTRGlobals.h"
+#include "soh/frame_interpolation.h"
 #include "soh/ResourceManagerHelpers.h"
 #include "soh/cvar_prefixes.h"
 #include "soh/util.h"
@@ -978,6 +981,7 @@ uint32_t sFrameGaps = 0;
 // Fast3D's render-side counters as of the previous perf marker. They are cumulative, so the
 // interval's own figures are this subtracted from the current read.
 Fast::PerfCounters sLastRenderCounters = {};
+double sLastInterpolateMs = 0.0; // FrameInterpolation_PerfGet's total at the last perf marker (sturdy-bassoon#330)
 
 std::string CommandPath() {
     return Ship::Context::GetPathRelativeToAppDirectory(COMMAND_FILE);
@@ -1302,6 +1306,14 @@ void EmitPerf() {
     const uint64_t texEvictions = render.texEvictions - sLastRenderCounters.texEvictions;
     const uint64_t texUploads = render.texUploads - sLastRenderCounters.texUploads;
     sLastRenderCounters = render;
+    // fi_ms: the mean wall time a rendered frame spent in FrameInterpolation_Interpolate, building its matrix
+    // replacements (sturdy-bassoon#330). It runs before Interpreter::Run, so sub_ms does not hold it; the mean is
+    // over the same rendered frames as sub_ms, of which a tick's last draws its own matrices and pays nothing.
+    double interpolateMs = 0.0;
+    uint64_t interpolateCalls = 0;
+    FrameInterpolation_PerfGet(&interpolateMs, &interpolateCalls);
+    const double fiMs = renderFrames > 0 ? (interpolateMs - sLastInterpolateMs) / renderFrames : 0.0;
+    sLastInterpolateMs = interpolateMs;
 
     // actors= is the resident actor count and act_near=/act_mid=/act_far= is how the distance-tier
     // prototype classified them on the last completed frame (all zero while it is off). The actor
@@ -1349,7 +1361,7 @@ void EmitPerf() {
                   "cell_max=%u cell_p95=%u cells=%u/%u heap_kb=%u/%u colchk_at=%d/%d colchk_ac=%d/%d "
                   "colchk_oc=%d/%d colchk_rej=%u/%u/%u dynapoly=%d/%d dynapoly_rej=%u fog=%d/%d wfog=%s cap=%u bld=%s "
                   "scene=%s frame=%u texcache=%llu/%llu tex_evict=%llu tex_upload=%llu tex_used=%llu "
-                  "frame_max_ms=%.2f frame_late=%u frame_gaps=%u",
+                  "frame_max_ms=%.2f frame_late=%u frame_gaps=%u fi_ms=%.2f",
                   fps, ms, subMs, (unsigned long long)render.lastDraws, (unsigned long long)render.lastTris,
                   (unsigned long long)render.lastFlushes, (unsigned long long)render.lastDrawsBaked,
                   (unsigned long long)render.lastTrisBaked, tickAvg, sTickMaxMs, ResidentMemoryMb(), ResidentActors(),
@@ -1363,7 +1375,7 @@ void EmitPerf() {
                   gPlayState->state.frames, (unsigned long long)render.texCacheSize,
                   (unsigned long long)render.texCacheMax, (unsigned long long)texEvictions,
                   (unsigned long long)texUploads, (unsigned long long)render.lastTexEntriesUsed, sFrameMaxMs,
-                  sFrameLate, sFrameGaps);
+                  sFrameLate, sFrameGaps, fiMs);
     WriteMarker(buf);
     sFrameMaxMs = 0.0;
     sFrameLate = 0;

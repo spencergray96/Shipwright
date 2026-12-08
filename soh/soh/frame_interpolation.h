@@ -8,6 +8,10 @@
 
 std::unordered_map<Mtx*, MtxF> FrameInterpolation_Interpolate(float step);
 
+// SOH [sturdy-bassoon#330] Wall time spent inside FrameInterpolation_Interpolate since launch, and its calls.
+// The perf marker's fi_ms: the interpreter's sub_ms starts after this work, and ms= stops at the fps cap.
+void FrameInterpolation_PerfGet(double* totalMs, uint64_t* calls);
+
 // #region SOH [sturdy-bassoon#254] The shadow probe, for `lights shadowinterp`. Between two 20 Hz ticks
 // the interpolated frames replace each matrix with a lerp of the two ticks' recordings; for each matrix
 // recorded inside RecordProbeBegin/End (one actor's shadowDraw: Link's, or the first actor of the id set by

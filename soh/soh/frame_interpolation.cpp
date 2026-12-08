@@ -3,6 +3,7 @@
 #include <map>
 #include <unordered_map>
 #include <math.h>
+#include <chrono>
 
 #include "frame_interpolation.h"
 #include "soh/OTRGlobals.h"
@@ -568,7 +569,25 @@ struct InterpolateCtx {
 
 } // anonymous namespace
 
+// SOH [sturdy-bassoon#330] FrameInterpolation_PerfGet's totals.
+static double sInterpolateMs;
+static uint64_t sInterpolateCalls;
+
+void FrameInterpolation_PerfGet(double* totalMs, uint64_t* calls) {
+    *totalMs = sInterpolateMs;
+    *calls = sInterpolateCalls;
+}
+
 unordered_map<Mtx*, MtxF> FrameInterpolation_Interpolate(float step) {
+    // sturdy-bassoon#330: a guard, so the time runs past the return value's construction and ctx's destruction.
+    struct PerfScope {
+        std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
+        ~PerfScope() {
+            sInterpolateMs +=
+                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+            sInterpolateCalls++;
+        }
+    } perfScope;
     InterpolateCtx ctx;
     ctx.step = step;
     ctx.w = 1.0f - step;
