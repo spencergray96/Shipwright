@@ -572,6 +572,9 @@ struct InterpolateCtx {
 // SOH [sturdy-bassoon#330] FrameInterpolation_PerfGet's totals.
 static double sInterpolateMs;
 static uint64_t sInterpolateCalls;
+// How many matrices the last interpolated frame replaced: the next frame's map is sized for it up front, so it
+// is built without a rehash (sturdy-bassoon#330). A tick's frames all replace the same matrices.
+static size_t sReplacementCount;
 
 void FrameInterpolation_PerfGet(double* totalMs, uint64_t* calls) {
     *totalMs = sInterpolateMs;
@@ -589,6 +592,7 @@ unordered_map<Mtx*, MtxF> FrameInterpolation_Interpolate(float step) {
         }
     } perfScope;
     InterpolateCtx ctx;
+    ctx.mtx_replacements.reserve(sReplacementCount);
     ctx.step = step;
     ctx.w = 1.0f - step;
     ctx.interpolate_branch(&previous_recording.root_path, &current_recording.root_path);
@@ -603,7 +607,10 @@ unordered_map<Mtx*, MtxF> FrameInterpolation_Interpolate(float step) {
         }
     }
     // #endregion
-    return ctx.mtx_replacements;
+    sReplacementCount = ctx.mtx_replacements.size();
+    // Moved out: a member of a local is not moved implicitly, and `return ctx.mtx_replacements` copied the whole
+    // map (every node allocated again) on every rendered frame (sturdy-bassoon#330).
+    return std::move(ctx.mtx_replacements);
 }
 
 void FrameInterpolation_StartRecord(void) {
