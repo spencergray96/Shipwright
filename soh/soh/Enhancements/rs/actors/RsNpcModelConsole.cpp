@@ -21,7 +21,8 @@ namespace {
 
 using ConsoleSink::Addf;
 
-#define RS_NPC_GRAMMAR "status | blend [on|off|default] | fade [<seconds>|default] | play <idx|all> <name>"
+#define RS_NPC_GRAMMAR                                                                                  \
+    "status | blend [on|off|default] | fade [<seconds>|default] | play <idx|all> <name> | palette [on|off]"
 
 const char* kUsage = "op=usage result=error usage=\"rsnpc " RS_NPC_GRAMMAR "\"";
 
@@ -110,6 +111,24 @@ int32_t Fade(const std::vector<std::string>& args, std::vector<std::string>& lin
     return 0;
 }
 
+int32_t Palette(const std::vector<std::string>& args, std::vector<std::string>& lines) {
+    if (args.size() == 2) {
+        if (args[1] == "on") {
+            gRsNpcPalette = 1;
+        } else if (args[1] == "off") {
+            gRsNpcPalette = 0;
+        } else {
+            Addf(lines, "op=palette result=error error=bad_value");
+            return 1;
+        }
+    } else if (args.size() != 1) {
+        lines.push_back(kUsage);
+        return 1;
+    }
+    Addf(lines, "op=palette result=ok palette=%s", gRsNpcPalette ? "on" : "off");
+    return 0;
+}
+
 int32_t Play(const std::vector<std::string>& args, std::vector<std::string>& lines) {
     if (args.size() != 3) {
         lines.push_back(kUsage);
@@ -163,6 +182,9 @@ int32_t RsNpcModelConsole_Run(const std::vector<std::string>& args, std::vector<
     if (args[0] == "play") {
         return Play(args, lines);
     }
+    if (args[0] == "palette") {
+        return Palette(args, lines);
+    }
     lines.push_back(kUsage);
     return 1;
 }
@@ -174,8 +196,9 @@ const ConsoleSink::Command rsNpcCommand(
     "RS NPCs (sturdy-bassoon#321, #314): " RS_NPC_GRAMMAR ". status lists the RS NPC models in the scene: each one's "
     "route, its own motion (its limb list's blend, or RS's frame steps), what it draws now and the sequences it has; "
     "blend overrides every limb NPC's (on: all blend, off: none does, default: each its own); fade sets the "
-    "cross-fade between sequences; play starts one. Not saved: a look, not a setting.",
-    { { "status|blend|fade|play", Ship::ArgumentType::TEXT },
+    "cross-fade between sequences; play starts one; palette picks how limb matrices reach frame interpolation "
+    "(on: one item an NPC, off: one recorded matrix a slot). Not saved: a look, not a setting.",
+    { { "status|blend|fade|play|palette", Ship::ArgumentType::TEXT },
       { "on|off|default|<seconds>|<idx|all>", Ship::ArgumentType::TEXT, true },
       { "name", Ship::ArgumentType::TEXT, true } });
 
@@ -192,6 +215,9 @@ fade                    the cross-fade between sequences (not saved)
 play                    start a sequence
   all                   on every NPC that has it
   <idx>                 on one, by status's idx
+palette                 how limb matrices reach frame interpolation (not saved)
+  on                    one item an NPC, blended as it is drawn
+  off                   one recorded matrix a slot, the old route
 )");
 
 } // namespace

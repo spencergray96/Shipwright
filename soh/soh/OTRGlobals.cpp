@@ -1820,6 +1820,11 @@ void RunCommands(Gfx* Commands, int time, int step, int denom, int count) {
         std::unordered_map<Mtx*, MtxF> mtx_replacements =
             (time == denom) ? std::unordered_map<Mtx*, MtxF>() : FrameInterpolation_Interpolate((float)time / denom);
         intp->mInterpolationT = (float)time / denom;
+        // SOH [sturdy-bassoon#331] The same frame's matrix palettes; a tick's last frame draws its own matrices.
+        size_t paletteCount = 0;
+        const Fast::MtxPalette* palettes = (time == denom) ? nullptr : FrameInterpolation_Palettes(&paletteCount);
+        intp->mMtxPalettes = palettes;
+        intp->mMtxPaletteCount = palettes != nullptr ? paletteCount : 0;
         wnd->DrawAndRunGraphicsCommands(Commands, mtx_replacements);
         AgentTest_NoteFrameEnd(); // SOH [sturdy-bassoon#253] the perf marker's worst frame
         RsMenuMapPage_NoteFrame((float)time / denom); // SOH [sturdy-bassoon#313] the drawn view, this frame

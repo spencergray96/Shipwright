@@ -110,6 +110,12 @@ extern s32 gRsNpcLimbBlendOverride;
 #define RS_NPC_MODEL_CROSS_FADE_DEFAULT 0.25f
 extern f32 gRsNpcCrossFade;
 
+// THE PALETTE (sturdy-bassoon#331): a limb NPC hands frame interpolation its label matrices as one item (this
+// tick's 3x4 a slot, FrameInterpolation_RecordPalette) instead of four recorded ops a slot, and the interpreter
+// blends a slot between the two ticks when the display list loads it. 0 is the old route, one recorded matrix a
+// slot: the console's `rsnpc palette on|off`, for comparing the two. Not saved.
+extern s32 gRsNpcPalette;
+
 // THE CULL (sturdy-bassoon#314 perf): the actor's cull volume is sized from its own model, not vanilla's 350-unit
 // default, so an NPC out of view is not drawn - a line-up of 36 spent ~1.5 ms a frame on NPCs behind the camera. The
 // radius is the farthest rest-pose vertex from the origin (RsVehicleDeck_ArchiveReach, at the drawn scale) times this

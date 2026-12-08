@@ -683,7 +683,7 @@
  *                                          Since #282 where they are and the piers' operations
  *                                          (boats/RsBoatDock.h). Since #284 their HP (boats/RsBoatHealth.h).
  *                                          RsBoatConsole.h documents every line
- *   agenttest rsnpc status|blend [on|off|default]|fade [<s>|default]|play <idx|all> <name>
+ *   agenttest rsnpc status|blend [on|off|default]|fade [<s>|default]|play <idx|all> <name>|palette [on|off]
  *                                          RS NPC models (sturdy-bassoon#321, #314): how each moves (blending RS
  *                                          frames or RS's own steps) and an override for all, the cross-fade
  *                                          between sequences, and play starts an attack, a defend or a death.
@@ -3405,7 +3405,7 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
               "interaction status|list|describe <id>|badcheck|spawn <id> <n> [dist] [cols] [spacing]|clear | "
               "boat list|spawn [<x> <z> [<yaw>]]|probe <x> <z>|water <x0> <z0> <x1> <z1> <y>|water clear|board [<idx>]|helm on|off [<idx>]|drive <t> <turn> <ticks>|"
               "lakehylia [on|off]|lakelevel [full|drained]|cam [..]|hud [on|off]|cull [on|off]|clear | "
-              "rsnpc status|blend [on|off|default]|fade [<s>|default]|play <idx|all> <name> | "
+              "rsnpc status|blend [on|off|default]|fade [<s>|default]|play <idx|all> <name>|palette [on|off] | "
               "balloon list|spawn [<x> <z> [<yaw> [<height>]]]|board [<idx>]|controls on|off [<idx>]|"
               "drive <t> <turn> <lift> <ticks>|tune [..]|cam [..]|abandon [..]|field [on|off]|clear | "
               "items list|give <item> [n]|take <item> [n]|set <item> <n>|reset|float <item> [n]|"
@@ -3603,7 +3603,7 @@ void RegisterAgentTest() {
               "interaction status|list|describe <id>|badcheck|spawn <id> <n> [dist] [cols] [spacing]|clear | "
               "boat list|spawn [<x> <z> [<yaw>]]|probe <x> <z>|water <x0> <z0> <x1> <z1> <y>|water clear|board [<idx>]|helm on|off [<idx>]|drive <t> <turn> <ticks>|"
               "lakehylia [on|off]|lakelevel [full|drained]|cam [..]|hud [on|off]|cull [on|off]|clear | "
-              "rsnpc status|blend [on|off|default]|fade [<s>|default]|play <idx|all> <name> | "
+              "rsnpc status|blend [on|off|default]|fade [<s>|default]|play <idx|all> <name>|palette [on|off] | "
               "balloon list|spawn [<x> <z> [<yaw> [<height>]]]|board [<idx>]|controls on|off [<idx>]|"
               "drive <t> <turn> <lift> <ticks>|tune [..]|cam [..]|abandon [..]|field [on|off]|clear | "
               "items list|give <item> [n]|take <item> [n]|set <item> <n>|reset|float <item> [n]|"

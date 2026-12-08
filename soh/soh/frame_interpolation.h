@@ -12,6 +12,13 @@ std::unordered_map<Mtx*, MtxF> FrameInterpolation_Interpolate(float step);
 // The perf marker's fi_ms: the interpreter's sub_ms starts after this work, and ms= stops at the fps cap.
 void FrameInterpolation_PerfGet(double* totalMs, uint64_t* calls);
 
+// SOH [sturdy-bassoon#331] The palettes of the frame FrameInterpolation_Interpolate last built, sorted by dest: one
+// a run recorded with FrameInterpolation_RecordPalette in both ticks. Valid until the next call or the next tick.
+namespace Fast {
+struct MtxPalette;
+}
+const Fast::MtxPalette* FrameInterpolation_Palettes(size_t* count);
+
 // #region SOH [sturdy-bassoon#254] The shadow probe, for `lights shadowinterp`. Between two 20 Hz ticks
 // the interpolated frames replace each matrix with a lerp of the two ticks' recordings; for each matrix
 // recorded inside RecordProbeBegin/End (one actor's shadowDraw: Link's, or the first actor of the id set by
@@ -78,6 +85,8 @@ void FrameInterpolation_RecordMatrixSetTranslateRotateYXZ(f32 translateX, f32 tr
 void FrameInterpolation_RecordMatrixMtxFToMtx(MtxF* src, Mtx* dest);
 
 void FrameInterpolation_RecordMatrixToMtx(Mtx* dest, char* file, s32 line);
+
+void FrameInterpolation_RecordPalette(Mtx* dest, const f32* local, s32 slots); // sturdy-bassoon#331
 
 void FrameInterpolation_RecordMatrixReplaceRotation(MtxF* mf);
 

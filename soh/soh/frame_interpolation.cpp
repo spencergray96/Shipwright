@@ -6,6 +6,7 @@
 #include <chrono>
 
 #include "frame_interpolation.h"
+#include <fast/MtxPalette.h>
 #include "soh/OTRGlobals.h"
 
 /*
@@ -102,7 +103,8 @@ enum class Op {
     MatrixToMtx,
     MatrixReplaceRotation,
     MatrixRotateAxis,
-    SkinMatrixMtxFToMtx
+    SkinMatrixMtxFToMtx,
+    Palette // sturdy-bassoon#331
 };
 
 typedef pair<const void*, int> label;
@@ -188,6 +190,15 @@ union Data {
         u8 mode;
     } matrix_rotate_axis;
 
+    // sturdy-bassoon#331: a run of matrices recorded as one item (FrameInterpolation_RecordPalette).
+    struct {
+        Mtx* dest;
+        u32 count;
+        size_t offset; // of its count * 12 floats in its Path's floats
+        MtxF base;     // the matrix the run was built under: relative to the actor's when has_adjusted
+        bool has_adjusted;
+    } palette;
+
     struct {
         label key;
         size_t idx;
@@ -198,6 +209,7 @@ struct Path {
     map<label, vector<Path>> children;
     map<Op, vector<Data>> ops;
     vector<pair<Op, size_t>> items;
+    vector<float> floats; // sturdy-bassoon#331: the palettes recorded in this path, 12 floats a slot
 };
 
 struct Recording {
@@ -302,6 +314,7 @@ struct InterpolateCtx {
     Vec3s tmp_vec3s;
     MtxF actor_mtx;
     unordered_map<Mtx*, Vec3f> probe_actor_at; // sturdy-bassoon#254: where each probed matrix's frame drew its actor
+    vector<Fast::MtxPalette>* palettes; // sturdy-bassoon#331: this frame's, one a matched Palette op
 
     MtxF* new_replacement(Mtx* addr) {
         return &mtx_replacements[addr];
@@ -560,6 +573,32 @@ struct InterpolateCtx {
 
                         case Op::SkinMatrixMtxFToMtx:
                             break;
+
+                        case Op::Palette: {
+                            // #region SOH [sturdy-bassoon#331] One item a run: the two ticks' palettes, as recorded,
+                            // and this frame's base. The interpreter blends a slot when the display list loads it.
+                            const auto& o = old_op.palette;
+                            const auto& n = new_op.palette;
+                            if (o.has_adjusted != n.has_adjusted) {
+                                break; // recorded each way: no palette, so the tick's own matrices draw
+                            }
+                            Fast::MtxPalette& p = palettes->emplace_back();
+                            p.dest = n.dest;
+                            p.count = n.count;
+                            p.now = new_path->floats.data() + n.offset;
+                            // A run of another length is another mesh: nothing to blend from.
+                            p.prev = o.count == n.count ? old_path->floats.data() + o.offset : p.now;
+                            p.t = step;
+                            interpolate_mtxf(&tmp_mtxf, const_cast<MtxF*>(&o.base), const_cast<MtxF*>(&n.base));
+                            if (n.has_adjusted) {
+                                SkinMatrix_MtxFMtxFMult(&actor_mtx, &tmp_mtxf, &tmp_mtxf2);
+                                memcpy(p.base, tmp_mtxf2.mf, sizeof(p.base));
+                            } else {
+                                memcpy(p.base, tmp_mtxf.mf, sizeof(p.base));
+                            }
+                            // #endregion
+                            break;
+                        }
                     }
                 }
             }
@@ -575,6 +614,13 @@ static uint64_t sInterpolateCalls;
 // How many matrices the last interpolated frame replaced: the next frame's map is sized for it up front, so it
 // is built without a rehash (sturdy-bassoon#330). A tick's frames all replace the same matrices.
 static size_t sReplacementCount;
+// sturdy-bassoon#331: the last interpolated frame's palettes, sorted by dest (FrameInterpolation_Palettes).
+static vector<Fast::MtxPalette> sPalettes;
+
+const Fast::MtxPalette* FrameInterpolation_Palettes(size_t* count) {
+    *count = sPalettes.size();
+    return sPalettes.data();
+}
 
 void FrameInterpolation_PerfGet(double* totalMs, uint64_t* calls) {
     *totalMs = sInterpolateMs;
@@ -593,6 +639,8 @@ unordered_map<Mtx*, MtxF> FrameInterpolation_Interpolate(float step) {
     } perfScope;
     InterpolateCtx ctx;
     ctx.mtx_replacements.reserve(sReplacementCount);
+    sPalettes.clear();
+    ctx.palettes = &sPalettes;
     ctx.step = step;
     ctx.w = 1.0f - step;
     ctx.interpolate_branch(&previous_recording.root_path, &current_recording.root_path);
@@ -608,6 +656,8 @@ unordered_map<Mtx*, MtxF> FrameInterpolation_Interpolate(float step) {
     }
     // #endregion
     sReplacementCount = ctx.mtx_replacements.size();
+    std::sort(sPalettes.begin(), sPalettes.end(),
+              [](const Fast::MtxPalette& a, const Fast::MtxPalette& b) { return a.dest < b.dest; });
     // Moved out: a member of a local is not moved implicitly, and `return ctx.mtx_replacements` copied the whole
     // map (every node allocated again) on every rendered frame (sturdy-bassoon#330).
     return std::move(ctx.mtx_replacements);
@@ -754,6 +804,27 @@ void FrameInterpolation_RecordMatrixMtxFToMtx(MtxF* src, Mtx* dest) {
     if (!is_recording)
         return;
     append(Op::MatrixMtxFToMtx).matrix_mtxf_to_mtx = { *src, dest };
+}
+
+// sturdy-bassoon#331: `slots` matrices at `dest`, each the current matrix times its own 3x4 in `local` (12 floats a
+// slot, row-major, translation in each row's fourth), recorded as ONE item instead of four ops a slot. The caller
+// writes the Mtxs itself, unrecorded; an in-between frame draws lerp(last tick's local, this tick's) under the
+// frame's own current matrix.
+void FrameInterpolation_RecordPalette(Mtx* dest, const f32* local, s32 slots) {
+    if (!is_recording)
+        return;
+    Path* path = current_path.back();
+    auto& d = append(Op::Palette).palette;
+    d.dest = dest;
+    d.count = (u32)slots;
+    d.offset = path->floats.size();
+    path->floats.insert(path->floats.end(), local, local + (size_t)slots * 12);
+    d.has_adjusted = has_inv_actor_mtx;
+    if (has_inv_actor_mtx) {
+        SkinMatrix_MtxFMtxFMult(&inv_actor_mtx, Matrix_GetCurrent(), &d.base);
+    } else {
+        d.base = *Matrix_GetCurrent();
+    }
 }
 
 void FrameInterpolation_RecordMatrixToMtx(Mtx* dest, char* file, s32 line) {

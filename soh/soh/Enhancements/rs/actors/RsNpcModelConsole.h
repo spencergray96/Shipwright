@@ -30,11 +30,15 @@
 //   play <idx|all> <name>
 //                   starts sequence <name> (stand, walk, attack, defend, death, emerge, extra1..4) on NPC <idx> of
 //                   status's list, or on every one that has it: `op=play result=ok name=<name> count=<n>`
+//   palette         `op=palette result=ok palette=on|off`: how limb matrices reach frame interpolation (RsNpcModel.h,
+//                   THE PALETTE). Works with no scene
+//   palette on|off  sets it. The same line
 //
 // Refusals, each with rc 1:
 //   op=status result=error error=no_scene    no play state (title screen, file select); play's too
 //   op=blend result=error error=bad_value    a word other than on, off or default
 //   op=fade result=error error=bad_value     not a number from 0 to 5, nor default
+//   op=palette result=error error=bad_value  a word other than on or off
 //   op=play result=error error=bad_index     no NPC <idx>
 //   op=play result=error error=no_sequence   that NPC (or, for all, every one) has no sequence <name>
 //   op=usage result=error usage="..."        an unknown subcommand or a wrong number of words
