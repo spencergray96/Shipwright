@@ -171,7 +171,7 @@ extern "C" void CustomScene314RsNpcLineUpScene_InitRoom(PlayState* play, RoomCon
     // HAND EDIT (sturdy-bassoon#314 slice 2): a Hylian man (En_Hy type 10, BOJ, the standing one in blue) and woman (type 8, CNE), no path
     // (index 15), standing in the line-up and facing Link's spawn.
     // HAND EDIT (sturdy-bassoon#314, face detail): Rs_NpcModel copies of the Man, the Cook and the goblin, each one
-    // tile (40) to +x of its baked twin, so a view from Link's spawn has the actor copy on the left of each pair. The
+    // tile (40) to +x of its twin (baked until 2026-12-07, an actor since), so a view from Link's spawn has the actor copy on the left of each pair. The
     // actor has no compile-time id: ActorDB gives it one, so the rows' ids are filled in here, every load.
     static ActorEntry sLineUpHylians[] = {
         { ACTOR_EN_HY, { 20, 0, -20 }, { 0, -32768, 0 }, (15 << 7) | 10 },
@@ -179,6 +179,16 @@ extern "C" void CustomScene314RsNpcLineUpScene_InitRoom(PlayState* play, RoomCon
         { 0, { 220, 0, -20 }, { 0, -32768, 0 }, 3106 },
         { 0, { 300, 0, -20 }, { 0, -32768, 0 }, 4626 },
         { 0, { -20, 0, -20 }, { 0, -32768, 0 }, 3029 },
+        // HAND EDIT (sturdy-bassoon#314, 2026-12-07): the map's seven NPC stills, as Rs_NpcModel on blending limbs where
+        // they stood. The map placed them as props until the rows became 160-units-a-tile builds that only this actor
+        // draws at a quarter; the grid tool drew them four times too big, so they left the map (sturdy-bassoon#314).
+        { 0, { 260, 0, -20 }, { 0, -32768, 1 }, 4626 },
+        { 0, { -100, 0, 100 }, { 0, -32768, 1 }, 4626 },
+        { 0, { -340, 0, 20 }, { 0, 0, 1 }, 4626 },
+        { 0, { -60, 0, -20 }, { 0, -32768, 1 }, 3029 },
+        { 0, { 180, 0, -20 }, { 0, -32768, 1 }, 3106 },
+        { 0, { 140, 0, 100 }, { 0, -32768, 1 }, 3106 },
+        { 0, { -260, 0, -100 }, { 0, 0, 1 }, 3106 },
         // HAND EDIT (sturdy-bassoon#314 step 2, brightness): a row three tiles nearer the spawn at the kinds' own palette
         // brightness, 0.7 (the owner's pick, 2026-12-04). The 0.6 copies that stood between them are gone; a trial build
         // comes back with brightness_trial.py and a z rotation of 6 (Rs_NpcModel's trial route).
@@ -239,6 +249,17 @@ extern "C" void CustomScene314RsNpcLineUpScene_InitRoom(PlayState* play, RoomCon
         { 0, { 250, 0, -290 }, { 0, 0, 0x100 | 1 }, 12229 },
         { 0, { 370, 0, -290 }, { 0, 0, 0x100 | 0 }, 12250 },
         { 0, { 440, 0, -290 }, { 0, 0, 0x100 | 1 }, 12250 },
+        // HAND EDIT (sturdy-bassoon#314, the owner's ask 2026-12-06): Duke Sucellus asleep (12166, his sleep loop 10174),
+        // behind the two Vardorvises, facing +z like them. He is 7 tiles across (280 units) and 290 tall. The map grew on
+        // every side (2026-12-07, the owner's ask: 42 x 36 tiles, x -840..840, z -720..720) so both Dukes stand on the
+        // floor, Link can walk up to them, and the floor hides his eye where his skeleton parks it, under the ground.
+        // Blending limbs, no showcase: he only sleeps.
+        { 0, { -350, 0, -520 }, { 0, 0, 1 }, 12166 },
+        // and a second Duke beside him, 300 to -x, looping one sequence (Rs_NpcModel's THE LOOP) rather than sleeping.
+        // rot.z (i << 12) | 1: sequence i of kSeqNames (RS_NPC_MODEL_LOOP in RsNpcModel.h) on blending limbs.
+        // Loops emerge (5, sequence 10180, which is his Freezing Gaze), the owner's pick 2026-12-07: his eye (model 49193)
+        // rises into his mouth and looks about.
+        { 0, { -650, 0, -520 }, { 0, 0, (5 << 12) | 1 }, 12166 },
     };
     for (size_t i = 2; i < ARRAY_COUNT(sLineUpHylians); i++) {
         sLineUpHylians[i].id = (s16)ActorDB::Instance->RetrieveId("Rs_NpcModel");

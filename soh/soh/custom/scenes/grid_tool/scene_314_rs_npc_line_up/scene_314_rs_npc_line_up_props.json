@@ -6,22 +6,12 @@
     "chair-5614": "rs_5614",
     "cooking-range-114": "rs_114",
     "door-1535": "rs_1535",
-    "npc-cook-4626": "rs_npc_4626",
-    "npc-goblin-3029": "rs_npc_3029",
-    "npc-man-3106": "rs_npc_3106",
     "table-2333": "rs_2333"
   },
   "props": [
     {"id":"chairE","kind":"chair-5614","pos":[-300,0,-60],"rot":4},
     {"id":"chairW","kind":"chair-5614","pos":[-220,0,-60],"rot":0},
-    {"id":"cook","kind":"npc-cook-4626","pos":[260,0,-20],"rot":4},
-    {"id":"cookDoor","kind":"npc-cook-4626","pos":[-100,0,100],"rot":4},
-    {"id":"cookRange","kind":"npc-cook-4626","pos":[-340,0,20],"rot":0},
     {"id":"door","kind":"door-1535","pos":[-140,0,100],"rot":2,"span":{"scale":1,"y":[0,75]}},
-    {"id":"goblin","kind":"npc-goblin-3029","pos":[-60,0,-20],"rot":4},
-    {"id":"man","kind":"npc-man-3106","pos":[180,0,-20],"rot":4},
-    {"id":"manDoorway","kind":"npc-man-3106","pos":[140,0,100],"rot":4},
-    {"id":"manTable","kind":"npc-man-3106","pos":[-260,0,-100],"rot":0},
     {"id":"range","kind":"cooking-range-114","pos":[-340,0,80],"rot":0},
     {"id":"table","kind":"table-2333","pos":[-260,0,-60],"rot":0}
   ]

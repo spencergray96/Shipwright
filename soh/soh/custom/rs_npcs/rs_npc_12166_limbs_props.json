@@ -1,0 +1,35 @@
+{
+ "format": 2,
+ "scene": "rs_npc",
+ "list": "objects/rs_props/rs_npc_12166_limbs/props",
+ "kinds": {
+  "npc-duke-sucellus-12166": "rs_npc_12166"
+ },
+ "limbs": {
+  "sequences": {
+   "stand": "npc-duke-sucellus-12166#stand",
+   "walk": "npc-duke-sucellus-12166#walk",
+   "attack": "npc-duke-sucellus-12166#attack",
+   "defend": "npc-duke-sucellus-12166#defend",
+   "emerge": "npc-duke-sucellus-12166#emerge",
+   "death": "npc-duke-sucellus-12166#death",
+   "extra1": "npc-duke-sucellus-12166#extra1",
+   "extra2": "npc-duke-sucellus-12166#extra2",
+   "extra3": "npc-duke-sucellus-12166#extra3",
+   "extra4": "npc-duke-sucellus-12166#extra4"
+  },
+  "blend": true
+ },
+ "props": [
+  {
+   "id": "npc",
+   "kind": "npc-duke-sucellus-12166",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "rot": 0
+  }
+ ]
+}

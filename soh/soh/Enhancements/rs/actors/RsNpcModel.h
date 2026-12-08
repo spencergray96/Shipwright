@@ -64,6 +64,11 @@
 // clock from the scene's start. The clock is shared, so the flipbook, blending and stepped copies of one NPC switch
 // together, for the owner's side-by-side look.
 //
+// THE LOOP (the owner's ask, 2026-12-07, a second Duke Sucellus on one attack): rot.z's top four bits, when not 0,
+// name a sequence by its index in kSeqNames (1 walk, 2 attack, 3 defend, 4 death, 5 emerge, 6-9 extra1-4) that the
+// copy plays from its first tick and starts over each time it ends, in place of the stand: RS_NPC_MODEL_LOOP(i).
+// A death loops too, rather than holding. A copy without that sequence stands as usual.
+//
 // THE CROSS-FADE (the owner's ask, 2026-12-05): on a blending limb copy a switch of sequence does not jump - the old
 // sequence's matrices, still running on their own clock, are blended into the new one's over gRsNpcCrossFade
 // seconds (0.25 by default; `rsnpc fade <s>|default`, 0 is off), eased in and out. A stepped copy (rot.z 2, or the
@@ -119,6 +124,10 @@ extern f32 gRsNpcCrossFade;
 #define RS_NPC_MODEL_SHOWCASE_SLOT 5.0
 #define RS_NPC_MODEL_SEQ_NAME 16
 
+// THE LOOP: the rot.z bits that name the looped sequence.
+#define RS_NPC_MODEL_LOOP_SHIFT 12
+#define RS_NPC_MODEL_LOOP(i) ((i) << RS_NPC_MODEL_LOOP_SHIFT)
+
 typedef struct RsNpcModel {
     /* 0x0000 */ Actor actor;
     /* */ char list[64];     // the archive list's path (the stand's, on the flipbook)
@@ -136,6 +145,7 @@ typedef struct RsNpcModel {
     /* */ char seq[RS_NPC_MODEL_SEQ_NAME];     // the sequence it plays (THE OTHER SEQUENCES)
     /* */ char prevSeq[RS_NPC_MODEL_SEQ_NAME]; // the one it is fading from, "" none (THE CROSS-FADE)
     /* */ f64 prevStart;     // prevSeq's own start
+    /* */ s16 loopSeq;       // THE LOOP: a kSeqNames index played in place of the stand, 0 none
 } RsNpcModel;
 
 // THE OTHER SEQUENCES: switch to `name` now (1), or 0 when this copy has no such sequence. From the console.
