@@ -1826,13 +1826,21 @@ void RunCommands(Gfx* Commands, int time, int step, int denom, int count) {
         size_t paletteCount = 0;
         const Fast::MtxPalette* palettes = (time == denom) ? nullptr : FrameInterpolation_Palettes(&paletteCount);
         intp->mMtxPalettesSkinOnly = false;
-        if (time == denom && RsNpcModel_SkinOn()) {
-            // SOH [sturdy-bassoon#331 option 1, the spike] A skinned NPC has no matrices of its own to fall back
-            // on, so the tick's last frame gets palettes too, at t = 1, for the skinned replays alone.
+        const bool blendTest = FrameInterpolation_BlendTestOn();
+        if (time == denom && blendTest) {
+            // SOH [sturdy-bassoon#335] The pose-blend test: the last frame draws the same blend as the others.
             FrameInterpolation_Interpolate(1.0f);
             palettes = FrameInterpolation_Palettes(&paletteCount);
+        } else if (time == denom && RsNpcModel_SkinOn()) {
+            // SOH [sturdy-bassoon#335] The tick's last frame draws the tick's own matrices; a skinned NPC draws from
+            // the tick's own palettes there, recorded as it drew, for the skinned replays alone. Without them its
+            // list would be interpreted on that one frame of every tick.
+            palettes = FrameInterpolation_TickPalettes(&paletteCount);
             intp->mMtxPalettesSkinOnly = true;
         }
+        // The blend test's last frame draws the in-between frames' palettes, so it is their set.
+        const bool tickFramePalettes = time == denom && !blendTest;
+        intp->mMtxPaletteSetId = FrameInterpolation_PaletteSetId(tickFramePalettes);
         intp->mMtxPalettes = palettes;
         intp->mMtxPaletteCount = palettes != nullptr ? paletteCount : 0;
         wnd->DrawAndRunGraphicsCommands(Commands, mtx_replacements);

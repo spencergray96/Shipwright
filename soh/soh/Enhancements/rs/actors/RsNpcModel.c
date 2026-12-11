@@ -392,7 +392,9 @@ static void RsNpcModel_LimbMatrices(RsNpcModel* this, const RsNpcLimbs* t, s32 b
     MtxF under;   // THE PALETTE: the actor's matrix, which every slot is built under
 
     Matrix_Get(&under);
-    RsNpcModel_SeqMatrices(t, this->seqStart, RsNpcModel_SeqMode(this->seq), blend, sMatNow);
+    // FrameInterpolation_BlendTestShift: 0 but in `rsnpc blendtest` (sturdy-bassoon#335).
+    RsNpcModel_SeqMatrices(t, this->seqStart - FrameInterpolation_BlendTestShift(), RsNpcModel_SeqMode(this->seq), blend,
+                           sMatNow);
     if (blend && gRsNpcCrossFade > 0.0f && this->prevSeq[0] != '\0' && RsAnimProp_ForcedPose() < 0) {
         const f64 into = now - this->seqStart;
         const RsNpcLimbs* p = RsBoat_Limbs(this->list, this->prevSeq);
@@ -450,7 +452,7 @@ static void RsNpcModel_DrawLimbs(RsNpcModel* this, PlayState* play) {
         return;
     }
     if (gRsNpcPalette) {
-        RsNpcModel_SkinOffer(this->list, model, xlu); // THE SKIN SPIKE: `rsnpc skin`
+        RsNpcModel_SkinOffer(this->list, model, xlu); // THE SKIN: `rsnpc skin`
     }
     OPEN_DISPS(play->state.gfxCtx);
     mtx = Graph_Alloc(play->state.gfxCtx, t->slots * sizeof(Mtx));

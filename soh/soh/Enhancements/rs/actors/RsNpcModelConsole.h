@@ -33,12 +33,24 @@
 //   palette         `op=palette result=ok palette=on|off`: how limb matrices reach frame interpolation (RsNpcModel.h,
 //                   THE PALETTE). Works with no scene
 //   palette on|off  sets it. The same line
+//   skin            `op=skin result=ok skin=all|off|<text> bake=on|off lists= baked= rejected= replays= no_palette=
+//                   short= lights= upload_failed= uploads= reason="..."`: which limb lists are skinned on the GPU
+//                   (RsNpcModel.h, THE SKIN) and the bake's count of them: registered, baked, refused (reason: one
+//                   refusal's; a backend that cannot bake is one), replays, then the frames a skinned list was
+//                   interpreted since launch by why (no palette: 20 fps; a palette shorter than the list; more lights
+//                   than the replay carries; the poses not sent), and pose sets sent. Works with no scene
+//   skin off|all|<text>
+//                   sets it and drops the skinned registrations, so the next draws register again. The same line
+//   blendtest       `op=blendtest result=ok on=0|1 t=<t>`: the pose-blend test (frame_interpolation.h)
+//   blendtest <seconds> <t>|off
+//                   holds every limb NPC between two poses <seconds> apart, every frame at blend t. The same line
 //
 // Refusals, each with rc 1:
 //   op=status result=error error=no_scene    no play state (title screen, file select); play's too
 //   op=blend result=error error=bad_value    a word other than on, off or default
 //   op=fade result=error error=bad_value     not a number from 0 to 5, nor default
 //   op=palette result=error error=bad_value  a word other than on or off
+//   op=blendtest result=error error=bad_value  seconds not in (0, 10] or t not in [0, 1]
 //   op=play result=error error=bad_index     no NPC <idx>
 //   op=play result=error error=no_sequence   that NPC (or, for all, every one) has no sequence <name>
 //   op=usage result=error usage="..."        an unknown subcommand or a wrong number of words
