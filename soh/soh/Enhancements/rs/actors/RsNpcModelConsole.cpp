@@ -27,7 +27,7 @@ namespace {
 using ConsoleSink::Addf;
 
 #define RS_NPC_GRAMMAR                                                                                  \
-    "status | blend [on|off|default] | fade [<seconds>|default] | play <idx|all> <name> | palette [on|off] | "     "skin [off|all|<text>] | blendtest [<seconds> <t>|off]"
+    "status | blend [on|off|default] | fade [<seconds>|default] | play <idx|all> <name> | palette [on|off] | "     "skin [off|all|on|<text>] | blendtest [<seconds> <t>|off]"
 
 const char* kUsage = "op=usage result=error usage=\"rsnpc " RS_NPC_GRAMMAR "\"";
 
@@ -139,7 +139,8 @@ std::string sSkin = "all";
 
 int32_t SkinCommand(const std::vector<std::string>& args, std::vector<std::string>& lines) {
     if (args.size() == 2) {
-        sSkin = args[1] == "off" ? std::string() : args[1];
+        // `on` is `all`: the word every other on/off switch here takes (sturdy-bassoon#335).
+        sSkin = args[1] == "off" ? std::string() : args[1] == "on" ? std::string("all") : args[1];
         Fast::StaticBakeForgetSkinned(); // the next draws offer their lists again, under the new setting
     } else if (args.size() != 1) {
         lines.push_back(kUsage);
@@ -278,6 +279,7 @@ palette                 how limb matrices reach frame interpolation (not saved)
 skin                    which limb NPCs are skinned on the GPU (#335; not saved)
   off                   every limb NPC interpreted
   all                   every limb list baked and skinned in the vertex stage (default)
+  on                    the same as all
   <text>                only the lists whose path holds it
 blendtest               the pose-blend test: on or off, and its blend (#335)
   <seconds> <t>         the poses that far apart, drawn at blend t (0..1)

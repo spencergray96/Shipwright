@@ -39,7 +39,7 @@
 //                   refusal's; a backend that cannot bake is one), replays, then the frames a skinned list was
 //                   interpreted since launch by why (no palette: 20 fps; a palette shorter than the list; more lights
 //                   than the replay carries; the poses not sent), and pose sets sent. Works with no scene
-//   skin off|all|<text>
+//   skin off|all|on|<text>
 //                   sets it and drops the skinned registrations, so the next draws register again. The same line
 //   blendtest       `op=blendtest result=ok on=0|1 t=<t>`: the pose-blend test (frame_interpolation.h)
 //   blendtest <seconds> <t>|off
