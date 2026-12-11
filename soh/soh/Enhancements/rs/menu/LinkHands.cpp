@@ -299,15 +299,48 @@ constexpr int32_t kDefaultGrip = 1;
 static const float kDefaultLight[3] = { -40.0f, 60.0f, 90.0f };
 constexpr int32_t kDefaultAmbient = 90;
 
+// THE CHILD'S OWN VALUES (#317, owner live look 2026-12-10): young Link's hands are tuned on their own, and the
+// adult keeps every value it has ("these new values we're working on are for child link, only"). A field listed here
+// is the child's own while the child set is drawn - its CVar is `RsMenuHand.C.<side>.<field>`, its default below - and
+// everything else stays shared between the ages. The adult reads exactly the keys and defaults it always did.
+// Flat rest, owner-approved: each hand turned 10 degrees on screen (left clockwise, right counter-clockwise), the wrist
+// turned back the same 10 so the forearm keeps its line plus 5 more toward the centre, and the flat anchors moved in.
+struct RsChildField {
+    const char* field;
+    float value[2]; // left, right
+};
+static const RsChildField kChildFields[] = {
+    { "RotX", { 0.0f, 0.0f } },          { "RotY", { -90.0f, -90.0f } },      { "RotZ", { -10.0f, 10.0f } },
+    { "WristX", { 0.0f, 0.0f } },        { "WristY", { -15.0f, 15.0f } },     { "WristZ", { 90.0f, 90.0f } },
+    { "AnchorFlatAlong", { 13.0f, 13.0f } }, { "AnchorFlatIn", { -5.75f, -2.5f } },
+};
+static const RsChildField* ChildField(const char* field) {
+    for (const RsChildField& f : kChildFields) {
+        if (std::strcmp(f.field, field) == 0) {
+            return &f;
+        }
+    }
+    return nullptr;
+}
+
 static float SideFloat(int32_t side, const char* field, float fallback) {
     char name[96];
+    const RsChildField* child = HandSet() == 1 ? ChildField(field) : nullptr;
+    if (child != nullptr) {
+        std::snprintf(name, sizeof(name), CVAR_RS_HAND("C.%s.%s"), kSideKey[side], field);
+        return CVarGetFloat(name, child->value[side]);
+    }
     std::snprintf(name, sizeof(name), CVAR_RS_HAND("%s.%s"), kSideKey[side], field);
     return CVarGetFloat(name, fallback);
 }
 
 static void SetSideFloat(int32_t side, const char* field, float value) {
     char name[96];
-    std::snprintf(name, sizeof(name), CVAR_RS_HAND("%s.%s"), kSideKey[side], field);
+    if (HandSet() == 1 && ChildField(field) != nullptr) {
+        std::snprintf(name, sizeof(name), CVAR_RS_HAND("C.%s.%s"), kSideKey[side], field);
+    } else {
+        std::snprintf(name, sizeof(name), CVAR_RS_HAND("%s.%s"), kSideKey[side], field);
+    }
     CVarSetFloat(name, value);
 }
 
@@ -351,6 +384,20 @@ static bool Occlude() {
 constexpr float kDefaultPaper = 8.0f;
 static float Paper() {
     return CVarGetFloat(CVAR_RS_HAND("Paper"), kDefaultPaper);
+}
+// THE CHILD'S FOREARM REACH (#317, owner live look 2026-12-10, the child's issue 3: "parts of the flesh/muscle of his
+// arms are just missing, with little slivers of green ... jutting up into that space"). The child's forearm is short
+// (514 against the adult's 754) and tapers to a point at the elbow, and at the flat rest that elbow sat just above the
+// screen's bottom edge: below it the thin upper arm left a notch on each side, with the tunic sleeve's tips in them. It
+// is not a culled or missing face - the meshes are the near (detailed) lists, and `upper off` shows the forearm's own
+// taper. So the child's forearm is stretched along its own axis about the wrist, and its elbow goes off screen; 1.3
+// still left a notch, 1.6 none, 2 read as a pole. The adult reads 1, a no-op. `menu hand forereach <k>` (the drawn age's).
+constexpr float kDefaultForeReachChild = 1.6f;
+static const char* ForeReachKey() {
+    return HandSet() == 1 ? CVAR_RS_HAND("ForeReachChild") : CVAR_RS_HAND("ForeReachAdult");
+}
+static float ForeReach() {
+    return std::clamp(CVarGetFloat(ForeReachKey(), HandSet() == 1 ? kDefaultForeReachChild : 1.0f), 0.5f, 4.0f);
 }
 static float Girth() {
     return std::clamp(CVarGetFloat(CVAR_RS_HAND("Girth"), kDefaultGirth), 0.5f, 2.0f);
@@ -516,6 +563,19 @@ static const RsHandRegion kRegions[2] = {
     // child: the adult's times 0.72, its hand's length to the adult's - unchecked
     { 126.0f, 180.0f, 14.0f, 317.0f, 115.0f, 360.0f },
 };
+// THE HEEL (the child's issue 1, owner live look 2026-12-10, "a weird path of color showing through the hand"): the
+// roll runs down through the child's fist and on below it, and the heel - the hand's wrist end, hand-space y below
+// this - lay behind it, so the cut took the heel's middle away and the roll showed as a strip between the palm and the
+// forearm. The heel is drawn in FRONT whole, as the hand holding the roll would be. That also settles issue 2 ("a
+// little weird overlap with the arms onto the actual hands"): the forearm is drawn in the near half, so it painted its
+// cut end flat across the heel's back triangles in the far half; the front heel is drawn after the arm and depth-tested
+// against it, so the heel's curve now wins and the cuff sits under it. Overlap and girth stay shared (40, 1.1); a
+// bigger overlap only pushed the cuff's corners out past the heel as dark teeth. Child only (the adult's heel never
+// showed it); `menu hand heel <y>|off`, in the hand limb's model units - 130 takes the wrist-end rows on both hands.
+constexpr float kDefaultHeelYChild = 130.0f;
+static float HeelY(int32_t set) {
+    return set == 1 ? CVarGetFloat(CVAR_RS_HAND("HeelYChild"), kDefaultHeelYChild) : -1.0e9f;
+}
 static bool PartsByRegion() {
     return CVarGetInteger(CVAR_RS_HAND("Parts"), 1) != 0;
 }
@@ -1355,6 +1415,7 @@ void RsLinkHands_Draw(PlayState* play, GraphicsContext* gfxCtx, std::vector<Gfx>
     handChain(0.0f);
     toMtx(slotHand);
     Matrix_Get(&mfHand);
+    const float foreReach = ForeReach();
     // The forearm, turned at the wrist and stepped back so its wrist point lands on the hand's origin. First the
     // turn's bend: sin(pi * blend) is 0 at both ends of the level turn and 1 at its middle.
     const float turnBend = std::sin(3.14159265f * std::clamp(levelBlend, 0.0f, 1.0f));
@@ -1367,11 +1428,17 @@ void RsLinkHands_Draw(PlayState* play, GraphicsContext* gfxCtx, std::vector<Gfx>
     const float girth = Girth();
     Matrix_Translate(Overlap(), 0.0f, 0.0f, MTXMODE_APPLY);
     Matrix_Scale(1.0f, girth, girth, MTXMODE_APPLY);
+    if (foreReach != 1.0f) {
+        Matrix_Scale(foreReach, 1.0f, 1.0f, MTXMODE_APPLY); // about the wrist (this point)
+    }
     Matrix_Translate(-(float)jpHand.x, -(float)jpHand.y, -(float)jpHand.z, MTXMODE_APPLY);
     toMtx(slotFore);
     Matrix_Get(&mfFore);
-    // The girth undone for the upper arm and the rest, about the elbow (this point).
+    // The girth undone for the upper arm and the rest, about the elbow (this point) - and the forearm's reach.
     Matrix_Scale(1.0f, 1.0f / girth, 1.0f / girth, MTXMODE_APPLY);
+    if (foreReach != 1.0f) {
+        Matrix_Scale(1.0f / foreReach, 1.0f, 1.0f, MTXMODE_APPLY);
+    }
     // The upper arm, bent at the elbow (the forearm's origin) and stepped back the same way.
     Matrix_RotateZ(pose.elbow * kDeg, MTXMODE_APPLY);
     // Reach: the upper arm stretched along its own x about the elbow (this point), before stepping back to its origin.
@@ -1575,7 +1642,7 @@ void RsLinkHands_Draw(PlayState* play, GraphicsContext* gfxCtx, std::vector<Gfx>
             if (c[1] > rg.fingerY) {
                 return c[0] > rg.thumbX ? 3 : 2;
             }
-            return 0;
+            return c[1] < HeelY(set) ? 5 : 0;
         }
         if (index < 64 && ((thumbTable >> index) & 1)) {
             return 1;
@@ -1598,6 +1665,8 @@ void RsLinkHands_Draw(PlayState* play, GraphicsContext* gfxCtx, std::vector<Gfx>
                 return ThumbFront() ? kSplitFront : kSplitFree;
             case 4:
                 return ThumbFront() && (!overlayWorn || PlateDepth()) ? kSplitFront : kSplitFree;
+            case 5:
+                return kSplitFront;
             case 2:
                 return FingersBack() ? kSplitFingers : kSplitFree;
             case 3:
@@ -1751,7 +1820,7 @@ std::string RsLinkHands_Describe() {
                               "set=%s drawn=%s grip=%s variant=%s upper=%d scale=%.4f slots=%d loads=%d "
                               "light=%.0f,%.0f,%.0f ambient=%d occlude=%d cut=%s roll=%.1f paper=%.1f reach=%.2f overlap=%.1f girth=%.2f "
                               "trim=%d trimmed=%d,%d tris_front=%d,%d tris_back=%d,%d straddle=%d,%d tris_fingers=%d,%d skip=%d cutalpha=%d scrollfilter=%s rollinset=%.2f "
-                              "key_tick=%d key_dir=%s age=%s strength=%s parts=%s platedepth=%d web=%d",
+                              "key_tick=%d key_dir=%s age=%s strength=%s parts=%s platedepth=%d web=%d forereach=%.2f heel=%.0f",
                               UseBoxes() ? "boxes" : kHandSets[HandSet()].id, s.set, kGripNames[Grip()],
                               s.variant.c_str(), Upper() ? 1 : 0,
                               s.scale, s.slots, s.loads, s.light[0], s.light[1], s.light[2], s.ambient,
@@ -1762,7 +1831,8 @@ std::string RsLinkHands_Describe() {
                               RsLinkHands_ScrollPoint() ? "point" : "bilinear", RsLinkHands_RollInset(), s.keyTick,
                               s.keyUp ? "up" : "down", ForcedAge() < 0 ? "save" : kHandSets[ForcedAge()].id,
                               ForcedStrength() < 0 ? "save" : kStrengthNames[ForcedStrength()],
-                              PartsByRegion() ? "region" : "tris", PlateDepth() ? 1 : 0, CVarGetInteger(CVAR_RS_HAND("Web"), 1) != 0 ? 1 : 0);
+                              PartsByRegion() ? "region" : "tris", PlateDepth() ? 1 : 0, CVarGetInteger(CVAR_RS_HAND("Web"), 1) != 0 ? 1 : 0,
+                              ForeReach(), HeelY(HandSet()));
     for (int32_t side = 0; side < 2 && n > 0 && n < (int32_t)sizeof(buf); side++) {
         const RsLinkHandPose p = ReadPose(side);
         const char* k = side == 0 ? "l" : "r";
@@ -1858,6 +1928,11 @@ void ClearAll() {
             std::snprintf(name, sizeof(name), CVAR_RS_HAND("%s.%s"), kSideKey[side], f);
             CVarClear(name);
         }
+        for (const RsChildField& f : kChildFields) {
+            char name[96];
+            std::snprintf(name, sizeof(name), CVAR_RS_HAND("C.%s.%s"), kSideKey[side], f.field);
+            CVarClear(name);
+        }
         for (int32_t up = 0; up < 2; up++) {
             for (int32_t t = 0; t < kKeyTicks; t++) {
                 for (char c : { 'X', 'Y', 'P', 'R' }) {
@@ -1880,6 +1955,7 @@ void ClearAll() {
                               CVAR_RS_HAND("LightZ"), CVAR_RS_HAND("Ambient"), CVAR_RS_HAND("Boxes"),
                               CVAR_RS_HAND("Occlude"), CVAR_RS_HAND("Paper"), CVAR_RS_HAND("Trim"),
                               CVAR_RS_HAND("Cut"), CVAR_RS_HAND("Reach"), CVAR_RS_HAND("Overlap"), CVAR_RS_HAND("Girth"),
+                              CVAR_RS_HAND("ForeReachAdult"), CVAR_RS_HAND("ForeReachChild"), CVAR_RS_HAND("HeelYChild"),
                               CVAR_RS_HAND("Roll"), CVAR_RS_HAND("Thumb"),
                               CVAR_RS_HAND("Fingers"), CVAR_RS_HAND("Skip"),
                               CVAR_RS_HAND("CutAlpha"), CVAR_RS_HAND("ScrollPoint"), CVAR_RS_HAND("RollInset"),
@@ -2271,6 +2347,26 @@ int32_t RsLinkHands_Console(const std::vector<std::string>& args, std::vector<st
         }
         CVarSetFloat(CVAR_RS_HAND("Girth"), v);
         Addl(lines, "girth", 0, nullptr);
+        return 0;
+    }
+    if (verb == "heel" && args.size() == 2) {
+        float v = -1.0e9f;
+        if (args[1] != "off" && !ParseFloat(args[1], &v)) {
+            Addl(lines, "heel", 1, "not_a_number");
+            return 1;
+        }
+        CVarSetFloat(CVAR_RS_HAND("HeelYChild"), v);
+        Addl(lines, "heel", 0, nullptr);
+        return 0;
+    }
+    if (verb == "forereach" && args.size() == 2) {
+        float v = 0.0f;
+        if (!ParseFloat(args[1], &v) || v < 0.5f || v > 4.0f) {
+            Addl(lines, "forereach", 1, "not_a_reach");
+            return 1;
+        }
+        CVarSetFloat(ForeReachKey(), v);
+        Addl(lines, "forereach", 0, nullptr);
         return 0;
     }
     if (verb == "overlap" && args.size() == 2) {
