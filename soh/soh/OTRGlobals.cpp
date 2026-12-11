@@ -1798,6 +1798,8 @@ extern "C" void Graph_StartFrame() {
 #endif
 }
 
+extern "C" int32_t RsNpcModel_SkinOn(void); // SOH [sturdy-bassoon#331] RsNpcModel.h
+
 // Interpolated frames of a tick are evenly spaced numerators time+step, time+2*step, ... over denom.
 void RunCommands(Gfx* Commands, int time, int step, int denom, int count) {
     auto wnd = std::dynamic_pointer_cast<Fast::Fast3dWindow>(OTRGlobals::Instance->context->GetWindow());
@@ -1820,6 +1822,19 @@ void RunCommands(Gfx* Commands, int time, int step, int denom, int count) {
         std::unordered_map<Mtx*, MtxF> mtx_replacements =
             (time == denom) ? std::unordered_map<Mtx*, MtxF>() : FrameInterpolation_Interpolate((float)time / denom);
         intp->mInterpolationT = (float)time / denom;
+        // SOH [sturdy-bassoon#331] The same frame's matrix palettes; a tick's last frame draws its own matrices.
+        size_t paletteCount = 0;
+        const Fast::MtxPalette* palettes = (time == denom) ? nullptr : FrameInterpolation_Palettes(&paletteCount);
+        intp->mMtxPalettesSkinOnly = false;
+        if (time == denom && RsNpcModel_SkinOn()) {
+            // SOH [sturdy-bassoon#331 option 1, the spike] A skinned NPC has no matrices of its own to fall back
+            // on, so the tick's last frame gets palettes too, at t = 1, for the skinned replays alone.
+            FrameInterpolation_Interpolate(1.0f);
+            palettes = FrameInterpolation_Palettes(&paletteCount);
+            intp->mMtxPalettesSkinOnly = true;
+        }
+        intp->mMtxPalettes = palettes;
+        intp->mMtxPaletteCount = palettes != nullptr ? paletteCount : 0;
         wnd->DrawAndRunGraphicsCommands(Commands, mtx_replacements);
         AgentTest_NoteFrameEnd(); // SOH [sturdy-bassoon#253] the perf marker's worst frame
         RsMenuMapPage_NoteFrame((float)time / denom); // SOH [sturdy-bassoon#313] the drawn view, this frame

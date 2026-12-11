@@ -6,6 +6,7 @@
 #include "RsNpcModel.h"
 #include "RsAnimProp.h"
 #include "global.h"
+#include "soh/frame_interpolation.h"
 
 Gfx* RsBoat_ModelList(const char* listPath); // RsBoatModel.cpp: any archive list by exact path, held once
 Gfx* RsBoat_TranslucentList(const char* listPath); // and its `.xlu` beside it, the translucent faces (#216 T2)
@@ -21,6 +22,7 @@ void RsNpcModel_Draw(Actor* thisx, PlayState* play);
 
 s32 gRsNpcLimbBlendOverride = -1;
 f32 gRsNpcCrossFade = RS_NPC_MODEL_CROSS_FADE_DEFAULT;
+s32 gRsNpcPalette = 1;
 
 // THE OTHER SEQUENCES: every name a copy may have, in the showcase's order. A monster's sequences whose role is not
 // known are extra1..extra4 in its limb list, so the showcase still finds them.
@@ -381,12 +383,15 @@ static void RsNpcModel_SeqMatrices(const RsNpcLimbs* t, f64 since, s32 mode, s32
 #define RS_NPC_MAX_SLOTS 1024 // Vardorvis is 390 weight sets (skeletal): 390 Mtx, ~1,560 of POLY_OPA's 32,768 16-byte words
 static f32 sMatNow[RS_NPC_MAX_SLOTS * 12];
 static f32 sMatPrev[RS_NPC_MAX_SLOTS * 12];
+static f32 sMatOut[RS_NPC_MAX_SLOTS * 12]; // THE PALETTE: the slots as drawn, the cross-fade applied
 
 // THE LIMBS, with THE CROSS-FADE: the matrices now under the actor's matrix, one Mtx a slot into `mtx`.
 static void RsNpcModel_LimbMatrices(RsNpcModel* this, const RsNpcLimbs* t, s32 blend, Mtx* mtx) {
     const f64 now = RsAnimProp_ClockSeconds();
     f32 w = 1.0f; // the new sequence's share
+    MtxF under;   // THE PALETTE: the actor's matrix, which every slot is built under
 
+    Matrix_Get(&under);
     RsNpcModel_SeqMatrices(t, this->seqStart, RsNpcModel_SeqMode(this->seq), blend, sMatNow);
     if (blend && gRsNpcCrossFade > 0.0f && this->prevSeq[0] != '\0' && RsAnimProp_ForcedPose() < 0) {
         const f64 into = now - this->seqStart;
@@ -400,7 +405,7 @@ static void RsNpcModel_LimbMatrices(RsNpcModel* this, const RsNpcLimbs* t, s32 b
         }
     }
     for (s32 i = 0; i < t->slots; i++) {
-        f32 l[12];
+        f32* l = &sMatOut[i * 12];
         MtxF mf;
         for (s32 j = 0; j < 12; j++) {
             const f32 b = sMatNow[i * 12 + j];
@@ -411,10 +416,20 @@ static void RsNpcModel_LimbMatrices(RsNpcModel* this, const RsNpcLimbs* t, s32 b
         mf.yx = l[4]; mf.yy = l[5]; mf.yz = l[6]; mf.yw = l[7];
         mf.zx = l[8]; mf.zy = l[9]; mf.zz = l[10]; mf.zw = l[11];
         mf.wx = 0.0f; mf.wy = 0.0f; mf.wz = 0.0f; mf.ww = 1.0f;
-        Matrix_Push();
-        Matrix_Mult(&mf, MTXMODE_APPLY);
-        MATRIX_TOMTX(&mtx[i]);
-        Matrix_Pop();
+        if (gRsNpcPalette) {
+            // THE PALETTE: the tick's own matrix, written with nothing recorded.
+            MtxF world;
+            SkinMatrix_MtxFMtxFMult(&under, &mf, &world);
+            guMtxF2L(world.mf, &mtx[i]);
+        } else {
+            Matrix_Push();
+            Matrix_Mult(&mf, MTXMODE_APPLY);
+            MATRIX_TOMTX(&mtx[i]);
+            Matrix_Pop();
+        }
+    }
+    if (gRsNpcPalette) {
+        FrameInterpolation_RecordPalette(mtx, sMatOut, t->slots);
     }
 }
 
@@ -433,6 +448,9 @@ static void RsNpcModel_DrawLimbs(RsNpcModel* this, PlayState* play) {
     }
     if (t->slots > RS_NPC_MAX_SLOTS) {
         return;
+    }
+    if (gRsNpcPalette) {
+        RsNpcModel_SkinOffer(this->list, model, xlu); // THE SKIN SPIKE: `rsnpc skin`
     }
     OPEN_DISPS(play->state.gfxCtx);
     mtx = Graph_Alloc(play->state.gfxCtx, t->slots * sizeof(Mtx));
