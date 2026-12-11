@@ -222,6 +222,15 @@ uint32_t camera_epoch;
 uint32_t previous_camera_epoch;
 Recording current_recording;
 Recording previous_recording;
+// sturdy-bassoon#335: the pose-blend test (FrameInterpolation_SetBlendTest): every palette's t (-1 off) and the
+// later pose's shift in seconds (0 off). The later pose is drawn on odd ticks (BlendTestLaterTick).
+static f32 sBlendTestT = -1.0f;
+static f32 sBlendTestShift;
+static uint64_t sTickGeneration; // sturdy-bassoon#335: one a tick recorded; the palette set ids are built from it
+// The pose-blend test's two poses swap every tick: this one draws the later (sturdy-bassoon#335).
+static bool BlendTestLaterTick() {
+    return (sTickGeneration & 1) != 0;
+}
 
 bool next_is_actor_pos_rot_matrix;
 bool has_inv_actor_mtx;
@@ -588,7 +597,10 @@ struct InterpolateCtx {
                             p.now = new_path->floats.data() + n.offset;
                             // A run of another length is another mesh: nothing to blend from.
                             p.prev = o.count == n.count ? old_path->floats.data() + o.offset : p.now;
-                            p.t = step;
+                            // sturdy-bassoon#335, the pose-blend test: the two poses swap every tick (the later one is
+                            // drawn on odd ticks), so an even tick blends from the later to the earlier and takes 1 - t:
+                            // every frame then shows the same blend, from the earlier pose to the later.
+                            p.t = sBlendTestT < 0.0f ? step : BlendTestLaterTick() ? sBlendTestT : 1.0f - sBlendTestT;
                             interpolate_mtxf(&tmp_mtxf, const_cast<MtxF*>(&o.base), const_cast<MtxF*>(&n.base));
                             if (n.has_adjusted) {
                                 SkinMatrix_MtxFMtxFMult(&actor_mtx, &tmp_mtxf, &tmp_mtxf2);
@@ -616,6 +628,63 @@ static uint64_t sInterpolateCalls;
 static size_t sReplacementCount;
 // sturdy-bassoon#331: the last interpolated frame's palettes, sorted by dest (FrameInterpolation_Palettes).
 static vector<Fast::MtxPalette> sPalettes;
+
+// #region SOH [sturdy-bassoon#335] The tick's own palettes, for its last rendered frame. That frame draws the tick's
+// matrices and needs no interpolation, but a skinned NPC draws from a palette, so each RecordPalette also keeps the
+// run as drawn: its 12 floats a slot (copied, because a Path's floats move while the tick records) and the matrix it
+// was built under, unadjusted. Built into MtxPalettes (prev = now, t = 1) once a tick, on the first ask.
+struct TickRun {
+    Mtx* dest;
+    u32 count;
+    size_t offset; // in sTickFloats
+    float base[4][4];
+};
+static vector<TickRun> sTickRuns;
+static vector<float> sTickFloats;
+static vector<Fast::MtxPalette> sTickPalettes;
+static uint64_t sTickPalettesBuilt;
+
+const Fast::MtxPalette* FrameInterpolation_TickPalettes(size_t* count) {
+    if (sTickPalettesBuilt != sTickGeneration) {
+        sTickPalettesBuilt = sTickGeneration;
+        sTickPalettes.clear();
+        for (const TickRun& r : sTickRuns) {
+            Fast::MtxPalette& p = sTickPalettes.emplace_back();
+            p.dest = r.dest;
+            p.count = r.count;
+            memcpy(p.base, r.base, sizeof(p.base));
+            p.now = sTickFloats.data() + r.offset;
+            p.prev = p.now;
+            p.t = 1.0f;
+        }
+        std::sort(sTickPalettes.begin(), sTickPalettes.end(),
+                  [](const Fast::MtxPalette& a, const Fast::MtxPalette& b) { return a.dest < b.dest; });
+    }
+    *count = sTickPalettes.size();
+    return sTickPalettes.data();
+}
+
+uint64_t FrameInterpolation_PaletteSetId(bool tickFrame) {
+    return sTickGeneration * 2 + (tickFrame ? 1 : 0);
+}
+
+void FrameInterpolation_SetBlendTest(f32 shiftSeconds, f32 t) {
+    sBlendTestShift = shiftSeconds > 0.0f ? shiftSeconds : 0.0f;
+    sBlendTestT = sBlendTestShift > 0.0f ? t : -1.0f;
+}
+
+bool FrameInterpolation_BlendTestOn(void) {
+    return sBlendTestShift > 0.0f;
+}
+
+f32 FrameInterpolation_BlendTestT(void) {
+    return sBlendTestT;
+}
+
+f64 FrameInterpolation_BlendTestShift(void) {
+    return BlendTestLaterTick() ? sBlendTestShift : 0.0;
+}
+// #endregion
 
 const Fast::MtxPalette* FrameInterpolation_Palettes(size_t* count) {
     *count = sPalettes.size();
@@ -677,6 +746,9 @@ void FrameInterpolation_StartRecord(void) {
     world_space_depth = 0;
     // #endregion
     pending_snap_gx = pending_snap_gy = 0.0f; // sturdy-bassoon#306: never carry a snap into the next tick
+    sTickGeneration++;                        // sturdy-bassoon#335: a new tick, a new palette set
+    sTickRuns.clear();
+    sTickFloats.clear();
     previous_recording = std::move(current_recording);
     current_recording = {};
     current_path.clear();
@@ -825,6 +897,13 @@ void FrameInterpolation_RecordPalette(Mtx* dest, const f32* local, s32 slots) {
     } else {
         d.base = *Matrix_GetCurrent();
     }
+    // sturdy-bassoon#335: the run as the tick draws it, for its last frame (FrameInterpolation_TickPalettes).
+    TickRun& r = sTickRuns.emplace_back();
+    r.dest = dest;
+    r.count = (u32)slots;
+    r.offset = sTickFloats.size();
+    memcpy(r.base, Matrix_GetCurrent()->mf, sizeof(r.base));
+    sTickFloats.insert(sTickFloats.end(), local, local + (size_t)slots * 12);
 }
 
 void FrameInterpolation_RecordMatrixToMtx(Mtx* dest, char* file, s32 line) {

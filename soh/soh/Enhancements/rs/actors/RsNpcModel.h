@@ -116,11 +116,13 @@ extern f32 gRsNpcCrossFade;
 // slot: the console's `rsnpc palette on|off`, for comparing the two. Not saved.
 extern s32 gRsNpcPalette;
 
-// THE SKIN SPIKE (sturdy-bassoon#331 option 1): `rsnpc skin all|<text>` has the static bake record a limb list once
-// and replay it with the palette in the vertex stage (libultraship StaticMeshCache.h, StaticBakeRegisterSkinned),
-// for every limb NPC or the ones whose list path holds <text>. RsNpcModel_SkinOffer is called for each limb draw
-// and registers the lists it wants; RsNpcModel_SkinOn is 1 while the setting is not off. Both: RsNpcModelConsole.cpp.
-// Needs the palette route. Not saved.
+// THE SKIN (sturdy-bassoon#335; the ADR "limb NPCs are skinned on the GPU", 2026-12-10): the static bake records a
+// limb list once and replays it with the palette in the vertex stage (libultraship StaticMeshCache.h,
+// StaticBakeRegisterSkinned). On by default for every limb NPC; `rsnpc skin off|all|<text>` picks none, all, or the
+// lists whose path holds <text>, for comparing. A frame the skin cannot draw exactly is interpreted (20 fps, a backend
+// that cannot bake, a list the recorder refuses). RsNpcModel_SkinOffer is called for each limb draw and registers the
+// lists it wants; RsNpcModel_SkinOn is 1 while the setting is not off. Both: RsNpcModelConsole.cpp. Needs the
+// palette route. Not saved.
 void RsNpcModel_SkinOffer(const char* listPath, const void* opa, const void* xlu);
 s32 RsNpcModel_SkinOn(void);
 
