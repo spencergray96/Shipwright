@@ -199,6 +199,7 @@ float OTRGetAspectRatio(void);
 #define CVAR_RS_MENU_ON CVAR_ENHANCEMENT("RsMenu")
 #define CVAR_RS_MENU_PRIMARY CVAR_ENHANCEMENT("RsMenuPrimary")
 #define CVAR_RS_MENU_PARCHMENT CVAR_ENHANCEMENT("RsMenuParchment") // #300: RsMenuParchment, default journal
+#define CVAR_RS_MENU_LEVEL_STYLE CVAR_ENHANCEMENT("RsMenuLevelStyle") // #317: 0 center (default), 1 shift, 2 sweep
 
 // File-static rather than an anonymous namespace, and that is not a style choice. OPEN_DISPS
 // expands to a BLOCK-SCOPE redeclaration of FrameInterpolation_RecordOpenChild (macros.h:206-222);
@@ -495,6 +496,31 @@ constexpr int32_t kLevelTicks = kLevelCloseTicks + kLevelTurnTicks + kLevelOpenT
 // The level changes halfway through the turn, when the scroll is shut and nothing is drawn on it.
 constexpr int32_t kLevelSwapTick = kLevelCloseTicks + kLevelTurnTicks / 2;
 
+// THE LEVEL STYLES (sturdy-bassoon#317, owner 2026-12-11): where on screen the closed bundle turns. Mid-turn the
+// right arm stretches across the screen; turning the bundle at the right edge puts that arm mostly off screen.
+//   center - today's gesture, and the default: close to the middle, turn there, open.
+//   shift  - close to the middle, then the WHOLE group (parchment, rolls, hands) slides right until the right roll is
+//            back where it started, turns there, slides back to the middle, and opens.
+//   sweep  - the left side travels the full width to the right one, which does not move (an L/R roll's close),
+//            turns there, slides back to the middle, and opens.
+// ANIMATION TIME IS SPLIT FROM POSE: every slide frame HOLDS a pose today's gesture already draws (closed flat
+// before the turn, closed upright after it), so each per-tick table keyed to the 0..24 pose - the hands' keys,
+// nudges, face passes and paper, the HUD fades, the level swap - is read exactly as before. The slide is one
+// translate at the front of the turn chain (ApplyTurnMatrix), recorded on every frame and zero when nothing slides,
+// so the interpolation ops still match by position; the menu is ortho, so a translate changes where the group is
+// on screen and nothing about how it layers. A sweep's close is the centre close plus the same translate, eased
+// with it: the left side goes 2 * kLevelTravel, the right stays put.
+// The slide is kLevelTravel (118 as built - the closed span is 52, not the 60 the comments above were worked with):
+// it puts the closed bundle's right roll from 186 back at its rest, 304. It takes as long as the close
+// (kSweepTicks / 2 = 8 ticks), the same pace: shift is 40 ticks, sweep 32, center 24.
+// Going up plays each path backwards. `menu level style center|shift|sweep`, saved; latched when a gesture starts.
+constexpr int32_t kLevelStyleCenter = 0;
+constexpr int32_t kLevelStyleShift = 1;
+constexpr int32_t kLevelStyleSweep = 2;
+constexpr int32_t kLevelSlideTicks = kSweepTicks / 2;
+constexpr float kLevelShift = (float)kGripX[1] - (kPivotX + kClosedSpan / 2.0f);
+static_assert(kLevelShift == kLevelTravel, "the slide should put the closed right roll back at its rest");
+
 // --- the entry ------------------------------------------------------------------------------------
 //
 // The menu is not switched on and off, it ARRIVES: the whole assembly rises from below the bottom
@@ -671,6 +697,7 @@ static int32_t sLevelDir = 1;
 static int32_t sLevelSwaps = 0;
 static bool sLevelLoop = false;
 static bool sLevelHold = false;
+static int32_t sLevelStyle = 0; // the style the gesture in flight started with (kLevelStyle*)
 
 // The cursor. `sCursorId` rather than the index is the thing that persists: the graph is rebuilt
 // every tick, and a page whose item list changes must not silently move the cursor onto a different
@@ -931,14 +958,107 @@ static float EaseInOut(float t) {
     return 0.5f - 0.5f * std::cos(kPi * t);
 }
 
+// #317's styles (see THE LEVEL STYLES). The saved one, and the one in force: a gesture keeps the style it began with.
+static int32_t LevelStyleSetting() {
+    return std::clamp(CVarGetInteger(CVAR_RS_MENU_LEVEL_STYLE, kLevelStyleCenter), kLevelStyleCenter,
+                      kLevelStyleSweep);
+}
+static int32_t LevelStyleNow() {
+    return sLevelActive ? sLevelStyle : LevelStyleSetting();
+}
+static const char* LevelStyleName(int32_t style) {
+    return style == kLevelStyleShift ? "shift" : style == kLevelStyleSweep ? "sweep" : "center";
+}
+// The whole gesture's length in ticks: the pose's 24, plus the slides.
+static int32_t LevelTicksFor(int32_t style) {
+    return kLevelTicks + (style == kLevelStyleShift ? 2 : style == kLevelStyleSweep ? 1 : 0) * kLevelSlideTicks;
+}
+// Where the gesture in flight is along its DOWNWARD path, in animation ticks (0..LevelTicksFor).
+static int32_t LevelPathTick() {
+    const int32_t n = LevelTicksFor(sLevelStyle);
+    return sLevelDir > 0 ? sLevelTick : n - sLevelTick;
+}
+// The pose a path tick draws: the slides hold the pose they sit between.
+static int32_t LevelPoseAtPath(int32_t style, int32_t a) {
+    constexpr int32_t c = kLevelCloseTicks;
+    constexpr int32_t u = kLevelTurnTicks;
+    constexpr int32_t s = kLevelSlideTicks;
+    if (style == kLevelStyleShift) {
+        return a <= c ? a : a <= c + s ? c : a <= c + s + u ? a - s : a <= c + 2 * s + u ? c + u : a - 2 * s;
+    }
+    if (style == kLevelStyleSweep) {
+        return a <= c + u ? a : a <= c + u + s ? c + u : a - s;
+    }
+    return a;
+}
+// The whole group's slide to the right, game units, at a path tick.
+static float LevelShiftAtPath(int32_t style, int32_t a) {
+    constexpr int32_t c = kLevelCloseTicks;
+    constexpr int32_t u = kLevelTurnTicks;
+    constexpr int32_t s = kLevelSlideTicks;
+    auto ramp = [](int32_t from, int32_t a) { return EaseInOut((float)(a - from) / (float)kLevelSlideTicks); };
+    if (style == kLevelStyleShift) {
+        if (a <= c) {
+            return 0.0f;
+        }
+        if (a <= c + s) {
+            return kLevelShift * ramp(c, a);
+        }
+        if (a <= c + s + u) {
+            return kLevelShift;
+        }
+        if (a <= c + 2 * s + u) {
+            return kLevelShift * (1.0f - ramp(c + s + u, a));
+        }
+        return 0.0f;
+    }
+    if (style == kLevelStyleSweep) {
+        // The close and the slide share one ease, so the right side stays exactly where it is.
+        static_assert(kLevelSlideTicks == kLevelCloseTicks, "a sweep's slide rides the close's ease");
+        if (a <= c) {
+            return kLevelShift * ramp(0, a);
+        }
+        if (a <= c + u) {
+            return kLevelShift;
+        }
+        if (a <= c + u + s) {
+            return kLevelShift * (1.0f - ramp(c + u, a));
+        }
+        return 0.0f;
+    }
+    return 0.0f;
+}
+// Whether a path tick is in one of the slides of its own (a sweep's close slides as it closes, and is a close).
+static bool LevelSlidingAtPath(int32_t style, int32_t a) {
+    constexpr int32_t c = kLevelCloseTicks;
+    constexpr int32_t u = kLevelTurnTicks;
+    constexpr int32_t s = kLevelSlideTicks;
+    if (style == kLevelStyleShift) {
+        return (a > c && a < c + s) || (a > c + s + u && a < c + 2 * s + u);
+    }
+    if (style == kLevelStyleSweep) {
+        return a > c + u && a < c + u + s;
+    }
+    return false;
+}
+// The animation tick, in the gesture's own direction, at which the level changes: where the pose crosses the swap.
+static int32_t LevelSwapTickFor(int32_t style, int32_t dir) {
+    const int32_t path = style == kLevelStyleShift ? kLevelSwapTick + kLevelSlideTicks : kLevelSwapTick;
+    return dir > 0 ? path : LevelTicksFor(style) - path;
+}
+
 // Where the scroll is along the DOWNWARD path, in ticks: 0 flat and open, kLevelTicks vertical and
 // open. Going up plays the same path backwards, which is all "the same sequence reversed" means -
-// one function of one number, so up cannot drift from down.
+// one function of one number, so up cannot drift from down. #317: this is the POSE, 0..24 in every style; the
+// slides hold it (LevelPoseAtPath).
 static int32_t LevelPose() {
     if (!sLevelActive) {
         return sLevel == 1 ? kLevelTicks : 0;
     }
-    return sLevelDir > 0 ? sLevelTick : kLevelTicks - sLevelTick;
+    return LevelPoseAtPath(sLevelStyle, LevelPathTick());
+}
+static float LevelShiftX() {
+    return sLevelActive ? LevelShiftAtPath(sLevelStyle, LevelPathTick()) : 0.0f;
 }
 
 // Roll centre to roll centre, in the scroll's own (unrotated) frame: 288 open, 60 shut, then
@@ -971,6 +1091,9 @@ static float LevelAngle(int32_t pose) {
 static const char* LevelPhaseName(int32_t pose) {
     if (!sLevelActive) {
         return "rest";
+    }
+    if (LevelSlidingAtPath(sLevelStyle, LevelPathTick())) {
+        return "slide";
     }
     const int32_t turnStart = kLevelCloseTicks;
     const int32_t turnEnd = kLevelCloseTicks + kLevelTurnTicks;
@@ -1821,6 +1944,8 @@ static void ApplyTurnMatrix() {
     // The pivot, in the ortho's centred y-up space. x is exactly 0; y is +0.5 (game 119.5).
     const float py = (float)(SCREEN_HEIGHT / 2) - kPivotY;
     ApplyBaseMatrix();
+    // #317: the level styles' slide, the whole group at once, on screen. Zero in the center style and at rest.
+    Matrix_Translate(LevelShiftX(), 0.0f, 0.0f, MTXMODE_APPLY);
     Matrix_Translate(kPivotX - (float)(SCREEN_WIDTH / 2), py, 0.0f, MTXMODE_APPLY);
     Matrix_RotateZ(LevelAngle(LevelPose()), MTXMODE_APPLY);
     Matrix_Translate((float)(SCREEN_WIDTH / 2) - kPivotX, -py, 0.0f, MTXMODE_APPLY);
@@ -1937,10 +2062,11 @@ static float HandSlide(int32_t side) {
 }
 
 // #299, the owner's look 5: the hands' offset and paper come from per-tick key tables (LinkHands.cpp). This is the
-// tick those tables are read at, as `menu level hold <down|up> <tick>` names it: the gesture's own tick while it runs,
-// the down table's 0 or 24 at rest.
+// tick those tables are read at: the POSE's tick in the gesture's own direction while it runs (down: the pose, up:
+// 24 - the pose), the down table's 0 or 24 at rest. In the center style that is the gesture's own tick, as
+// `menu level hold` names it; #317's slides hold it.
 static int32_t HandKeyTick() {
-    return sLevelActive ? sLevelTick : LevelPose();
+    return sLevelActive && sLevelDir < 0 ? kLevelTicks - LevelPose() : LevelPose();
 }
 
 // Applied after ApplySideMatrix, for BOTH hands on every frame - the right hand's slide is always
@@ -3066,6 +3192,7 @@ static bool StartLevel(int32_t dir) {
     sLevelActive = true;
     sLevelTick = 0;
     sLevelDir = dir > 0 ? 1 : -1;
+    sLevelStyle = LevelStyleSetting();
     return true;
 }
 
@@ -3077,13 +3204,13 @@ static void AdvanceLevel() {
         return;
     }
     sLevelTick++;
-    if (sLevelTick == kLevelSwapTick) {
+    if (sLevelTick == LevelSwapTickFor(sLevelStyle, sLevelDir)) {
         sLevel = sLevelDir > 0 ? 1 : 0;
         sLevelSwaps++;
         // The graph belongs to the level: empty in a detail, the page's items back on the way up.
         RebuildCursorGraph();
     }
-    if (sLevelTick >= kLevelTicks) {
+    if (sLevelTick >= LevelTicksFor(sLevelStyle)) {
         sLevelActive = false;
         sLevelTick = 0;
         if (sLevelLoop) {
@@ -4638,7 +4765,7 @@ bool RsMenu_StartLevelLoop() {
 }
 
 bool RsMenu_HoldLevel(int32_t dir, int32_t tick) {
-    if (tick < 0 || tick > kLevelTicks || dir == 0 || sSweepActive || !PageHasDetail()) {
+    if (tick < 0 || tick > LevelTicksFor(LevelStyleSetting()) || dir == 0 || sSweepActive || !PageHasDetail()) {
         return false;
     }
     if (sLevel == 0) {
@@ -4664,6 +4791,23 @@ bool RsMenu_HoldLevel(int32_t dir, int32_t tick) {
     return true;
 }
 
+int32_t RsMenu_LevelStyle() {
+    return LevelStyleSetting();
+}
+
+bool RsMenu_SetLevelStyle(const std::string& name) {
+    const int32_t style = name == "center" ? kLevelStyleCenter
+                          : name == "shift" ? kLevelStyleShift
+                          : name == "sweep" ? kLevelStyleSweep
+                                            : -1;
+    if (style < 0) {
+        return false;
+    }
+    CVarSetInteger(CVAR_RS_MENU_LEVEL_STYLE, style);
+    CVarSave();
+    return true;
+}
+
 void RsMenu_StopLevelLoop() {
     sLevelLoop = false;
     sLevelHold = false;
@@ -4678,8 +4822,10 @@ RsMenuLevelState RsMenu_LevelState() {
     state.level = sLevel;
     state.active = sLevelActive;
     state.tick = sLevelTick;
-    state.ticks = kLevelTicks;
+    state.ticks = LevelTicksFor(LevelStyleNow());
     state.dir = sLevelDir;
+    state.style = LevelStyleName(LevelStyleNow());
+    state.shift = LevelShiftX();
     state.pose = pose;
     state.phase = LevelPhaseName(pose);
     state.separation = LevelSeparation(pose);

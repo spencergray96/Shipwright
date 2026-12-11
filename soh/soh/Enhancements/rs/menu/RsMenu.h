@@ -540,18 +540,24 @@ bool RsMenu_Ascend();
 bool RsMenu_StartLevelLoop();
 bool RsMenu_HoldLevel(int32_t dir, int32_t tick);
 void RsMenu_StopLevelLoop();
+// #317: where the closed bundle turns - "center" (the default), "shift" or "sweep" (RsMenu.cpp, THE LEVEL STYLES).
+// Saved; a gesture in flight keeps the style it started with. False for any other name.
+int32_t RsMenu_LevelStyle();
+bool RsMenu_SetLevelStyle(const std::string& name);
 
 struct RsMenuLevelState {
     int32_t level;
     bool active;
     int32_t tick;    // 0..ticks along the direction of travel
-    int32_t ticks;   // the whole gesture
+    int32_t ticks;   // the whole gesture: 24 centred, more with #317's slides (the pose stays 0..24)
     int32_t dir;     // +1 down, -1 up; retained after the animation ends
     int32_t pose;    // 0..ticks along the DOWNWARD path, i.e. where the scroll is: 0 flat, ticks vertical
-    const char* phase; // "rest", "close", "turn" or "open" - the phase the pose is in
+    const char* phase; // "rest", "close", "turn", "open" or (#317) "slide" - the phase the gesture is in
     float separation; // game units between the two roll centres, in the scroll's own frame
     float angle;      // degrees counter-clockwise, 0 horizontal, 90 vertical
     int32_t swaps;    // how many level changes have happened this session
+    const char* style; // #317: "center", "shift" or "sweep" - the one in flight, or the saved one at rest
+    float shift;       // #317: the whole group's slide to the right this tick, game units
     bool loop;
     bool hold;
     // #130. `hands` is where each hand (0 left, 1 right) was last drawn: x0, y0, x1, y1 on screen, game

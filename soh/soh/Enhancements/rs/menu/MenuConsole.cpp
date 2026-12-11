@@ -330,16 +330,17 @@ int32_t Cursor(const std::vector<std::string>& args, std::vector<std::string>& l
 // last drawn extent (x0,y0,x1,y1, screen, y down), `hud_shown=`/`b_shown=`/`b_moved=` what level 1 does to
 // START and A, and to B, and `detail_rect=` the journal's text band.
 std::string DescribeLevel(const RsMenuLevelState& level) {
-    char buf[512];
+    char buf[640];
     std::snprintf(buf, sizeof(buf),
                   "level=%d moving=%d loop=%d hold=%d tick=%d of=%d dir=%d pose=%d phase=%s sep=%.1f angle=%.1f "
                   "swaps=%d drop=%.1f hand_l=%.1f,%.1f,%.1f,%.1f hand_r=%.1f,%.1f,%.1f,%.1f hud_shown=%.3f "
-                  "b_shown=%.3f b_moved=%d detail_rect=%d,%d,%d,%d",
+                  "b_shown=%.3f b_moved=%d detail_rect=%d,%d,%d,%d style=%s shift=%.1f",
                   level.level, level.active ? 1 : 0, level.loop ? 1 : 0, level.hold ? 1 : 0, level.tick, level.ticks,
                   level.dir, level.pose, level.phase, level.separation, level.angle, level.swaps, level.drop,
                   level.hands[0][0], level.hands[0][1], level.hands[0][2], level.hands[0][3], level.hands[1][0],
                   level.hands[1][1], level.hands[1][2], level.hands[1][3], level.hudShown, level.bShown,
-                  level.bMoved ? 1 : 0, level.detail.x0, level.detail.y0, level.detail.x1, level.detail.y1);
+                  level.bMoved ? 1 : 0, level.detail.x0, level.detail.y0, level.detail.x1, level.detail.y1, level.style,
+                  level.shift);
     return buf;
 }
 
@@ -368,6 +369,12 @@ int32_t Level(const std::vector<std::string>& args, std::vector<std::string>& li
             ok = RsMenu_StartLevelLoop();
         } else if (word == "stop") {
             RsMenu_StopLevelLoop();
+        } else if (word == "style") {
+            // #317: where the closed bundle turns. Saved, and taken up by the next gesture.
+            if (args.size() < 3 || !RsMenu_SetLevelStyle(args[2])) {
+                Addf(lines, "op=level result=error error=arg %s", Describe().c_str());
+                return 1;
+            }
         } else if (word == "hold") {
             int32_t dir = 0;
             int32_t tick = 0;
@@ -1284,7 +1291,7 @@ int32_t Timer(const std::vector<std::string>& args, std::vector<std::string>& li
 const char* kUsage = "usage: menu open | close [now] | page <n> | primary [custom|vanilla] | "
                      "parchment [journal|quest_complete|web|flat] | "
                      "sweep [l|r|loop|hold <l|r> <tick>|stop] | "
-                     "level [down|up|loop|hold <down|up> <tick>|stop] | filler [n] | "
+                     "level [down|up|loop|hold <down|up> <tick>|stop|style center|shift|sweep] | filler [n] | "
                      "stress [<n> [same]|off|memo <on|off>] | "
                      "cursor [left|right|up|down|select|<id>] | probe [on|off] | backdrop green|off | kaleido | equips | hud | "
                      "flight hold <n>|release | song | "
@@ -1406,7 +1413,7 @@ const ConsoleSink::Command menuCommand(
     "The mod-owned pause interface (sturdy-bassoon#111): open | close [now] | page <n> | "
     "primary [custom|vanilla] | parchment [journal|quest_complete|web|flat] | "
     "sweep [l|r|loop|hold <l|r> <tick>|stop] | "
-    "level [down|up|loop|hold <down|up> <tick>|stop] | filler [n] | "
+    "level [down|up|loop|hold <down|up> <tick>|stop|style center|shift|sweep] | filler [n] | "
     "stress [<n> [same]|off|memo <on|off>] | cursor [left|right|up|down|select|<id>] | "
     "probe [on|off] | backdrop green|off | kaleido | equips | hud | flight hold <n>|release | song | inv <kind> <a> <b> | "
     "namepanel custom <item>|off | map [reveal|node|hide <sx> <sy>|reveal all|none|fog hide|dim|icons on|off|"
@@ -1473,6 +1480,10 @@ level                         go into a quest's journal and back
   loop                        keep going down and up
   hold <down|up> <tick>       park the gesture at a tick
   stop                        end the loop or hold
+  style                       where the closed scroll turns (saved)
+    center                    in the middle, as it always has
+    shift                     slide the whole scroll right, turn, slide back
+    sweep                     close onto the right roll, turn, slide back
 filler [<n>]                  add n test rows to the quest list
 stress                        replace the page with a dense glyph test
   off                         end the test and restore everything
