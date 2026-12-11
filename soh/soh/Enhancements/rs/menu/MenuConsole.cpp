@@ -1481,8 +1481,8 @@ level                         go into a quest's journal and back
   hold <down|up> <tick>       park the gesture at a tick
   stop                        end the loop or hold
   style                       where the closed scroll turns (saved)
-    sweep                     close onto the right roll, turn, open as it slides back (default)
-    center                    in the middle, the original gesture
+    center                    in the middle, the original gesture (default)
+    sweep                     close onto the right roll, turn, open as it slides back
     shift                     slide the whole scroll right, turn, slide back
 filler [<n>]                  add n test rows to the quest list
 stress                        replace the page with a dense glyph test

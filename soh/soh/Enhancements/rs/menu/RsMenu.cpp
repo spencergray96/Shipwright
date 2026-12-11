@@ -498,10 +498,12 @@ constexpr int32_t kLevelSwapTick = kLevelCloseTicks + kLevelTurnTicks / 2;
 
 // THE LEVEL STYLES (sturdy-bassoon#317, owner 2026-12-11): where on screen the closed bundle turns. Mid-turn the
 // right arm stretches across the screen; turning the bundle at the right edge puts that arm mostly off screen.
-//   center - the original gesture: close to the middle, turn there, open.
+//   center - THE DEFAULT, the original gesture: close to the middle, turn there, open. The owner tried the other
+//            two and kept this one (2026-12-11, "the center original version is still best"); the stretched
+//            right arm mid-turn, which they were for, is to be looked at another way.
 //   shift  - close to the middle, then the WHOLE group (parchment, rolls, hands) slides right until the right roll is
 //            back where it started, turns there, slides back to the middle, and opens.
-//   sweep  - THE DEFAULT (the owner's pick, 2026-12-11): the left side travels the full width to the right one,
+//   sweep  - the left side travels the full width to the right one,
 //            which does not move (an L/R roll's close), turns there, then opens AS it slides back to the middle
 //            ("the scroll starts opening *as* it's re-centering"); going up, it closes as it shifts right.
 // ANIMATION TIME IS SPLIT FROM POSE: every slide frame HOLDS a pose today's gesture already draws (closed flat
@@ -515,7 +517,7 @@ constexpr int32_t kLevelSwapTick = kLevelCloseTicks + kLevelTurnTicks / 2;
 // The slide is kLevelTravel (118 as built - the closed span is 52, not the 60 the comments above were worked with):
 // it puts the closed bundle's right roll from 186 back at its rest, 304. It takes as long as the close
 // (kSweepTicks / 2 = 8 ticks), the same pace: shift is 40 ticks, sweep and center 24.
-// Going up plays each path backwards. `menu level style center|shift|sweep`, saved (sweep by default); latched
+// Going up plays each path backwards. `menu level style center|shift|sweep`, saved (center by default); latched
 // when a gesture starts.
 constexpr int32_t kLevelStyleCenter = 0;
 constexpr int32_t kLevelStyleShift = 1;
@@ -963,7 +965,7 @@ static float EaseInOut(float t) {
 
 // #317's styles (see THE LEVEL STYLES). The saved one, and the one in force: a gesture keeps the style it began with.
 static int32_t LevelStyleSetting() {
-    return std::clamp(CVarGetInteger(CVAR_RS_MENU_LEVEL_STYLE, kLevelStyleSweep), kLevelStyleCenter,
+    return std::clamp(CVarGetInteger(CVAR_RS_MENU_LEVEL_STYLE, kLevelStyleCenter), kLevelStyleCenter,
                       kLevelStyleSweep);
 }
 static int32_t LevelStyleNow() {
