@@ -304,14 +304,15 @@ constexpr int32_t kDefaultAmbient = 90;
 // is the child's own while the child set is drawn - its CVar is `RsMenuHand.C.<side>.<field>`, its default below - and
 // everything else stays shared between the ages. The adult reads exactly the keys and defaults it always did.
 // Flat rest, owner-approved: each hand turned 10 degrees on screen (left clockwise, right counter-clockwise), the wrist
-// turned back the same 10 so the forearm keeps its line plus 5 more toward the centre, and the flat anchors moved in.
+// turned back the same 10 so the forearm keeps its line, and the flat anchors moved in. (A further 5 at the wrist, the
+// forearm swung toward the centre, was tried and undone: the owner saw it cut in where the hand meets the arm.)
 struct RsChildField {
     const char* field;
     float value[2]; // left, right
 };
 static const RsChildField kChildFields[] = {
     { "RotX", { 0.0f, 0.0f } },          { "RotY", { -90.0f, -90.0f } },      { "RotZ", { -10.0f, 10.0f } },
-    { "WristX", { 0.0f, 0.0f } },        { "WristY", { -15.0f, 15.0f } },     { "WristZ", { 90.0f, 90.0f } },
+    { "WristX", { 0.0f, 0.0f } },        { "WristY", { -10.0f, 10.0f } },     { "WristZ", { 90.0f, 90.0f } },
     { "AnchorFlatAlong", { 13.0f, 13.0f } }, { "AnchorFlatIn", { -5.75f, -2.5f } },
 };
 static const RsChildField* ChildField(const char* field) {
@@ -399,8 +400,28 @@ static const char* ForeReachKey() {
 static float ForeReach() {
     return std::clamp(CVarGetFloat(ForeReachKey(), HandSet() == 1 ? kDefaultForeReachChild : 1.0f), 0.5f, 4.0f);
 }
+// The child's own girth (owner live look, 2026-12-10): 1.05. The adult keeps `Girth`, 1.1.
+constexpr float kDefaultGirthChild = 1.05f;
+static const char* GirthKey() {
+    return HandSet() == 1 ? CVAR_RS_HAND("GirthChild") : CVAR_RS_HAND("Girth");
+}
 static float Girth() {
-    return std::clamp(CVarGetFloat(CVAR_RS_HAND("Girth"), kDefaultGirth), 0.5f, 2.0f);
+    return std::clamp(CVarGetFloat(GirthKey(), HandSet() == 1 ? kDefaultGirthChild : kDefaultGirth), 0.5f, 2.0f);
+}
+// THE ARM BEHIND THE HAND (the child, owner live look 2026-12-10). With THE HEEL in front, which of the heel and the
+// cuff's end is on top along the wrist seam was a depth contest, and no overlap or girth came out clean all along it:
+// 40 and 25.6 left a dip of hand over arm in one stretch, girth 1.05 a reverse dip of arm over hand at the outer edges.
+// So the arm - forearm, upper arm and everything after them - is drawn this many game units further back (a pure depth
+// move under the ortho: nothing shifts on screen), and the hand's back triangles are written as depth only into the
+// near half before it. Wherever the hand is, it is nearer, so the seam is always the hand's own outline and the arm
+// shows only beyond it. The arm stays in the near half, so the roll still never cuts it. 0 (the adult) skips both.
+// `menu hand armback <u>` (the drawn age's).
+constexpr float kDefaultArmBackChild = 10.0f;
+static const char* ArmBackKey() {
+    return HandSet() == 1 ? CVAR_RS_HAND("ArmBackChild") : CVAR_RS_HAND("ArmBackAdult");
+}
+static float ArmBack() {
+    return std::clamp(CVarGetFloat(ArmBackKey(), HandSet() == 1 ? kDefaultArmBackChild : 0.0f), 0.0f, 200.0f);
 }
 // THE OVERLAY'S PAPER (#317, owner look 2026-11-11): with a hand overlay worn - the gauntlets' hand plate - the hand is
 // set this much further back from tick 14 to the upright rest. Near the roll's edge the plate stands
@@ -430,9 +451,10 @@ static bool PlateDepth() {
 // The child's own overlap (owner look 2026-12-10, on 2b74c53b4: "both wrists have this dip where a little bit of the hand
 // layers above the arm while most of the seam is the arm layering above the hand"). With THE HEEL in front, the seam is
 // decided by depth between the heel and the cuff's end: at 40 the cuff's corners stood nearer than the heel along most
-// of it and the heel won in one stretch. At 20 the heel is on top along the whole seam with nothing open between them;
-// 0-10 opened a gap at the outer corners, 25 and over brought the cuff's corners back, and girth above 1.1 notched it.
-constexpr float kDefaultOverlapChild = 20.0f;
+// of it and the heel won in one stretch. 20 put the heel on top all along at the 15-degree wrists;
+// at the owner's 10-degree wrists they slid the forearm half a game unit further in (25.6 = 20 + 0.5 / scale 0.09), and
+// THE ARM BEHIND THE HAND keeps the seam on the hand's outline whatever the overlap.
+constexpr float kDefaultOverlapChild = 25.6f;
 static const char* OverlapKey() {
     return HandSet() == 1 ? CVAR_RS_HAND("OverlapChild") : CVAR_RS_HAND("Overlap");
 }
@@ -578,8 +600,8 @@ static const RsHandRegion kRegions[2] = {
 // forearm. The heel is drawn in FRONT whole, as the hand holding the roll would be. That also settles issue 2 ("a
 // little weird overlap with the arms onto the actual hands"): the forearm is drawn in the near half, so it painted its
 // cut end flat across the heel's back triangles in the far half; the front heel is drawn after the arm and depth-tested
-// against it, so the heel's curve now wins and the cuff sits under it. Girth stays shared (1.1); the child's overlap is
-// his own (20, see Overlap()), so the heel is on top along the whole seam. Child only (the adult's heel never
+// against it, so the heel's curve now wins and the cuff sits under it. The child's overlap and girth are his own
+// (Overlap(), Girth()), and THE ARM BEHIND THE HAND keeps the seam on the heel's outline. Child only (the adult's heel never
 // showed it); `menu hand heel <y>|off`, in the hand limb's model units - 130 takes the wrist-end rows on both hands.
 constexpr float kDefaultHeelYChild = 130.0f;
 static float HeelY(int32_t set) {
@@ -1424,6 +1446,13 @@ void RsLinkHands_Draw(PlayState* play, GraphicsContext* gfxCtx, std::vector<Gfx>
     handChain(0.0f);
     toMtx(slotHand);
     Matrix_Get(&mfHand);
+    // THE ARM BEHIND THE HAND: the arm's chain rebuilt from the hand pushed `armBack` further back. Skipped at 0.
+    const float armBack = ArmBack();
+    if (armBack != 0.0f) {
+        Matrix_Pop();
+        Matrix_Push();
+        handChain(armBack);
+    }
     const float foreReach = ForeReach();
     // The forearm, turned at the wrist and stepped back so its wrist point lands on the hand's origin. First the
     // turn's bend: sin(pi * blend) is 0 at both ends of the level turn and 1 at its middle.
@@ -1757,6 +1786,15 @@ void RsLinkHands_Draw(PlayState* play, GraphicsContext* gfxCtx, std::vector<Gfx>
     // PASS 2, in front (the near half): the arm whole, and the hand-slot items' front triangles - or the whole hand when
     // the scroll hides nothing.
     dl.push_back(gsSPMatrix(HandsOrtho(gfxCtx, true), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_PROJECTION));
+    // THE ARM BEHIND THE HAND: the hand's back triangles as depth only, first, so the pushed-back arm loses to them.
+    if (occlude && byTris && ArmBack() != 0.0f && mapOf[handItem] >= 0 && resolved[handItem] != nullptr) {
+        int32_t unused = 0;
+        const Gfx* back = SplitList(gfxCtx, resolved[handItem], kSplitBack, sTriMap[side][mapOf[handItem]], &unused,
+                                    nullptr, -1, nullptr, true);
+        if (back != nullptr) {
+            emit(handItem, back, &mtx[items[handItem].slot]);
+        }
+    }
     for (size_t i = 0; i < items.size(); i++) {
         if (resolved[i] == nullptr) {
             continue;
@@ -1829,7 +1867,7 @@ std::string RsLinkHands_Describe() {
                               "set=%s drawn=%s grip=%s variant=%s upper=%d scale=%.4f slots=%d loads=%d "
                               "light=%.0f,%.0f,%.0f ambient=%d occlude=%d cut=%s roll=%.1f paper=%.1f reach=%.2f overlap=%.1f girth=%.2f "
                               "trim=%d trimmed=%d,%d tris_front=%d,%d tris_back=%d,%d straddle=%d,%d tris_fingers=%d,%d skip=%d cutalpha=%d scrollfilter=%s rollinset=%.2f "
-                              "key_tick=%d key_dir=%s age=%s strength=%s parts=%s platedepth=%d web=%d forereach=%.2f heel=%.0f",
+                              "key_tick=%d key_dir=%s age=%s strength=%s parts=%s platedepth=%d web=%d forereach=%.2f heel=%.0f armback=%.1f",
                               UseBoxes() ? "boxes" : kHandSets[HandSet()].id, s.set, kGripNames[Grip()],
                               s.variant.c_str(), Upper() ? 1 : 0,
                               s.scale, s.slots, s.loads, s.light[0], s.light[1], s.light[2], s.ambient,
@@ -1841,7 +1879,7 @@ std::string RsLinkHands_Describe() {
                               s.keyUp ? "up" : "down", ForcedAge() < 0 ? "save" : kHandSets[ForcedAge()].id,
                               ForcedStrength() < 0 ? "save" : kStrengthNames[ForcedStrength()],
                               PartsByRegion() ? "region" : "tris", PlateDepth() ? 1 : 0, CVarGetInteger(CVAR_RS_HAND("Web"), 1) != 0 ? 1 : 0,
-                              ForeReach(), HeelY(HandSet()));
+                              ForeReach(), HeelY(HandSet()), ArmBack());
     for (int32_t side = 0; side < 2 && n > 0 && n < (int32_t)sizeof(buf); side++) {
         const RsLinkHandPose p = ReadPose(side);
         const char* k = side == 0 ? "l" : "r";
@@ -1965,7 +2003,8 @@ void ClearAll() {
                               CVAR_RS_HAND("Occlude"), CVAR_RS_HAND("Paper"), CVAR_RS_HAND("Trim"),
                               CVAR_RS_HAND("Cut"), CVAR_RS_HAND("Reach"), CVAR_RS_HAND("Overlap"), CVAR_RS_HAND("Girth"),
                               CVAR_RS_HAND("ForeReachAdult"), CVAR_RS_HAND("ForeReachChild"), CVAR_RS_HAND("HeelYChild"),
-                              CVAR_RS_HAND("OverlapChild"),
+                              CVAR_RS_HAND("OverlapChild"), CVAR_RS_HAND("GirthChild"), CVAR_RS_HAND("ArmBackAdult"),
+                              CVAR_RS_HAND("ArmBackChild"),
                               CVAR_RS_HAND("Roll"), CVAR_RS_HAND("Thumb"),
                               CVAR_RS_HAND("Fingers"), CVAR_RS_HAND("Skip"),
                               CVAR_RS_HAND("CutAlpha"), CVAR_RS_HAND("ScrollPoint"), CVAR_RS_HAND("RollInset"),
@@ -2355,7 +2394,7 @@ int32_t RsLinkHands_Console(const std::vector<std::string>& args, std::vector<st
             Addl(lines, "girth", 1, "not_a_girth");
             return 1;
         }
-        CVarSetFloat(CVAR_RS_HAND("Girth"), v);
+        CVarSetFloat(GirthKey(), v); // the drawn age's own
         Addl(lines, "girth", 0, nullptr);
         return 0;
     }
@@ -2367,6 +2406,16 @@ int32_t RsLinkHands_Console(const std::vector<std::string>& args, std::vector<st
         }
         CVarSetFloat(CVAR_RS_HAND("HeelYChild"), v);
         Addl(lines, "heel", 0, nullptr);
+        return 0;
+    }
+    if (verb == "armback" && args.size() == 2) {
+        float v = 0.0f;
+        if (!ParseFloat(args[1], &v) || v < 0.0f || v > 200.0f) {
+            Addl(lines, "armback", 1, "not_a_depth");
+            return 1;
+        }
+        CVarSetFloat(ArmBackKey(), v);
+        Addl(lines, "armback", 0, nullptr);
         return 0;
     }
     if (verb == "forereach" && args.size() == 2) {
