@@ -540,7 +540,7 @@ bool RsMenu_Ascend();
 bool RsMenu_StartLevelLoop();
 bool RsMenu_HoldLevel(int32_t dir, int32_t tick);
 void RsMenu_StopLevelLoop();
-// #317: where the closed bundle turns - "center" (the default), "shift" or "sweep" (RsMenu.cpp, THE LEVEL STYLES).
+// #317: where the closed bundle turns - "sweep" (the default), "center" or "shift" (RsMenu.cpp, THE LEVEL STYLES).
 // Saved; a gesture in flight keeps the style it started with. False for any other name.
 int32_t RsMenu_LevelStyle();
 bool RsMenu_SetLevelStyle(const std::string& name);

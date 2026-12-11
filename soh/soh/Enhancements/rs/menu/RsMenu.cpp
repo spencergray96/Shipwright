@@ -498,22 +498,25 @@ constexpr int32_t kLevelSwapTick = kLevelCloseTicks + kLevelTurnTicks / 2;
 
 // THE LEVEL STYLES (sturdy-bassoon#317, owner 2026-12-11): where on screen the closed bundle turns. Mid-turn the
 // right arm stretches across the screen; turning the bundle at the right edge puts that arm mostly off screen.
-//   center - today's gesture, and the default: close to the middle, turn there, open.
+//   center - the original gesture: close to the middle, turn there, open.
 //   shift  - close to the middle, then the WHOLE group (parchment, rolls, hands) slides right until the right roll is
 //            back where it started, turns there, slides back to the middle, and opens.
-//   sweep  - the left side travels the full width to the right one, which does not move (an L/R roll's close),
-//            turns there, slides back to the middle, and opens.
+//   sweep  - THE DEFAULT (the owner's pick, 2026-12-11): the left side travels the full width to the right one,
+//            which does not move (an L/R roll's close), turns there, then opens AS it slides back to the middle
+//            ("the scroll starts opening *as* it's re-centering"); going up, it closes as it shifts right.
 // ANIMATION TIME IS SPLIT FROM POSE: every slide frame HOLDS a pose today's gesture already draws (closed flat
 // before the turn, closed upright after it), so each per-tick table keyed to the 0..24 pose - the hands' keys,
 // nudges, face passes and paper, the HUD fades, the level swap - is read exactly as before. The slide is one
 // translate at the front of the turn chain (ApplyTurnMatrix), recorded on every frame and zero when nothing slides,
 // so the interpolation ops still match by position; the menu is ortho, so a translate changes where the group is
 // on screen and nothing about how it layers. A sweep's close is the centre close plus the same translate, eased
-// with it: the left side goes 2 * kLevelTravel, the right stays put.
+// with it: the left side goes 2 * kLevelTravel, the right stays put. Its open is the centre open with the translate
+// easing back to zero over the same ticks, so a sweep is the centre's 24 ticks and poses with a translate on top.
 // The slide is kLevelTravel (118 as built - the closed span is 52, not the 60 the comments above were worked with):
 // it puts the closed bundle's right roll from 186 back at its rest, 304. It takes as long as the close
-// (kSweepTicks / 2 = 8 ticks), the same pace: shift is 40 ticks, sweep 32, center 24.
-// Going up plays each path backwards. `menu level style center|shift|sweep`, saved; latched when a gesture starts.
+// (kSweepTicks / 2 = 8 ticks), the same pace: shift is 40 ticks, sweep and center 24.
+// Going up plays each path backwards. `menu level style center|shift|sweep`, saved (sweep by default); latched
+// when a gesture starts.
 constexpr int32_t kLevelStyleCenter = 0;
 constexpr int32_t kLevelStyleShift = 1;
 constexpr int32_t kLevelStyleSweep = 2;
@@ -960,7 +963,7 @@ static float EaseInOut(float t) {
 
 // #317's styles (see THE LEVEL STYLES). The saved one, and the one in force: a gesture keeps the style it began with.
 static int32_t LevelStyleSetting() {
-    return std::clamp(CVarGetInteger(CVAR_RS_MENU_LEVEL_STYLE, kLevelStyleCenter), kLevelStyleCenter,
+    return std::clamp(CVarGetInteger(CVAR_RS_MENU_LEVEL_STYLE, kLevelStyleSweep), kLevelStyleCenter,
                       kLevelStyleSweep);
 }
 static int32_t LevelStyleNow() {
@@ -971,7 +974,7 @@ static const char* LevelStyleName(int32_t style) {
 }
 // The whole gesture's length in ticks: the pose's 24, plus the slides.
 static int32_t LevelTicksFor(int32_t style) {
-    return kLevelTicks + (style == kLevelStyleShift ? 2 : style == kLevelStyleSweep ? 1 : 0) * kLevelSlideTicks;
+    return kLevelTicks + (style == kLevelStyleShift ? 2 * kLevelSlideTicks : 0);
 }
 // Where the gesture in flight is along its DOWNWARD path, in animation ticks (0..LevelTicksFor).
 static int32_t LevelPathTick() {
@@ -986,10 +989,7 @@ static int32_t LevelPoseAtPath(int32_t style, int32_t a) {
     if (style == kLevelStyleShift) {
         return a <= c ? a : a <= c + s ? c : a <= c + s + u ? a - s : a <= c + 2 * s + u ? c + u : a - 2 * s;
     }
-    if (style == kLevelStyleSweep) {
-        return a <= c + u ? a : a <= c + u + s ? c + u : a - s;
-    }
-    return a;
+    return a; // center, and sweep: its slides ride the close and the open
 }
 // The whole group's slide to the right, game units, at a path tick.
 static float LevelShiftAtPath(int32_t style, int32_t a) {
@@ -1013,18 +1013,17 @@ static float LevelShiftAtPath(int32_t style, int32_t a) {
         return 0.0f;
     }
     if (style == kLevelStyleSweep) {
-        // The close and the slide share one ease, so the right side stays exactly where it is.
-        static_assert(kLevelSlideTicks == kLevelCloseTicks, "a sweep's slide rides the close's ease");
+        // The close and the slide share one ease, so the right side stays exactly where it is; the slide back
+        // shares the open's.
+        static_assert(kLevelSlideTicks == kLevelCloseTicks && kLevelSlideTicks == kLevelOpenTicks,
+                      "a sweep's slides ride the close's and the open's eases");
         if (a <= c) {
             return kLevelShift * ramp(0, a);
         }
         if (a <= c + u) {
             return kLevelShift;
         }
-        if (a <= c + u + s) {
-            return kLevelShift * (1.0f - ramp(c + u, a));
-        }
-        return 0.0f;
+        return kLevelShift * (1.0f - ramp(c + u, std::min(a, c + u + s)));
     }
     return 0.0f;
 }
@@ -1036,10 +1035,7 @@ static bool LevelSlidingAtPath(int32_t style, int32_t a) {
     if (style == kLevelStyleShift) {
         return (a > c && a < c + s) || (a > c + s + u && a < c + 2 * s + u);
     }
-    if (style == kLevelStyleSweep) {
-        return a > c + u && a < c + u + s;
-    }
-    return false;
+    return false; // a sweep's slides are its close and its open
 }
 // The animation tick, in the gesture's own direction, at which the level changes: where the pose crosses the swap.
 static int32_t LevelSwapTickFor(int32_t style, int32_t dir) {
