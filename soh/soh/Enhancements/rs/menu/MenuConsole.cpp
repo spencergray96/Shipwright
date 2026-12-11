@@ -1637,7 +1637,7 @@ hand                          the scroll's hands, Link's own arms (#299; saved)
     auto                      cut like the rest
     front                     always in front, with the thumb
     back                      always behind, with the fingers (default)
-  overlap <u>                 slide the forearm into the hand at the wrist, model units (default 40)
+  overlap <u>                 slide the forearm into the hand at the wrist, model units (the drawn age's; adult 40, child 20)
   girth <k>                   the forearm's thickness, times its own (default 1.1)
   forereach <k>               the forearm stretched about the wrist, its elbow off screen (the drawn age's; child 1.6)
   heel <y>|off                the child's heel (hand y below this) drawn in front of the roll (default 130)

@@ -427,8 +427,17 @@ static float OverlayPaper() {
 static bool PlateDepth() {
     return CVarGetInteger(CVAR_RS_HAND("PlateDepth"), 1) != 0;
 }
+// The child's own overlap (owner look 2026-12-10, on 2b74c53b4: "both wrists have this dip where a little bit of the hand
+// layers above the arm while most of the seam is the arm layering above the hand"). With THE HEEL in front, the seam is
+// decided by depth between the heel and the cuff's end: at 40 the cuff's corners stood nearer than the heel along most
+// of it and the heel won in one stretch. At 20 the heel is on top along the whole seam with nothing open between them;
+// 0-10 opened a gap at the outer corners, 25 and over brought the cuff's corners back, and girth above 1.1 notched it.
+constexpr float kDefaultOverlapChild = 20.0f;
+static const char* OverlapKey() {
+    return HandSet() == 1 ? CVAR_RS_HAND("OverlapChild") : CVAR_RS_HAND("Overlap");
+}
 static float Overlap() {
-    return CVarGetFloat(CVAR_RS_HAND("Overlap"), kDefaultOverlap);
+    return CVarGetFloat(OverlapKey(), HandSet() == 1 ? kDefaultOverlapChild : kDefaultOverlap);
 }
 constexpr int32_t kCutTris = 0;  // the hand split by triangle at the flat plane (look 2)
 constexpr int32_t kCutPixel = 1; // the hand cut by depth per pixel (the first holding build)
@@ -569,8 +578,8 @@ static const RsHandRegion kRegions[2] = {
 // forearm. The heel is drawn in FRONT whole, as the hand holding the roll would be. That also settles issue 2 ("a
 // little weird overlap with the arms onto the actual hands"): the forearm is drawn in the near half, so it painted its
 // cut end flat across the heel's back triangles in the far half; the front heel is drawn after the arm and depth-tested
-// against it, so the heel's curve now wins and the cuff sits under it. Overlap and girth stay shared (40, 1.1); a
-// bigger overlap only pushed the cuff's corners out past the heel as dark teeth. Child only (the adult's heel never
+// against it, so the heel's curve now wins and the cuff sits under it. Girth stays shared (1.1); the child's overlap is
+// his own (20, see Overlap()), so the heel is on top along the whole seam. Child only (the adult's heel never
 // showed it); `menu hand heel <y>|off`, in the hand limb's model units - 130 takes the wrist-end rows on both hands.
 constexpr float kDefaultHeelYChild = 130.0f;
 static float HeelY(int32_t set) {
@@ -1956,6 +1965,7 @@ void ClearAll() {
                               CVAR_RS_HAND("Occlude"), CVAR_RS_HAND("Paper"), CVAR_RS_HAND("Trim"),
                               CVAR_RS_HAND("Cut"), CVAR_RS_HAND("Reach"), CVAR_RS_HAND("Overlap"), CVAR_RS_HAND("Girth"),
                               CVAR_RS_HAND("ForeReachAdult"), CVAR_RS_HAND("ForeReachChild"), CVAR_RS_HAND("HeelYChild"),
+                              CVAR_RS_HAND("OverlapChild"),
                               CVAR_RS_HAND("Roll"), CVAR_RS_HAND("Thumb"),
                               CVAR_RS_HAND("Fingers"), CVAR_RS_HAND("Skip"),
                               CVAR_RS_HAND("CutAlpha"), CVAR_RS_HAND("ScrollPoint"), CVAR_RS_HAND("RollInset"),
@@ -2375,7 +2385,7 @@ int32_t RsLinkHands_Console(const std::vector<std::string>& args, std::vector<st
             Addl(lines, "overlap", 1, "not_a_number");
             return 1;
         }
-        CVarSetFloat(CVAR_RS_HAND("Overlap"), v);
+        CVarSetFloat(OverlapKey(), v); // the drawn age's own
         Addl(lines, "overlap", 0, nullptr);
         return 0;
     }
