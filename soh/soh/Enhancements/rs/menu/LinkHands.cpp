@@ -585,6 +585,60 @@ constexpr float kDefaultHeelYChild = 130.0f;
 static float HeelY(int32_t set) {
     return set == 1 ? CVarGetFloat(CVAR_RS_HAND("HeelYChild"), kDefaultHeelYChild) : -1.0e9f;
 }
+// THE CHILD'S TRIANGLE PASSES (#317, owner live look 2026-12-10, "during the rotation animation the index finger (or what
+// looks like it) comes from behind the scroll to in front of it"). Some triangles need their pass chosen by hand, on
+// some ticks of the level change. Each row names one triangle of one hand list (draw order, as `menu hand tris` and
+// `skip` number them) and the DOWN ticks it applies on; an up tick t is the down tick 24 - t, the same pose.
+//   left 30 (centroid 198,345,60, a face on top of the hand) to THE FINGERS' pass from down 9: the mixed cut sends it
+//     FRONT because all
+//     three vertices are in front of the roll's flat plane (keyroll 0), but the roll is round and turning toward the
+//     camera there, so the face painted a step into the roll's left edge instead of letting it run into the V between
+//     the hand's points. Down 8 is clean. keyroll could not isolate it (3-3.5 moved 26 and 28 but not 30; 4 moved all
+//     three and opened a wedge of roll at the palm), and keypaper 4-10 did not move it. Found with a `skip` sweep.
+//     BACK is not enough: the back pass is tested against the roll's flat plane, which the face is in front of. The
+//     fingers' pass (always behind the scroll) runs the roll's edge straight into the V at down 9-12. 28 there as well
+//     took the V's point away, so 30 alone.
+// Child only, open hand. Live: `menu hand tri <l|r> <i> front|back|fingers|auto|default [from to]` (down ticks), stored
+// per side and triangle under the child's keys; `default` goes back to the rows.
+struct RsTriPassRow {
+    int32_t side;
+    int32_t index;
+    int32_t fromDown; // inclusive, down ticks
+    int32_t toDown;
+    int32_t pass;
+};
+constexpr int32_t kTriFront = 0; // the same numbers as the split passes below
+constexpr int32_t kTriBack = 1;
+constexpr int32_t kTriFingers = 2;
+static const RsTriPassRow kChildTriPasses[] = {
+    { 0, 30, 9, 24, kTriFingers },
+};
+constexpr int32_t kTriNone = -100; // no override: the regions and the cut decide
+static const char* const kTriModeNames[5] = { "default", "front", "back", "fingers", "auto" };
+static int32_t TriOverride(int32_t set, int32_t grip, int32_t side, int32_t index, int32_t downTick) {
+    if (set != 1 || grip != 1) {
+        return kTriNone;
+    }
+    char name[96];
+    std::snprintf(name, sizeof(name), CVAR_RS_HAND("C.%s.Tri%02d"), kSideKey[side], index);
+    const int32_t mode = CVarGetInteger(name, 0);
+    if (mode == 0) {
+        for (const RsTriPassRow& r : kChildTriPasses) {
+            if (r.side == side && r.index == index && downTick >= r.fromDown && downTick <= r.toDown) {
+                return r.pass;
+            }
+        }
+        return kTriNone;
+    }
+    if (mode < 1 || mode > 3) {
+        return kTriNone;
+    }
+    std::snprintf(name, sizeof(name), CVAR_RS_HAND("C.%s.Tri%02dFrom"), kSideKey[side], index);
+    const int32_t from = CVarGetInteger(name, 0);
+    std::snprintf(name, sizeof(name), CVAR_RS_HAND("C.%s.Tri%02dTo"), kSideKey[side], index);
+    const int32_t to = CVarGetInteger(name, 24);
+    return downTick >= from && downTick <= to ? mode - 1 : kTriNone;
+}
 static bool PartsByRegion() {
     return CVarGetInteger(CVAR_RS_HAND("Parts"), 1) != 0;
 }
@@ -1669,6 +1723,10 @@ void RsLinkHands_Draw(PlayState* play, GraphicsContext* gfxCtx, std::vector<Gfx>
         if (index == skip) {
             return kSplitSkip;
         }
+        const int32_t over = TriOverride(set, grip, side, index, downTick);
+        if (over != kTriNone) {
+            return over;
+        }
         switch (partOf(index, c)) {
             case 1:
                 return ThumbFront() ? kSplitFront : kSplitFree;
@@ -1941,6 +1999,13 @@ void ClearAll() {
             char name[96];
             std::snprintf(name, sizeof(name), CVAR_RS_HAND("C.%s.%s"), kSideKey[side], f.field);
             CVarClear(name);
+        }
+        for (int32_t t = 0; t < 64; t++) {
+            for (const char* suffix : { "", "From", "To" }) {
+                char name[96];
+                std::snprintf(name, sizeof(name), CVAR_RS_HAND("C.%s.Tri%02d%s"), kSideKey[side], t, suffix);
+                CVarClear(name);
+            }
         }
         for (int32_t up = 0; up < 2; up++) {
             for (int32_t t = 0; t < kKeyTicks; t++) {
@@ -2322,6 +2387,34 @@ int32_t RsLinkHands_Console(const std::vector<std::string>& args, std::vector<st
         }
         CVarSetInteger(CVAR_RS_HAND("CutAlpha"), (int32_t)v);
         Addl(lines, "cutalpha", 0, nullptr);
+        return 0;
+    }
+    if (verb == "tri" && (args.size() == 4 || args.size() == 6) && (args[1] == "l" || args[1] == "r")) {
+        float idx = 0.0f;
+        int32_t mode = -1;
+        for (int32_t m = 0; m < 5; m++) {
+            mode = args[3] == kTriModeNames[m] ? m : mode;
+        }
+        float from = 0.0f;
+        float to = 24.0f;
+        if (!ParseFloat(args[2], &idx) || idx < 0.0f || idx > 63.0f || mode < 0 ||
+            (args.size() == 6 && (!ParseFloat(args[4], &from) || !ParseFloat(args[5], &to)))) {
+            Addl(lines, "tri", 1, "arg");
+            return 1;
+        }
+        if (HandSet() != 1) {
+            Addl(lines, "tri", 1, "child_only");
+            return 1;
+        }
+        const char* sk = kSideKey[args[1] == "l" ? 0 : 1];
+        char name[96];
+        std::snprintf(name, sizeof(name), CVAR_RS_HAND("C.%s.Tri%02d"), sk, (int32_t)idx);
+        CVarSetInteger(name, mode);
+        std::snprintf(name, sizeof(name), CVAR_RS_HAND("C.%s.Tri%02dFrom"), sk, (int32_t)idx);
+        CVarSetInteger(name, (int32_t)from);
+        std::snprintf(name, sizeof(name), CVAR_RS_HAND("C.%s.Tri%02dTo"), sk, (int32_t)idx);
+        CVarSetInteger(name, (int32_t)to);
+        Addl(lines, "tri", 0, nullptr);
         return 0;
     }
     if (verb == "skip" && args.size() == 2) {
