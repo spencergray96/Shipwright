@@ -598,6 +598,10 @@ static float HeelY(int32_t set) {
 //     BACK is not enough: the back pass is tested against the roll's flat plane, which the face is in front of. The
 //     fingers' pass (always behind the scroll) runs the roll's edge straight into the V at down 9-12. 28 there as well
 //     took the V's point away, so 30 alone.
+// Then the owner's own pass (2026-12-11, live with the orchestrating session, "i think these positions are good for now
+// to commit"), with the child's nudges below: left 30 moved later, to down 11; left 28 and 29 from down 12; right 11
+// (the mirror of left 30, the same step at its roll edge) from down 10; right 13 from down 13, a jagged tooth on the
+// top roll's edge.
 // Child only, open hand. Live: `menu hand tri <l|r> <i> front|back|fingers|auto|default [from to]` (down ticks), stored
 // per side and triangle under the child's keys; `default` goes back to the rows.
 struct RsTriPassRow {
@@ -611,7 +615,8 @@ constexpr int32_t kTriFront = 0; // the same numbers as the split passes below
 constexpr int32_t kTriBack = 1;
 constexpr int32_t kTriFingers = 2;
 static const RsTriPassRow kChildTriPasses[] = {
-    { 0, 30, 9, 24, kTriFingers },
+    { 0, 30, 11, 24, kTriFingers }, { 0, 28, 12, 24, kTriFingers }, { 0, 29, 12, 24, kTriFingers },
+    { 1, 11, 10, 24, kTriFingers }, { 1, 13, 13, 24, kTriFingers },
 };
 constexpr int32_t kTriNone = -100; // no override: the regions and the cut decide
 static const char* const kTriModeNames[5] = { "default", "front", "back", "fingers", "auto" };
@@ -704,9 +709,30 @@ static void KeyAt(int32_t side, bool up, int32_t tick, const RsLinkHandPose& pos
 // 1 IN, toward the scroll's centre (-1 y on both sides: the left moves up the screen, the right down), tucks that
 // corner behind its roll. Out widened it, sideways kept it, in by 0.5 was not enough. Tick 15 takes half of it, so it
 // ramps in from 14 rather than stepping.
+// The child's own nudges (#317, owner pass 2026-12-11): his keys are `RsMenuHand.C.<side>.Nudge...`, so the adult's
+// stay his. Left hand only - the right keeps what it drew before. Down 9-11 move the hand left and up as the level
+// change starts to turn, following the roll's edge; down 13 is 0.5 down rather than the adult's 2, which closes the
+// gap at the thumb's notch without a mesh patch; down 12 stays 0. From 14 on the child draws what he always did,
+// which is the shared defaults below (they were never gated by age). +x right, +y DOWN on screen.
+static bool ChildNudge(int32_t side, int32_t tick, float out[2]) {
+    if (HandSet() != 1 || side != 0) {
+        return false;
+    }
+    switch (tick) {
+        case 9: out[0] = -0.5f; out[1] = 0.0f; return true;
+        case 10: out[0] = -2.75f; out[1] = 0.0f; return true;
+        case 11: out[0] = -6.0f; out[1] = -2.5f; return true;
+        case 12: out[0] = 0.0f; out[1] = 0.0f; return true;
+        case 13: out[0] = 0.0f; out[1] = 0.5f; return true;
+        default: return false;
+    }
+}
 static void DefaultNudge(int32_t side, int32_t tick, float out[2]) {
     out[0] = 0.0f;
     out[1] = 0.0f;
+    if (ChildNudge(side, tick, out)) {
+        return;
+    }
     if (tick == 13) {
         out[1] = side == 0 ? 2.0f : 1.7f;
     } else if (tick == 15) {
@@ -715,15 +741,19 @@ static void DefaultNudge(int32_t side, int32_t tick, float out[2]) {
         out[1] = -1.0f;
     }
 }
+static void NudgeName(char* name, size_t size, int32_t side, bool up, int32_t tick, char comp) {
+    std::snprintf(name, size, HandSet() == 1 ? CVAR_RS_HAND("C.%s.Nudge%c%02d%c") : CVAR_RS_HAND("%s.Nudge%c%02d%c"),
+                  kSideKey[side], up ? 'U' : 'D', tick, comp);
+}
 static float NudgeCVar(int32_t side, bool up, int32_t tick, char comp) {
-    char field[16];
-    std::snprintf(field, sizeof(field), "Nudge%c%02d%c", up ? 'U' : 'D', tick, comp);
-    return SideFloat(side, field, NAN);
+    char name[96];
+    NudgeName(name, sizeof(name), side, up, tick, comp);
+    return CVarGetFloat(name, NAN);
 }
 static void SetNudgeCVar(int32_t side, bool up, int32_t tick, char comp, float v) {
-    char field[16];
-    std::snprintf(field, sizeof(field), "Nudge%c%02d%c", up ? 'U' : 'D', tick, comp);
-    SetSideFloat(side, field, v);
+    char name[96];
+    NudgeName(name, sizeof(name), side, up, tick, comp);
+    CVarSetFloat(name, v);
 }
 static void NudgeAt(int32_t side, bool up, int32_t tick, float out[2]) {
     tick = std::clamp(tick, 0, kKeyTicks - 1);
@@ -2019,6 +2049,9 @@ void ClearAll() {
                     char name[96];
                     std::snprintf(name, sizeof(name), CVAR_RS_HAND("%s.Nudge%c%02d%c"), kSideKey[side], up ? 'U' : 'D',
                                   t, c);
+                    CVarClear(name);
+                    std::snprintf(name, sizeof(name), CVAR_RS_HAND("C.%s.Nudge%c%02d%c"), kSideKey[side],
+                                  up ? 'U' : 'D', t, c);
                     CVarClear(name);
                 }
             }
