@@ -1299,7 +1299,7 @@ const char* kUsage = "usage: menu open | close [now] | page <n> | primary [custo
                      "light <x> <y> <z> [ambient]|occlude on|off|cut tris|pixel|mixed|paper <z>|reach <k>|turnbend <l|r|both> <deg>|key <l|r|both> <tick> <dx> <dy> [down|up]|keypaper <l|r|both> <tick> <z> [down|up]|"
                      "keyroll <l|r|both> <tick> <r> [down|up]|nudge <l|r|both> <tick> <dx> <dy> [down|up]|keys|roll <r>|thumb front|split|fingers back|split|skip <n>|tris <l|r> [full]|parts region|tris|overlaypaper <z>|platedepth on|off|web on|off|age adult|child|save|strength none|bracelet|silver|golden|save|cutalpha <a>|scrollfilter point|bilinear|rollinset <u>|"
                      "mode <l|r|both> anchor|keys|anchor <l|r|both> flat|upright <along> <in>|curve <k>|rigid on|off|derive|"
-                     "knuckle <l|r|both> auto|front|back|overlap <u>|girth <k>|forereach <k>|heel <y>|off|armback <u>|"
+                     "knuckle <l|r|both> auto|front|back|overlap <u>|girth <k>|forereach <k>|heel <y>|off|"
                      "trim on|off|reset] | dump";
 
 } // namespace
@@ -1413,7 +1413,7 @@ const ConsoleSink::Command menuCommand(
     "walls image|lines|zoomed|wallwidth <tiles>|floor <px>|snap on|off|default|arrow vanilla|custom|zoom in|out|"
     "pan <dx> <dy>|paneasing default|off|<speed> <ramp_ms> <coast_ms>|trace on|off|dump [path]] | "
     "focus [in|out|loop|hold <in|out> <tick>|stop] | "
-    "hand [set|grip|upper|scale|rot|wrist|offset|elbow|vturn|light|occlude|cut|paper|reach|turnbend|key|keypaper|keyroll|nudge|keys|roll|thumb|fingers|skip|tris|parts|overlaypaper|platedepth|web|age|strength|cutalpha|scrollfilter|rollinset|mode|anchor|knuckle|overlap|girth|forereach|heel|armback|trim|reset] | dump. "
+    "hand [set|grip|upper|scale|rot|wrist|offset|elbow|vturn|light|occlude|cut|paper|reach|turnbend|key|keypaper|keyroll|nudge|keys|roll|thumb|fingers|skip|tris|parts|overlaypaper|platedepth|web|age|strength|cutalpha|scrollfilter|rollinset|mode|anchor|knuckle|overlap|girth|forereach|heel|trim|reset] | dump. "
     "The scroll opens on START when primary is custom (N64 L is the minimap's) "
     "and hard-freezes the world; primary decides which menu START opens, and is a subcommand because "
     "there is no console `set`. sweep rolls the scroll one page the way a shoulder press does, and "
@@ -1637,11 +1637,10 @@ hand                          the scroll's hands, Link's own arms (#299; saved)
     auto                      cut like the rest
     front                     always in front, with the thumb
     back                      always behind, with the fingers (default)
-  overlap <u>                 slide the forearm into the hand at the wrist, model units (the drawn age's; adult 40, child 25.6)
-  girth <k>                   the forearm's thickness, times its own (the drawn age's; adult 1.1, child 1.05)
+  overlap <u>                 slide the forearm into the hand at the wrist, model units (the drawn age's; adult 40, child 20)
+  girth <k>                   the forearm's thickness, times its own (default 1.1)
   forereach <k>               the forearm stretched about the wrist, its elbow off screen (the drawn age's; child 1.6)
   heel <y>|off                the child's heel (hand y below this) drawn in front of the roll (default 130)
-  armback <u>                 the arm drawn this far behind the hand, so the hand's outline is the seam (the drawn age's; child 10)
   light <x> <y> <z> [ambient] the light's direction, and the ambient level
   occlude                     whether the scroll hides what is behind it
     on                        the hands hold the scroll (default)
