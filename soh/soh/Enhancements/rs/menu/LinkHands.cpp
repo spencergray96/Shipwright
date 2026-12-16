@@ -22,6 +22,7 @@
 #include "LinkHandsDraw.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -372,6 +373,16 @@ static int32_t Grip() {
 static bool Upper() {
     return CVarGetInteger(CVAR_RS_HAND("Upper"), 1) != 0;
 }
+// THE UPPER ARM BOTH SIDES (#317, owner 2026-12-16, young Link's arm at its own length mid-turn: "fix and touch up the
+// geometry of the arms to fill in the polygons and the faces for both the exposed skin and the green parts of the
+// tunic"). On Link the upper arm's open shoulder end is welded to his body, so its inside is never seen and the game
+// culls back faces; cut out and turned to the camera, the tunic sleeve reads as loose flaps. Drawn with no culling,
+// its inside fills in. An experiment for the owner's review: child only, off by default. `menu hand upper twosided
+// on|off`.
+static bool UpperTwoSided() {
+    return CVarGetInteger(CVAR_RS_HAND("C.UpperTwoSided"), 0) != 0;
+}
+static const Gfx kNoCullDL[] = { gsSPClearGeometryMode(G_CULL_BACK | G_CULL_FRONT), gsSPEndDisplayList() };
 static float Reach() {
     return std::max(0.1f, CVarGetFloat(CVAR_RS_HAND("Reach"), kDefaultReach));
 }
@@ -1022,6 +1033,150 @@ static const Gfx* TrimmedList(const Gfx* source, int32_t set, int32_t side, int3
             }
         }
         it = sTrimmed.find(source);
+    }
+    if (it->second.moved == 0) {
+        return source;
+    }
+    *moved = it->second.moved;
+    return it->second.gfx.data();
+}
+
+// --- the sleeve's shoulder end: the torso weld pulled onto the arm ------------------------------------------------
+//
+// #317, owner 2026-12-16, young Link's arm at its own length mid-turn: the tunic sleeve "looks like a weird, incomplete
+// model from this angle". The upper arm list is stitched to Link's chest at its shoulder end: some of its triangles
+// join the sleeve's open ring (vertices under the upper arm's own matrix) to vertices loaded under the torso's matrix
+// (slot 17, `menu hand mesh`). With no chest drawn, those triangles fan out to where his body would be - the flat green
+// flap. Capped, the torso's vertices are drawn under the upper arm's own matrix instead and all sit on one point on the
+// arm's axis, `depth` model units past the ring's centre toward the shoulder: the same triangles close the sleeve into
+// a rounded end. A copy of the list, as the trims are; the game's own data is never written. Child only, off by
+// default (an experiment for the owner's review). `menu hand sleevecap <depth>|off`.
+static float SleeveCapDepth() {
+    return CVarGetFloat(CVAR_RS_HAND("C.SleeveCap"), -1.0f);
+}
+struct RsCappedList {
+    std::vector<Gfx> gfx;
+    std::vector<std::unique_ptr<Vtx[]>> verts;
+    int32_t moved = 0;
+};
+static std::unordered_map<uint64_t, RsCappedList> sCapped;
+static const Gfx* CappedList(const Gfx* source, int32_t ownSlot, float depth, int32_t* moved) {
+    *moved = 0;
+    if (source == nullptr || depth < 0.0f) {
+        return source;
+    }
+    const uint64_t key =
+        ((uint64_t)(uintptr_t)source << 12) ^ (uint64_t)(int32_t)(depth * 4.0f) ^ ((uint64_t)ownSlot << 56);
+    auto it = sCapped.find(key);
+    if (it == sCapped.end()) {
+        RsCappedList& out = sCapped[key];
+        auto slotOf = [](uintptr_t addr) {
+            return (addr >> 24) == 0x0D ? (int32_t)(((addr & 0xFFFFFF) & ~(uintptr_t)1) / sizeof(Mtx)) : -1;
+        };
+        // Pass 1: the ring - own-slot vertices of every triangle that also has a foreign-slot vertex.
+        int32_t vbSlot[64] = {};
+        float vbPos[64][3] = {};
+        float sum[3] = {};
+        int32_t ringN = 0;
+        std::vector<std::array<float, 3>> ring;
+        int32_t slot = -1;
+        auto addRing = [&](int32_t k) {
+            for (const auto& r : ring) {
+                if (r[0] == vbPos[k][0] && r[1] == vbPos[k][1] && r[2] == vbPos[k][2]) {
+                    return;
+                }
+            }
+            ring.push_back({ vbPos[k][0], vbPos[k][1], vbPos[k][2] });
+            for (int32_t c = 0; c < 3; c++) {
+                sum[c] += vbPos[k][c];
+            }
+            ringN++;
+        };
+        auto tri = [&](uint32_t w) {
+            const int32_t a = (int32_t)((w >> 16) & 0xFF) / 2 & 63, b = (int32_t)((w >> 8) & 0xFF) / 2 & 63,
+                          c = (int32_t)(w & 0xFF) / 2 & 63;
+            const int32_t v[3] = { a, b, c };
+            bool foreign = false;
+            for (int32_t k : v) {
+                foreign = foreign || vbSlot[k] != ownSlot;
+            }
+            if (foreign) {
+                for (int32_t k : v) {
+                    if (vbSlot[k] == ownSlot) {
+                        addRing(k);
+                    }
+                }
+            }
+        };
+        for (const Gfx* g = source; g != nullptr; g++) {
+            const uint8_t op = (uint8_t)(g->words.w0 >> 24);
+            if (op == (uint8_t)G_ENDDL) {
+                break;
+            }
+            if (op == (uint8_t)G_MTX) {
+                slot = slotOf(g->words.w1);
+            } else if (op == (uint8_t)G_VTX_OTR_HASH) {
+                const int32_t nv = (int32_t)((g->words.w0 >> 12) & 0xFF);
+                const int32_t v0 = (int32_t)((g->words.w0 >> 1) & 0x7F) - nv;
+                const Vtx* v = HashVerts(g);
+                for (int32_t k = 0; v != nullptr && k < nv; k++) {
+                    vbSlot[(v0 + k) & 63] = slot;
+                    for (int32_t c = 0; c < 3; c++) {
+                        vbPos[(v0 + k) & 63][c] = v[k].v.ob[c];
+                    }
+                }
+            } else if (op == (uint8_t)G_TRI1) {
+                tri((uint32_t)g->words.w0);
+            } else if (op == (uint8_t)G_TRI2) {
+                tri((uint32_t)g->words.w0);
+                tri((uint32_t)g->words.w1);
+            }
+            if (IsWide(op)) {
+                g++;
+            }
+        }
+        // The cap point: the ring's centre, `depth` further toward the shoulder (the arm's -x).
+        const float cap[3] = { ringN > 0 ? sum[0] / ringN - depth : 0.0f, ringN > 0 ? sum[1] / ringN : 0.0f,
+                               ringN > 0 ? sum[2] / ringN : 0.0f };
+        // Pass 2: the copy - every foreign matrix load retargeted to the arm's own, its vertices moved to the point.
+        slot = -1;
+        for (const Gfx* g = source; out.gfx.size() < 4096; g++) {
+            const uint8_t op = (uint8_t)(g->words.w0 >> 24);
+            out.gfx.push_back(*g);
+            if (op == (uint8_t)G_ENDDL) {
+                break;
+            }
+            if (op == (uint8_t)G_MTX) {
+                slot = slotOf(g->words.w1);
+                if (ringN > 0 && slot >= 0 && slot != ownSlot) {
+                    out.gfx.back().words.w1 = (uintptr_t)0x0D000000 | (uintptr_t)(ownSlot * sizeof(Mtx)) |
+                                              (g->words.w1 & 1);
+                }
+            } else if (op == (uint8_t)G_VTX_OTR_HASH && ringN > 0 && slot >= 0 && slot != ownSlot) {
+                const int32_t n = (int32_t)((g->words.w0 >> 12) & 0xFF);
+                const Vtx* v = HashVerts(g);
+                if (v != nullptr) {
+                    std::unique_ptr<Vtx[]> copy(new Vtx[n]);
+                    std::memcpy(copy.get(), v, n * sizeof(Vtx));
+                    for (int32_t k = 0; k < n; k++) {
+                        for (int32_t c = 0; c < 3; c++) {
+                            copy[k].v.ob[c] = (s16)std::lround(cap[c]);
+                        }
+                        copy[k].n.n[0] = -120; // facing the shoulder
+                        copy[k].n.n[1] = 0;
+                        copy[k].n.n[2] = 0;
+                        out.moved++;
+                    }
+                    out.gfx.back().words.w1 = (uintptr_t)copy.get();
+                    out.verts.push_back(std::move(copy));
+                }
+            }
+            if (IsWide(op)) {
+                g++;
+                out.gfx.push_back(*g);
+            }
+        }
+        it = sCapped.find(key);
     }
     if (it->second.moved == 0) {
         return source;
@@ -1737,6 +1892,9 @@ void RsLinkHands_Draw(PlayState* play, GraphicsContext* gfxCtx, std::vector<Gfx>
             int32_t moved = 0;
             list = TrimmedList(list, set, side, &moved);
             sStatus.trimmed[side] += moved;
+            if (set == 1) {
+                list = CappedList(list, items[i].slot, SleeveCapDepth(), &moved);
+            }
         }
         resolved[i] = list;
         const RsListVerts& lv = ListVerts(list);
@@ -1849,13 +2007,23 @@ void RsLinkHands_Draw(PlayState* play, GraphicsContext* gfxCtx, std::vector<Gfx>
     int32_t front = 0;
     int32_t back = 0;
     int32_t straddle = 0;
+    const bool twoSided = set == 1 && UpperTwoSided();
     auto emit = [&](size_t i, const Gfx* list, Mtx* m) {
         dl.push_back(gsDPPipeSync());
         if (items[i].hasColour) {
             dl.push_back(gsDPSetEnvColor(items[i].colour.r, items[i].colour.g, items[i].colour.b, 0));
         }
         dl.push_back(gsSPMatrix(m, G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW));
+        const bool noCull = twoSided && items[i].slot == slotUpper && items[i].trim;
+        if (noCull) {
+            dl.push_back(gsSPSegment(0x0C, kNoCullDL));
+            dl.push_back(gsSPClearGeometryMode(G_CULL_BACK | G_CULL_FRONT));
+        }
         dl.push_back(gsSPDisplayList((Gfx*)list));
+        if (noCull) {
+            dl.push_back(gsSPSegment(0x0C, gCullBackDList));
+            dl.push_back(gsSPSetGeometryMode(G_CULL_BACK));
+        }
     };
     // PASS 1, behind (the far half, tested against the scroll): the hand-slot items' back triangles; with `cut pixel`
     // the whole hand, cut by depth per pixel as the first holding build did.
@@ -2079,6 +2247,8 @@ void ClearAll() {
             std::snprintf(name, sizeof(name), CVAR_RS_HAND("C.%s.%s"), kSideKey[side], f.field);
             CVarClear(name);
         }
+        CVarClear(CVAR_RS_HAND("C.UpperTwoSided"));
+        CVarClear(CVAR_RS_HAND("C.SleeveCap"));
         for (const char* f : { "ForeReach", "Reach" }) {
             char name[96];
             std::snprintf(name, sizeof(name), CVAR_RS_HAND("C.%s.%s"), kSideKey[side], f);
@@ -2224,6 +2394,87 @@ int32_t RsLinkHands_Console(const std::vector<std::string>& args, std::vector<st
     if (verb == "grip" && args.size() == 2 && (args[1] == "fist" || args[1] == "open")) {
         CVarSetInteger(CVAR_RS_HAND("Grip"), args[1] == "open" ? 1 : 0);
         Addl(lines, "grip", 0, nullptr);
+        return 0;
+    }
+    if (verb == "sleevecap" && args.size() == 2) {
+        float v = 0.0f;
+        if (args[1] == "off") {
+            CVarClear(CVAR_RS_HAND("C.SleeveCap"));
+        } else if (!ParseFloat(args[1], &v) || v < 0.0f || v > 2000.0f) {
+            Addl(lines, "sleevecap", 1, "not_a_depth");
+            return 1;
+        } else {
+            CVarSetFloat(CVAR_RS_HAND("C.SleeveCap"), v);
+        }
+        Addl(lines, "sleevecap", 0, nullptr);
+        return 0;
+    }
+    if (verb == "upper" && args.size() == 3 && args[1] == "twosided" && (args[2] == "on" || args[2] == "off")) {
+        CVarSetInteger(CVAR_RS_HAND("C.UpperTwoSided"), args[2] == "on" ? 1 : 0);
+        Addl(lines, "upper", 0, nullptr);
+        return 0;
+    }
+    // mesh <l|r> <upper|fore|hand>: the list's vertices (model space, the matrix slot each loads under) and its
+    // triangles in draw order, with a block number that steps at every other command - a material change - so the
+    // skin and the tunic can be told apart. The drawn set, the open grip. A diagnostic, for #317's arm touch-ups.
+    if (verb == "mesh" && args.size() == 3 && (args[1] == "l" || args[1] == "r")) {
+        const int32_t side = args[1] == "l" ? 0 : 1;
+        const RsHandSet& hs = kHandSets[HandSet()];
+        const char* name = args[2] == "upper" ? hs.upper[side] : args[2] == "fore" ? hs.forearm[side]
+                           : args[2] == "hand" ? hs.hand[side][1] : nullptr;
+        const Gfx* list = name != nullptr ? (const Gfx*)ResourceGetDataByName(name) : nullptr;
+        if (list == nullptr) {
+            Addl(lines, "mesh", 1, "no_list");
+            return 1;
+        }
+        char buf[160];
+        int32_t vb[64] = {};
+        int8_t slot = -1;
+        int32_t nverts = 0, ntris = 0, block = 0;
+        bool inGeo = false;
+        std::snprintf(buf, sizeof(buf), "op=hand mesh list=%s", name);
+        lines.push_back(buf);
+        auto tri = [&](uint32_t w) {
+            const int32_t a = (int32_t)((w >> 16) & 0xFF) / 2 & 63, b = (int32_t)((w >> 8) & 0xFF) / 2 & 63,
+                          c = (int32_t)(w & 0xFF) / 2 & 63;
+            std::snprintf(buf, sizeof(buf), "t %d %d %d %d blk=%d", ntris++, vb[a], vb[b], vb[c], block);
+            lines.push_back(buf);
+        };
+        for (const Gfx* g = list; ntris < 2000; g++) {
+            const uint8_t op = (uint8_t)(g->words.w0 >> 24);
+            if (op == (uint8_t)G_ENDDL) {
+                break;
+            }
+            const bool geo = op == (uint8_t)G_VTX_OTR_HASH || op == (uint8_t)G_TRI1 || op == (uint8_t)G_TRI2 ||
+                             op == (uint8_t)G_MTX;
+            if (!geo && inGeo) {
+                block++;
+            }
+            inGeo = geo;
+            if (op == (uint8_t)G_MTX) {
+                const uintptr_t addr = g->words.w1;
+                slot = (addr >> 24) == 0x0D ? (int8_t)(((addr & 0xFFFFFF) & ~(uintptr_t)1) / sizeof(Mtx)) : -1;
+            } else if (op == (uint8_t)G_VTX_OTR_HASH) {
+                const int32_t nv = (int32_t)((g->words.w0 >> 12) & 0xFF);
+                const int32_t v0 = (int32_t)((g->words.w0 >> 1) & 0x7F) - nv;
+                const Vtx* v = HashVerts(g);
+                for (int32_t k = 0; v != nullptr && k < nv; k++) {
+                    vb[(v0 + k) & 63] = nverts;
+                    std::snprintf(buf, sizeof(buf), "v %d slot=%d %d %d %d n=%d,%d,%d", nverts++, slot, v[k].v.ob[0],
+                                  v[k].v.ob[1], v[k].v.ob[2], (int8_t)v[k].n.n[0], (int8_t)v[k].n.n[1],
+                                  (int8_t)v[k].n.n[2]);
+                    lines.push_back(buf);
+                }
+            } else if (op == (uint8_t)G_TRI1) {
+                tri((uint32_t)g->words.w0);
+            } else if (op == (uint8_t)G_TRI2) {
+                tri((uint32_t)g->words.w0);
+                tri((uint32_t)g->words.w1);
+            }
+            if (IsWide(op)) {
+                g++;
+            }
+        }
         return 0;
     }
     if (verb == "upper" && args.size() == 2 && (args[1] == "on" || args[1] == "off")) {
