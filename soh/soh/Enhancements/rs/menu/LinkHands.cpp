@@ -400,6 +400,20 @@ static const char* ForeReachKey() {
 static float ForeReach() {
     return std::clamp(CVarGetFloat(ForeReachKey(), HandSet() == 1 ? kDefaultForeReachChild : 1.0f), 0.5f, 4.0f);
 }
+// ONE ARM AT ITS OWN LENGTH (#317, owner 2026-12-16: "unstretching the model of his right arm so that it just holds its
+// regular length ... It might look better than a stretched version"). The child's forearm reach above and the upper
+// arm's REACH are each one number for both arms; these let one of the child's arms override them, live, to see a
+// side at 1 and 1 - the arm at its model's own length, whatever it shows of the shoulder. Unset, a side reads the
+// shared values, so nothing changes until it is set. `menu hand forereach <l|r|both> <k>` and `menu hand reach
+// <l|r|both> <k>` (child only); `default` in place of k clears the side.
+static float SideReach(int32_t side, const char* field, float shared, float lo, float hi) {
+    if (HandSet() != 1) {
+        return shared;
+    }
+    char name[96];
+    std::snprintf(name, sizeof(name), CVAR_RS_HAND("C.%s.%s"), kSideKey[side], field);
+    return std::clamp(CVarGetFloat(name, shared), lo, hi);
+}
 static float Girth() {
     return std::clamp(CVarGetFloat(CVAR_RS_HAND("Girth"), kDefaultGirth), 0.5f, 2.0f);
 }
@@ -1534,7 +1548,7 @@ void RsLinkHands_Draw(PlayState* play, GraphicsContext* gfxCtx, std::vector<Gfx>
         Matrix_Push();
         handChain(armBack);
     }
-    const float foreReach = ForeReach();
+    const float foreReach = SideReach(side, "ForeReach", ForeReach(), 0.5f, 4.0f);
     // The forearm, turned at the wrist and stepped back so its wrist point lands on the hand's origin. First the
     // turn's bend: sin(pi * blend) is 0 at both ends of the level turn and 1 at its middle.
     const float turnBend = std::sin(3.14159265f * std::clamp(levelBlend, 0.0f, 1.0f));
@@ -1561,7 +1575,7 @@ void RsLinkHands_Draw(PlayState* play, GraphicsContext* gfxCtx, std::vector<Gfx>
     // The upper arm, bent at the elbow (the forearm's origin) and stepped back the same way.
     Matrix_RotateZ(pose.elbow * kDeg, MTXMODE_APPLY);
     // Reach: the upper arm stretched along its own x about the elbow (this point), before stepping back to its origin.
-    const float reach = Reach();
+    const float reach = SideReach(side, "Reach", Reach(), 0.1f, 10.0f);
     Matrix_Scale(reach, 1.0f, 1.0f, MTXMODE_APPLY);
     Matrix_Translate(-(float)jpFore.x, -(float)jpFore.y, -(float)jpFore.z, MTXMODE_APPLY);
     toMtx(slotUpper);
@@ -2065,6 +2079,11 @@ void ClearAll() {
             std::snprintf(name, sizeof(name), CVAR_RS_HAND("C.%s.%s"), kSideKey[side], f.field);
             CVarClear(name);
         }
+        for (const char* f : { "ForeReach", "Reach" }) {
+            char name[96];
+            std::snprintf(name, sizeof(name), CVAR_RS_HAND("C.%s.%s"), kSideKey[side], f);
+            CVarClear(name);
+        }
         for (int32_t t = 0; t < 64; t++) {
             for (const char* suffix : { "", "From", "To" }) {
                 char name[96];
@@ -2266,6 +2285,34 @@ int32_t RsLinkHands_Console(const std::vector<std::string>& args, std::vector<st
     if (verb == "turnbend") {
         static const char* const f[] = { "TurnBend" };
         return SetSideFields(args, "turnbend", f, 1, lines);
+    }
+    // forereach|reach <l|r|both> <k>|default: one of the child's arms at its own length (ONE ARM AT ITS OWN LENGTH).
+    if ((verb == "reach" || verb == "forereach") && args.size() == 3) {
+        int32_t mask = 0;
+        float v = 0.0f;
+        const bool clear = args[2] == "default";
+        if (!ParseSides(args[1], &mask) || (!clear && (!ParseFloat(args[2], &v) || v < 0.1f || v > 10.0f))) {
+            Addl(lines, verb.c_str(), 1, "not_a_reach");
+            return 1;
+        }
+        if (HandSet() != 1) {
+            Addl(lines, verb.c_str(), 1, "child_only");
+            return 1;
+        }
+        for (int32_t s = 0; s < 2; s++) {
+            if (mask & (1 << s)) {
+                char name[96];
+                std::snprintf(name, sizeof(name), CVAR_RS_HAND("C.%s.%s"), kSideKey[s],
+                              verb == "reach" ? "Reach" : "ForeReach");
+                if (clear) {
+                    CVarClear(name);
+                } else {
+                    CVarSetFloat(name, v);
+                }
+            }
+        }
+        Addl(lines, verb.c_str(), 0, nullptr);
+        return 0;
     }
     if (verb == "reach" && args.size() == 2) {
         float v = 0.0f;

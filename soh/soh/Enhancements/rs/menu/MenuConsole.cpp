@@ -1303,10 +1303,10 @@ const char* kUsage = "usage: menu open | close [now] | page <n> | primary [custo
                      "focus [in|out|loop|hold <in|out> <tick>|stop] | "
                      "hand [set link|boxes|grip fist|open|upper on|off|scale adult|child <s>|"
                      "rot|wrist <l|r|both> <x> <y> <z>|offset <l|r|both> <dx> <dy>|elbow|vturn <l|r|both> <deg>|"
-                     "light <x> <y> <z> [ambient]|occlude on|off|cut tris|pixel|mixed|paper <z>|reach <k>|turnbend <l|r|both> <deg>|key <l|r|both> <tick> <dx> <dy> [down|up]|keypaper <l|r|both> <tick> <z> [down|up]|"
+                     "light <x> <y> <z> [ambient]|occlude on|off|cut tris|pixel|mixed|paper <z>|reach [l|r|both] <k>|turnbend <l|r|both> <deg>|key <l|r|both> <tick> <dx> <dy> [down|up]|keypaper <l|r|both> <tick> <z> [down|up]|"
                      "keyroll <l|r|both> <tick> <r> [down|up]|nudge <l|r|both> <tick> <dx> <dy> [down|up]|keys|roll <r>|thumb front|split|fingers back|split|skip <n>|tris <l|r> [full]|tri <l|r> <i> front|back|fingers|auto|default [from to]|parts region|tris|overlaypaper <z>|platedepth on|off|web on|off|age adult|child|save|strength none|bracelet|silver|golden|save|cutalpha <a>|scrollfilter point|bilinear|rollinset <u>|"
                      "mode <l|r|both> anchor|keys|anchor <l|r|both> flat|upright <along> <in>|curve <k>|rigid on|off|derive|"
-                     "knuckle <l|r|both> auto|front|back|overlap <u>|girth <k>|forereach <k>|heel <y>|off|armback <u>|"
+                     "knuckle <l|r|both> auto|front|back|overlap <u>|girth <k>|forereach [l|r|both] <k>|heel <y>|off|armback <u>|"
                      "trim on|off|reset] | dump";
 
 } // namespace
@@ -1596,6 +1596,7 @@ hand                          the scroll's hands, Link's own arms (#299; saved)
   vturn <l|r|both> <deg>      an extra turn in the journal's upright pose
   turnbend <l|r|both> <deg>   a wrist bend mid-turn (default l 0, r 30); 0 is off
   reach <k>                   the upper arm's length, times its own (default 2.5)
+  reach <l|r|both> <k>|default  one of the child's arms only (1 = the model's own length)
   key <l|r|both> <tick> <dx> <dy> [down|up]  the offset at one tick of the level gesture
   keypaper <l|r|both> <tick> <z> [down|up]  the paper at one tick of the level gesture
   keyroll <l|r|both> <tick> <r> [down|up]  the roll depth at one tick of the level gesture
@@ -1651,6 +1652,7 @@ hand                          the scroll's hands, Link's own arms (#299; saved)
   overlap <u>                 slide the forearm into the hand at the wrist, model units (the drawn age's; adult 40, child 22.8)
   girth <k>                   the forearm's thickness, times its own (default 1.1)
   forereach <k>               the forearm stretched about the wrist, its elbow off screen (the drawn age's; child 1.6)
+  forereach <l|r|both> <k>|default  one of the child's arms only (1 = the model's own length)
   heel <y>|off                the child's heel (hand y below this) drawn in front of the roll (default 130)
   armback <u>                 the arm drawn this far behind the hand, so the hand's outline is the seam (the drawn age's; child 10)
   tri <l|r> <i> <pass> [a b]  the child's triangle i drawn front|back|fingers on down ticks a-b (up = 24-t); auto, or default (the rows)
