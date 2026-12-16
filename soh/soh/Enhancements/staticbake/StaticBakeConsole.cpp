@@ -9,6 +9,7 @@
 
 #include "ArchivePropLists.h"
 #include "StaticBakeRegistry.h"
+#include "RigidBake.h"
 #include "soh/Enhancements/console/ConsoleSink.h"
 
 // libultraship's interpreter (fast/interpreter.h): empties the texture cache, as an ocarina textbox does.
@@ -445,12 +446,25 @@ int32_t Run(const std::vector<std::string>& args, std::vector<std::string>& line
     if (sub == "xlu") {
         return RunXlu(args, lines, save);
     }
+    // Rigid archive models under an actor's matrix (#338 phase 1 spike, RigidBake.h): boats through the bake. Session
+    // only from both sinks, off by default.
+    if (sub == "rigid") {
+        if (args.size() == 2 && (args[1] == "on" || args[1] == "off")) {
+            RigidBake_SetOn(args[1] == "on" ? 1 : 0);
+        } else if (args.size() != 1) {
+            lines.push_back("op=rigid result=error error=usage usage=rigid(on|off)");
+            return 1;
+        }
+        RigidBake_Report(lines);
+        return 0;
+    }
     // The typed word is not echoed: it is free text, and this line is parsed field by field - so no
     // spaces inside the usage value either: `sort on|off` is written sort(on|off).
     lines.push_back("op=unknown result=error error=unknown_subcommand "
                     "usage=status|on|off|rebake|reset|link(<scene>,<scene>)|sort(on|off)|props|"
                     "scroll(list|clear|<path>,<du>,<dv>[,<tile>])|clock(<seconds>|run)|texclear|"
-                    "wind(list|reset|saved|<key>,<value>...)|xlu(on|off)|wobble(list|reset|saved|<key>,<value>...)");
+                    "wind(list|reset|saved|<key>,<value>...)|xlu(on|off)|wobble(list|reset|saved|<key>,<value>...)|"
+                    "rigid(on|off)");
     return 1;
 }
 
@@ -475,7 +489,7 @@ const ConsoleSink::Command staticBakeCommand(
     "The static geometry bake's runtime switch (sturdy-bassoon#142, #153): status | on | off | "
     "rebake | reset | link <scene> <scene> | sort on|off | props | scroll [list|clear|<path> <du> "
     "<dv> [<tile>]] | clock [<seconds>|run] | texclear | wind [list|reset|saved|<key> <value>...] | xlu [on|off] | "
-    "wobble [list|reset|saved|<key> <value>...]. On by default. on/off here "
+    "wobble [list|reset|saved|<key> <value>...] | rigid [on|off]. On by default. on/off here "
     "also save the setting (Settings > Graphics), so the choice survives a restart; `agenttest "
     "staticbake on|off` does not. Off interprets every room and "
     "keeps the bakes, so on replays them again without a re-record - flip it to compare baked and "
@@ -499,8 +513,9 @@ const ConsoleSink::Command staticBakeCommand(
     "translucent halves in the room's translucent pass, or not, to compare a map with and without them in one "
     "session; on by default, saved here, this session only from agenttest. No rebake needed. wobble (#216) "
     "reports or sets the wobble that fades archive props' flames, as wind does: strength (0-1, how far their "
-    "alpha falls; 0 stills them) and speed (Hz).",
-    { { "status|on|off|rebake|reset|link|sort|props|scroll|clock|texclear|wind|xlu|wobble", Ship::ArgumentType::TEXT,
+    "alpha falls; 0 stills them) and speed (Hz). rigid on|off (#338 spike) draws boats' lists through the bake, "
+    "under the boat's own matrix, and lists what it held and refused; off by default, this session only.",
+    { { "status|on|off|rebake|reset|link|sort|props|scroll|clock|texclear|wind|xlu|wobble|rigid", Ship::ArgumentType::TEXT,
         true },
       { "on|off|scene|list|clear|path|seconds|run|reset|saved|key", Ship::ArgumentType::TEXT, true },
       { "scene|du|value", Ship::ArgumentType::TEXT, true },
@@ -551,6 +566,9 @@ wobble                 flame fade on marked props
   saved                the saved wobble
   strength <n>         how far alpha falls, 0 to 1
   speed <n>            fade rate in Hz
+rigid                  boats through the bake (#338 spike)
+  on                   draw their lists baked
+  off                  interpret them (default)
 )");
 
 } // namespace

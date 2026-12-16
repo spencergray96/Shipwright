@@ -788,6 +788,7 @@
 #include <ship/window/Window.h>
 #include <fast/PerfCounters.h>
 #include <libultraship/bridge/consolevariablebridge.h>
+#include <libultraship/bridge/controllerbridge.h>
 #include "soh/OTRGlobals.h"
 #include "soh/frame_interpolation.h"
 #include "soh/ResourceManagerHelpers.h"
@@ -2022,12 +2023,38 @@ void OnSceneInitAgentTest(int16_t sceneNum) {
     }
 }
 
+// The owner's pad out of an agent game launched in the background (sturdy-bassoon#338 spike; soh-agent.ps1's
+// "Controller input" names the gap). With "Allow background inputs" off, the DX11 window blocks gamepads on
+// WM_KILLFOCUS and unblocks them on WM_SETFOCUS, under libultraship's ALLOW_BACKGROUND_INPUTS_BLOCK_ID (gfx_dxgi.cpp).
+// A window that never had focus never got the block, so the owner's controller drove it. Blocked here under the same
+// id instead, so clicking the game unblocks it as before. The harness injects after the block (padmgr.c).
+static void BlockPadsIfInBackground() {
+#ifdef _WIN32
+    // gfx_dxgi.cpp's ALLOW_BACKGROUND_INPUTS_BLOCK_ID, narrowed to the bridge's uint16_t exactly as gfx_dxgi.cpp's own
+    // calls narrow it, so its WM_SETFOCUS lifts this block.
+    const uint16_t kAllowBackgroundInputsBlockId = (uint16_t)95237930;
+    if (CVarGetInteger("gAllowBackgroundInputs", 1) != 0) {
+        return;
+    }
+    DWORD pid = 0;
+    HWND fg = GetForegroundWindow();
+    if (fg != nullptr) {
+        GetWindowThreadProcessId(fg, &pid);
+    }
+    if (pid != GetCurrentProcessId()) {
+        ControllerBlockGameInput(kAllowBackgroundInputsBlockId);
+        WriteMarker("pads blocked reason=background_at_launch");
+    }
+#endif
+}
+
 void OnPlayerUpdateAgentTest() {
     if (sReady || !InNormalPlay()) {
         return;
     }
     sReady = true;
     if (sAgentMode) {
+        BlockPadsIfInBackground();
         WriteMarker("ready scene=" + Hex(gPlayState->sceneNum) + " entrance=" + Hex(gSaveContext.entranceIndex));
     }
 }

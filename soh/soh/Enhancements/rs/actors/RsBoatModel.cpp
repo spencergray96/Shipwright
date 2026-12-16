@@ -35,6 +35,8 @@ namespace {
 
 // By list path, once each: a null entry is a path already looked for and not found.
 std::map<std::string, std::shared_ptr<Fast::DisplayList>> sModels;
+// Each held list's length, by its address (#338 spike: RsBoat_ListLength).
+std::map<const Gfx*, u32> sLengths;
 
 std::shared_ptr<Fast::DisplayList> Load(const char* path, bool quiet = false) {
     auto resources = Ship::Context::GetRawInstance()->GetResourceManager();
@@ -50,6 +52,7 @@ std::shared_ptr<Fast::DisplayList> Load(const char* path, bool quiet = false) {
         return nullptr;
     }
     SPDLOG_INFO("[rs_boat] drawing a boat from {}", path);
+    sLengths[(const Gfx*)list->Instructions.data()] = (u32)list->Instructions.size();
     return list;
 }
 
@@ -158,6 +161,11 @@ extern "C" const RsBoatRecolour* RsBoat_Recolour(s32 kind, const char* listPath)
         found = sRecolours.emplace(listPath, ReadRecolour(kind, std::string(listPath) + ".recolour")).first;
     }
     return found->second.get();
+}
+
+extern "C" u32 RsBoat_ListLength(const Gfx* list) {
+    auto found = sLengths.find(list);
+    return found != sLengths.end() ? found->second : 0;
 }
 
 extern "C" Gfx* RsBoat_ModelList(const char* listPath) {
