@@ -140,7 +140,7 @@ std::vector<Dock> Docks() {
 // Where a boat of the kind lies at the pier: out along the pier's facing past its edge, the boat's side clear of it,
 // bow to the right of the facing so it lies along the shore. The side is the wider of the hull's (its collision) and
 // the widest part the kind can draw: a cannon or hook fitted on the side overhangs the hull, and moored at the hull's
-// beam the sloop's cannon reached into the bank (the owner, 2026-12-20).
+// beam the sloop's cannon reached into the bank (the owner, 2026-12-19).
 void Mooring(const Actor* pier, const DockDef* def, int32_t kind, float* x, float* z, int16_t* yaw) {
     const int16_t facing = pier->home.rot.y;
     const float side = std::max(RsBoat_KindHalfBeam(kind), RsBoat_KindDrawnHalfBeam(kind));
