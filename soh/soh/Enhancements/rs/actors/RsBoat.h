@@ -558,9 +558,9 @@ Gfx* RsBoat_ModelList(const char* listPath);
 // kinds draw nothing translucent: a facility's faded faces (#288). Not logged when absent, which is the usual case.
 Gfx* RsBoat_TranslucentList(const char* listPath);
 // A list RsBoat_ModelList or RsBoat_TranslucentList returned: its length in Gfx, its G_ENDDL included; 0 for any other
-// pointer. For the static bake's held copies (#338 spike, RigidBake.h).
+// pointer. For the static bake's held copies (#338, RigidBake.h).
 u32 RsBoat_ListLength(const Gfx* list);
-// #338 spike, a test aid: each boat drawn `count` more times, each copy `dx`, `dz` world units on from the last, with
+// A test aid (#338): each boat drawn `count` more times, each copy `dx`, `dz` world units on from the last, with
 // no collision and no actor of its own (`boat copies`). For timing many boats in view; not saved.
 typedef struct RsBoatCopiesTest {
     s32 count;

@@ -2,7 +2,6 @@
 
 #include "RigidBake.h"
 
-#include <cstdarg>
 #include <cstdio>
 #include <cstring>
 #include <map>
@@ -12,6 +11,10 @@
 
 #include <fast/StaticMeshCache.h>
 #include <spdlog/spdlog.h>
+
+#include "soh/Enhancements/console/ConsoleSink.h"
+
+using ConsoleSink::Addf;
 
 namespace {
 
@@ -23,32 +26,27 @@ constexpr uint8_t kOpDl = 0xDE;
 constexpr uint8_t kOpEndDl = 0xDF;
 static_assert(G_DL == kOpDl && G_ENDDL == kOpEndDl, "the F3DEX2 opcodes the copies are patched by");
 
-// A table is held only while it changes this rarely: past this many copies of one list, a table that changes every
-// tick (a colour that animates) would grow without end, so that list is refused instead.
+// A table is held only while it changes this rarely: past this many tables of one list (held or refused), a table that
+// changes every tick (a colour that animates) would grow without end. So the list's next new table is interpreted for
+// the rest of the session, under one catch-all entry, and the report says so.
 constexpr size_t kMaxVariants = 16;
 
 uint8_t Op(const Gfx& g) {
     return (uint8_t)((g.words.w0 >> 24) & 0xFF);
 }
 
+// One table of one list: a held copy, or a refusal remembered so a refused draw costs a compare and nothing more.
 struct Bound {
     std::string name;
     std::vector<Gfx> table;
-    std::vector<Gfx> list;
+    std::vector<Gfx> list;    // empty when refused
+    const char* refusal = nullptr; // a literal: why this table, or past the cap every new one, stays interpreted
+    bool catchAll = false;    // matches any table: the list is past kMaxVariants
     uint64_t draws = 0;
 };
 
-bool sOn = false;
+bool sOn = true;
 std::map<const Gfx*, std::vector<std::unique_ptr<Bound>>> sBound;
-// By name and reason: how many draws were kept interpreted.
-std::map<std::pair<std::string, std::string>, uint64_t> sRefused;
-
-void Refuse(const char* name, const char* why) {
-    auto key = std::make_pair(std::string(name != nullptr ? name : "?"), std::string(why));
-    if (sRefused[key]++ == 0) {
-        SPDLOG_INFO("[rigidbake] {} kept interpreted: {}", key.first, why);
-    }
-}
 
 // Why a table cannot be held, or nullptr. Only colour and no-op slots: a slot that calls another list (a sail's
 // picture material, built in the frame's graph memory each tick) would be a pointer the copy outlives.
@@ -103,15 +101,6 @@ const char* StateName(Fast::StaticBakeEntryState s) {
     }
 }
 
-void Addf(std::vector<std::string>& lines, const char* fmt, ...) {
-    char buf[768];
-    va_list ap;
-    va_start(ap, fmt);
-    std::vsnprintf(buf, sizeof(buf), fmt, ap);
-    va_end(ap);
-    lines.emplace_back(buf);
-}
-
 } // namespace
 
 extern "C" s32 RigidBake_IsOn(void) {
@@ -122,71 +111,80 @@ extern "C" void RigidBake_SetOn(s32 on) {
     sOn = on != 0;
 }
 
-extern "C" Gfx* RigidBake_List(Gfx* list, u32 length, const char* name, u8 segment, const Gfx* table, u32 tableCount) {
+extern "C" Gfx* RigidBake_List(Gfx* list, u32 length, const char* name, const char* detail, u8 segment,
+                               const Gfx* table, u32 tableCount) {
     if (!sOn || list == nullptr) {
-        return list;
-    }
-    if (length == 0) {
-        Refuse(name, "its length is unknown");
         return list;
     }
     auto& variants = sBound[list];
     Bound* found = nullptr;
     for (auto& v : variants) {
-        if (v->table.size() == tableCount &&
-            (tableCount == 0 || memcmp(v->table.data(), table, tableCount * sizeof(Gfx)) == 0)) {
+        if (v->catchAll || (v->table.size() == tableCount &&
+                            (tableCount == 0 || memcmp(v->table.data(), table, tableCount * sizeof(Gfx)) == 0))) {
             found = v.get();
             break;
         }
     }
     if (found == nullptr) {
-        const char* why = TableRefusal(table, tableCount);
-        if (why == nullptr && variants.size() >= kMaxVariants) {
-            why = "its segment table changed more often than a held copy allows";
+        // A table not seen before: a copy, or a refusal remembered. Only here is anything formatted or allocated.
+        const std::string full = std::string(name != nullptr ? name : "?") + (detail != nullptr ? detail : "");
+        const char* why = length == 0 ? "its length is unknown" : TableRefusal(table, tableCount);
+        const bool past = why == nullptr && variants.size() >= kMaxVariants;
+        if (past) {
+            why = "its colour table changed more often than the held copies allow: every new one is interpreted";
         }
-        std::unique_ptr<Bound> b = why == nullptr ? Make(list, length, name, segment, table, tableCount, &why) : nullptr;
+        std::unique_ptr<Bound> b = why == nullptr ? Make(list, length, full.c_str(), segment, table, tableCount, &why)
+                                                  : nullptr;
         if (b == nullptr) {
-            Refuse(name, why);
-            return list;
+            b = std::make_unique<Bound>();
+            b->name = full;
+            b->refusal = why;
+            b->catchAll = past;
+            if (!past) {
+                b->table.assign(table, table + tableCount);
+            }
+            SPDLOG_INFO("[rigidbake] {} kept interpreted: {}", full, why);
         }
         variants.push_back(std::move(b));
         found = variants.back().get();
     }
+    found->draws++;
+    if (found->refusal != nullptr) {
+        return list;
+    }
     // Every draw: a scene change resets the bake's registry, and registering a key it holds is a lookup.
     Fast::StaticBakeRegister(found->list.data());
-    found->draws++;
     return found->list.data();
-}
-
-extern "C" void RigidBake_NoteInterpreted(const char* name, const char* why) {
-    if (sOn) {
-        Refuse(name, why);
-    }
 }
 
 void RigidBake_Report(std::vector<std::string>& lines) {
     uint32_t held = 0, baked = 0, rejected = 0, unbaked = 0;
     std::vector<std::string> rows;
+    std::vector<std::string> refusals;
     for (const auto& kv : sBound) {
         int k = 0;
         for (const auto& v : kv.second) {
+            if (v->refusal != nullptr) {
+                Addf(refusals, "op=rigid refused=%s draws=%llu reason=\"%s\"", v->name.c_str(),
+                     (unsigned long long)v->draws, v->refusal);
+                continue;
+            }
             const Fast::StaticBakeEntryInfo e = Fast::StaticBakeGetEntry(v->list.data());
             held++;
             baked += e.state == Fast::StaticBakeEntryState::Baked ? 1 : 0;
             rejected += e.state == Fast::StaticBakeEntryState::Rejected ? 1 : 0;
             unbaked += e.state == Fast::StaticBakeEntryState::Unbaked ? 1 : 0;
             Addf(rows,
-                 "op=rigid list=%s variant=%d state=%s draws=%u tris=%u wind_tris=%u scroll_draws=%u wobble_tris=%u "
-                 "drawn=%llu reason=\"%s\"",
-                 v->name.c_str(), k++, StateName(e.state), e.draws, e.tris, e.windTris, e.scrollingDraws,
-                 e.wobbleTris, (unsigned long long)v->draws, e.rejectReason != nullptr ? e.rejectReason : "-");
+                 "op=rigid list=%s key=%p variant=%d state=%s draws=%u tris=%u wind_tris=%u scroll_draws=%u "
+                 "wobble_tris=%u drawn=%llu reason=\"%s\"",
+                 v->name.c_str(), (const void*)v->list.data(), k++, StateName(e.state), e.draws, e.tris, e.windTris,
+                 e.scrollingDraws, e.wobbleTris, (unsigned long long)v->draws,
+                 e.rejectReason != nullptr ? e.rejectReason : "-");
         }
     }
-    Addf(lines, "op=rigid result=ok on=%d held=%u baked=%u rejected=%u unbaked=%u refused=%u", sOn ? 1 : 0, held, baked,
-         rejected, unbaked, (uint32_t)sRefused.size());
+    Addf(lines, "op=rigid result=ok on=%d held=%u baked=%u rejected=%u unbaked=%u refused=%u faded=%llu", sOn ? 1 : 0,
+         held, baked, rejected, unbaked, (uint32_t)refusals.size(),
+         (unsigned long long)Fast::StaticBakeGetFadedIntercepts());
     lines.insert(lines.end(), rows.begin(), rows.end());
-    for (const auto& kv : sRefused) {
-        Addf(lines, "op=rigid refused=%s draws=%llu reason=\"%s\"", kv.first.first.c_str(),
-             (unsigned long long)kv.second, kv.first.second.c_str());
-    }
+    lines.insert(lines.end(), refusals.begin(), refusals.end());
 }

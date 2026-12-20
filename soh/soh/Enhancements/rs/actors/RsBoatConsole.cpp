@@ -462,7 +462,7 @@ int32_t Fade(const std::vector<std::string>& args, std::vector<std::string>& lin
     return 0;
 }
 
-// `boat copies [<n> [<dx> <dz>]]` (#338 spike): each boat drawn n more times, dx dz world units apart, with no
+// `boat copies [<n> [<dx> <dz>]]` (#338): each boat drawn n more times, dx dz world units apart, with no
 // collision. A test aid for timing many boats in view, not saved; 0 or `off` takes them away.
 int32_t Copies(const std::vector<std::string>& args, std::vector<std::string>& lines) {
     if (args.size() == 2 && args[1] == "off") {
@@ -474,11 +474,18 @@ int32_t Copies(const std::vector<std::string>& args, std::vector<std::string>& l
             lines.push_back(kUsage);
             return 1;
         }
-        gRsBoatCopiesTest.count = (s32)n;
-        if (args.size() == 4) {
-            gRsBoatCopiesTest.dx = std::strtof(args[2].c_str(), nullptr);
-            gRsBoatCopiesTest.dz = std::strtof(args[3].c_str(), nullptr);
+        float d[2] = { gRsBoatCopiesTest.dx, gRsBoatCopiesTest.dz };
+        for (size_t i = 0; args.size() == 4 && i < 2; i++) {
+            char* dEnd = nullptr;
+            d[i] = std::strtof(args[2 + i].c_str(), &dEnd);
+            if (dEnd == args[2 + i].c_str() || *dEnd != '\0' || !std::isfinite(d[i])) {
+                lines.push_back(kUsage);
+                return 1;
+            }
         }
+        gRsBoatCopiesTest.count = (s32)n;
+        gRsBoatCopiesTest.dx = d[0];
+        gRsBoatCopiesTest.dz = d[1];
     } else if (args.size() != 1) {
         lines.push_back(kUsage);
         return 1;
@@ -1069,7 +1076,8 @@ const ConsoleSink::Command rsBoatCommand(
     "what each boat is fitted for, puts a square of one down round Link for this visit (add, clear), and tunes a "
     "kind's slowdown and hits (saved; default puts the row back).",
     { { "list|spawn|probe|water|board|helm|drive|lakehylia|lakelevel|cam|hud|kind|tune|wake|contact|still|cull|shadow|"
-        "clear|fade|sinkfade|copies|fitout|upgrades|build|grant|look|own|fit|where|docks|stow|place|takeout|putaway|fetch|"
+        "clear|fade|sinkfade|copies|fitout|upgrades|build|grant|look|own|fit|where|docks|stow|place|takeout|"
+        "putaway|fetch|"
         "repair|hp|"
         "damage|capsize|heart|hazard|catcher",
         Ship::ArgumentType::TEXT },

@@ -446,8 +446,8 @@ int32_t Run(const std::vector<std::string>& args, std::vector<std::string>& line
     if (sub == "xlu") {
         return RunXlu(args, lines, save);
     }
-    // Rigid archive models under an actor's matrix (#338 phase 1 spike, RigidBake.h): boats through the bake. Session
-    // only from both sinks, off by default.
+    // Rigid archive models under an actor's matrix (#338, RigidBake.h): boats through the bake. On by default; on/off
+    // are this session's only, from both sinks.
     if (sub == "rigid") {
         if (args.size() == 2 && (args[1] == "on" || args[1] == "off")) {
             RigidBake_SetOn(args[1] == "on" ? 1 : 0);
@@ -513,10 +513,10 @@ const ConsoleSink::Command staticBakeCommand(
     "translucent halves in the room's translucent pass, or not, to compare a map with and without them in one "
     "session; on by default, saved here, this session only from agenttest. No rebake needed. wobble (#216) "
     "reports or sets the wobble that fades archive props' flames, as wind does: strength (0-1, how far their "
-    "alpha falls; 0 stills them) and speed (Hz). rigid on|off (#338 spike) draws boats' lists through the bake, "
-    "under the boat's own matrix, and lists what it held and refused; off by default, this session only.",
-    { { "status|on|off|rebake|reset|link|sort|props|scroll|clock|texclear|wind|xlu|wobble|rigid", Ship::ArgumentType::TEXT,
-        true },
+    "alpha falls; 0 stills them) and speed (Hz). rigid (#338) lists the boats' lists the bake holds and what it "
+    "refused; rigid off interprets them for this session (the comparison), rigid on bakes them again (the default).",
+    { { "status|on|off|rebake|reset|link|sort|props|scroll|clock|texclear|wind|xlu|wobble|rigid",
+        Ship::ArgumentType::TEXT, true },
       { "on|off|scene|list|clear|path|seconds|run|reset|saved|key", Ship::ArgumentType::TEXT, true },
       { "scene|du|value", Ship::ArgumentType::TEXT, true },
       { "dv|key", Ship::ArgumentType::TEXT, true },
@@ -566,9 +566,9 @@ wobble                 flame fade on marked props
   saved                the saved wobble
   strength <n>         how far alpha falls, 0 to 1
   speed <n>            fade rate in Hz
-rigid                  boats through the bake (#338 spike)
-  on                   draw their lists baked
-  off                  interpret them (default)
+rigid                  boats through the bake (#338)
+  on                   draw their lists baked (default)
+  off                  interpret them, this session
 )");
 
 } // namespace

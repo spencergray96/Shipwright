@@ -29,6 +29,10 @@
  *   scene_loaded scene=0x<hex> entrance=0x<hex>
  *   ready scene=0x<hex> entrance=0x<hex> Link exists and Play_Init has finished; commands are consumed
  *                                        only after this, and it is re-emitted after every scene change
+ *   pads blocked reason=background_at_launch
+ *                                        before the first ready: "Allow background inputs" is off and the game
+ *                                        is not the foreground window, so gamepads are blocked until it gains
+ *                                        focus (sturdy-bassoon#338). Absent when the game had focus by then
  *   cmd <line> rc=<n> out=<text>         one line consumed from the command file. rc=-1 means the
  *                                        command does not exist; otherwise it is the handler's return
  *                                        (0 = success). Most SoH handlers print to the ImGui console
@@ -2023,7 +2027,7 @@ void OnSceneInitAgentTest(int16_t sceneNum) {
     }
 }
 
-// The owner's pad out of an agent game launched in the background (sturdy-bassoon#338 spike; soh-agent.ps1's
+// The owner's pad out of an agent game launched in the background (sturdy-bassoon#338; soh-agent.ps1's
 // "Controller input" names the gap). With "Allow background inputs" off, the DX11 window blocks gamepads on
 // WM_KILLFOCUS and unblocks them on WM_SETFOCUS, under libultraship's ALLOW_BACKGROUND_INPUTS_BLOCK_ID (gfx_dxgi.cpp).
 // A window that never had focus never got the block, so the owner's controller drove it. Blocked here under the same
@@ -2033,7 +2037,7 @@ static void BlockPadsIfInBackground() {
     // gfx_dxgi.cpp's ALLOW_BACKGROUND_INPUTS_BLOCK_ID, narrowed to the bridge's uint16_t exactly as gfx_dxgi.cpp's own
     // calls narrow it, so its WM_SETFOCUS lifts this block.
     const uint16_t kAllowBackgroundInputsBlockId = (uint16_t)95237930;
-    if (CVarGetInteger("gAllowBackgroundInputs", 1) != 0) {
+    if (CVarGetInteger(CVAR_ALLOW_BACKGROUND_INPUTS, 1) != 0) {
         return;
     }
     DWORD pid = 0;

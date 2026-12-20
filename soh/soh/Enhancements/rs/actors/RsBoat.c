@@ -22,7 +22,7 @@
 #include "soh/Enhancements/rs/swim/SwimStamina.h"
 #include "soh/OTRGlobals.h" // OTRGetAspectRatio: the draw cull's sides (#293)
 #include "RsAnimProp.h" // the flipbook clock a facility's poses are picked by (#291)
-#include "soh/Enhancements/staticbake/RigidBake.h" // the #338 spike: boats through the static bake
+#include "soh/Enhancements/staticbake/RigidBake.h" // boats through the static bake (#338)
 
 void RsBoat_Init(Actor* thisx, PlayState* play);
 void RsBoat_Destroy(Actor* thisx, PlayState* play);
@@ -3678,18 +3678,14 @@ static Gfx* RsBoat_RecolourList(GraphicsContext* gfxCtx, s32 kind, const RsBoatR
     return list;
 }
 
-// The #338 spike: what to draw for one of the boat's lists, `colours` in RS_BOAT_LOOK_SEGMENT. With `staticbake rigid
-// on`, a held copy the static bake draws (RigidBake.h), else the list. Faded, always the list: the replay does not
-// model a fade, and the copy is what the bake holds, so the source stays interpreted.
-static Gfx* RsBoat_Bakeable(Gfx* list, const char* name, Gfx* colours, s32 fade) {
-    if (list == NULL || list == gEmptyDL || !RigidBake_IsOn()) {
+// What to draw for one of the boat's lists (#338), `colours` in RS_BOAT_LOOK_SEGMENT: the static bake's held copy of
+// it (RigidBake.h), or the list itself with `staticbake rigid off`. A faded draw takes the copy too: the bake
+// interprets any list drawn under a gSPFade. `detail` is a literal for the report (".xlu", " pose").
+static Gfx* RsBoat_Bakeable(Gfx* list, const char* path, const char* detail, Gfx* colours) {
+    if (list == NULL || list == gEmptyDL) {
         return list;
     }
-    if (fade > 0) {
-        RigidBake_NoteInterpreted(name, "faded: the replay does not model a fade");
-        return list;
-    }
-    return RigidBake_List(list, RsBoat_ListLength(list), name, RS_BOAT_LOOK_SEGMENT, colours,
+    return RigidBake_List(list, RsBoat_ListLength(list), path, detail, RS_BOAT_LOOK_SEGMENT, colours,
                           RS_BOAT_RECOLOUR_MAX_SLOTS * RS_BOAT_RECOLOUR_STRIDE / sizeof(Gfx));
 }
 
@@ -3729,7 +3725,7 @@ static void RsBoat_DrawLists(RsBoat* this, PlayState* play, Gfx* model, s32 fade
             Matrix_Push();
             Matrix_Translate(0.0f, sRsBoatKinds[this->kind].modelY, sRsBoatKinds[this->kind].modelZ, MTXMODE_APPLY);
             gSPMatrix((*dl)++, MATRIX_NEWMTX(gfxCtx), G_MTX_MODELVIEW | G_MTX_LOAD);
-            gSPDisplayList((*dl)++, RsBoat_Bakeable(model, sRsBoatKinds[this->kind].list, colours, fade));
+            gSPDisplayList((*dl)++, RsBoat_Bakeable(model, sRsBoatKinds[this->kind].list, NULL, colours));
             Matrix_Pop();
             RsBoat_SetupDL(gfxCtx, fade);
         }
@@ -3743,7 +3739,7 @@ static void RsBoat_DrawLists(RsBoat* this, PlayState* play, Gfx* model, s32 fade
                     RsBoat_RecolourList(gfxCtx, this->kind, RsBoat_Recolour(this->kind, rudder->list));
 
                 gSPSegment((*dl)++, RS_BOAT_LOOK_SEGMENT, (uintptr_t)rudderColours);
-                rudderModel = RsBoat_Bakeable(rudderModel, rudder->list, rudderColours, fade);
+                rudderModel = RsBoat_Bakeable(rudderModel, rudder->list, NULL, rudderColours);
                 Matrix_Push();
                 Matrix_Translate(rudder->pin[0], sRsBoatKinds[this->kind].modelY + rudder->pin[1],
                                  sRsBoatKinds[this->kind].modelZ + rudder->pin[2], MTXMODE_APPLY);
@@ -3796,13 +3792,10 @@ static void RsBoat_DrawLists(RsBoat* this, PlayState* play, Gfx* model, s32 fade
                 Matrix_Pop();
                 gSPSegment((*dl)++, RS_BOAT_LOOK_SEGMENT, (uintptr_t)colours);
                 gSPMatrix((*dl)++, mtx, G_MTX_MODELVIEW | G_MTX_LOAD);
-                gSPDisplayList((*dl)++, RsBoat_Bakeable(list, path, colours, fade));
+                gSPDisplayList((*dl)++, RsBoat_Bakeable(list, path, NULL, colours));
                 for (c = 0; c < copyCount; c++) {
-                    char poseName[160];
-
-                    snprintf(poseName, sizeof(poseName), "%s:copy%d:pose%d", path, (int)c, (int)poses[c]);
-                    gSPDisplayList((*dl)++, RsBoat_Bakeable(copies[c]->lists[poses[c]][ARCHIVE_PROPS_PASS_OPA],
-                                                            poseName, colours, fade));
+                    gSPDisplayList((*dl)++, RsBoat_Bakeable(copies[c]->lists[poses[c]][ARCHIVE_PROPS_PASS_OPA], path,
+                                                            " pose", colours));
                 }
                 RsBoat_SetupDL(gfxCtx, fade);
                 // Its moving part (#291), turned about its pivot under a matrix of its own, in its own list's colours.
@@ -3822,7 +3815,7 @@ static void RsBoat_DrawLists(RsBoat* this, PlayState* play, Gfx* model, s32 fade
                     Matrix_Pop();
                     gSPSegment((*dl)++, RS_BOAT_LOOK_SEGMENT, (uintptr_t)partColours);
                     gSPMatrix((*dl)++, partMtx, G_MTX_MODELVIEW | G_MTX_LOAD);
-                    gSPDisplayList((*dl)++, RsBoat_Bakeable(partList, part->list, partColours, fade));
+                    gSPDisplayList((*dl)++, RsBoat_Bakeable(partList, part->list, NULL, partColours));
                     RsBoat_SetupDL(gfxCtx, fade);
                 }
                 // A facility's translucent faces are not the constant-1 alpha a fade takes: they go as the hull sinks.
@@ -3838,20 +3831,12 @@ static void RsBoat_DrawLists(RsBoat* this, PlayState* play, Gfx* model, s32 fade
                     Gfx_SetupDL_25Xlu(gfxCtx);
                     gSPSegment(POLY_XLU_DISP++, RS_BOAT_LOOK_SEGMENT, (uintptr_t)colours);
                     gSPMatrix(POLY_XLU_DISP++, mtx, G_MTX_MODELVIEW | G_MTX_LOAD);
-                    {
-                        char xluName[160];
-
-                        snprintf(xluName, sizeof(xluName), "%s.xlu", path);
-                        gSPDisplayList(POLY_XLU_DISP++, RsBoat_Bakeable(xlu, xluName, colours, 0));
-                    }
+                    gSPDisplayList(POLY_XLU_DISP++, RsBoat_Bakeable(xlu, path, ".xlu", colours));
                     for (c = 0; c < copyCount; c++) {
                         if (copies[c]->lists[poses[c]][ARCHIVE_PROPS_PASS_XLU] != NULL) {
-                            char poseName[160];
-
-                            snprintf(poseName, sizeof(poseName), "%s:copy%d:pose%d.xlu", path, (int)c, (int)poses[c]);
                             gSPDisplayList(POLY_XLU_DISP++,
-                                           RsBoat_Bakeable(copies[c]->lists[poses[c]][ARCHIVE_PROPS_PASS_XLU],
-                                                           poseName, colours, 0));
+                                           RsBoat_Bakeable(copies[c]->lists[poses[c]][ARCHIVE_PROPS_PASS_XLU], path,
+                                                           " pose.xlu", colours));
                         }
                     }
                     gSPSegment(POLY_XLU_DISP++, RS_BOAT_LOOK_SEGMENT, (uintptr_t)gCullBackDList);
@@ -3860,12 +3845,7 @@ static void RsBoat_DrawLists(RsBoat* this, PlayState* play, Gfx* model, s32 fade
                     Gfx_SetupDL_25Xlu(gfxCtx);
                     gSPSegment(POLY_XLU_DISP++, RS_BOAT_LOOK_SEGMENT, (uintptr_t)partColours);
                     gSPMatrix(POLY_XLU_DISP++, partMtx, G_MTX_MODELVIEW | G_MTX_LOAD);
-                    {
-                        char xluName[160];
-
-                        snprintf(xluName, sizeof(xluName), "%s.xlu", part->list);
-                        gSPDisplayList(POLY_XLU_DISP++, RsBoat_Bakeable(partXlu, xluName, partColours, 0));
-                    }
+                    gSPDisplayList(POLY_XLU_DISP++, RsBoat_Bakeable(partXlu, part->list, ".xlu", partColours));
                     gSPSegment(POLY_XLU_DISP++, RS_BOAT_LOOK_SEGMENT, (uintptr_t)gCullBackDList);
                 }
             }
@@ -3939,7 +3919,7 @@ void RsBoat_Draw(Actor* thisx, PlayState* play) {
     // blends over the water rather than the water drawing over it or, behind its depth, leaving a hole.
     if (RsBoat_Fade(this, &passes) == 0) {
         RsBoat_DrawLists(this, play, model, 0, passes);
-        // The #338 spike's test aid (`boat copies`): the same lists again, each copy further along the world's x and z,
+        // A test aid (`boat copies`, #338): the same lists again, each copy further along the world's x and z,
         // under the actor's own matrix moved there. Drawing only: no collision, no actor, no cull of their own.
         for (s32 k = 1; k <= gRsBoatCopiesTest.count; k++) {
             FrameInterpolation_RecordOpenChild(thisx, k);
