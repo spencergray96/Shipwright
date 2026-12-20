@@ -938,6 +938,52 @@ f32 RsBoat_KindReach(s32 kind) {
     return reach;
 }
 
+f32 RsBoat_KindDrawnHalfBeam(s32 kind) {
+    static f32 sHalfWidth[RS_BOAT_KIND_COUNT];
+    static s32 sRead[RS_BOAT_KIND_COUNT];
+    const RsBoatKind* k;
+    f32 hw;
+    s32 i;
+
+    if (kind < 0 || kind >= RS_BOAT_KIND_COUNT) {
+        return 0.0f;
+    }
+    if (sRead[kind]) {
+        return sHalfWidth[kind];
+    }
+    k = &sRsBoatKinds[kind];
+    // Every list is in the kind's model space, centred on the keel line, so its own |x| is the boat's. The rudder
+    // swings about its pin: its reach from there stands for every angle it turns to.
+    hw = RsVehicleDeck_ArchiveHalfWidth(k->list);
+    if (k->rudder.list != NULL) {
+        hw = MAX(hw, fabsf(k->rudder.pin[0]) + RsVehicleDeck_ArchiveReach(k->rudder.list));
+    }
+    for (i = 0; i < RS_BOAT_MAX_FACILITIES && sRsBoatFacilities[kind][i].name != NULL; i++) {
+        const RsBoatFacility* f = &sRsBoatFacilities[kind][i];
+
+        if (f->list != NULL) {
+            hw = MAX(hw, RsVehicleDeck_ArchiveHalfWidth(f->list));
+        }
+        if (f->activeList != NULL) {
+            hw = MAX(hw, RsVehicleDeck_ArchiveHalfWidth(f->activeList));
+        }
+        if (f->part.list != NULL) {
+            hw = MAX(hw, RsVehicleDeck_ArchiveHalfWidth(f->part.list));
+        }
+        for (s32 l = 0; l < 2; l++) {
+            const char* list = l == 0 ? f->list : f->activeList;
+            const char* rest;
+
+            for (s32 c = 0; list != NULL && (rest = RsBoat_AnimRestPath(list, c)) != NULL; c++) {
+                hw = MAX(hw, RsVehicleDeck_ArchiveHalfWidth(rest));
+            }
+        }
+    }
+    sHalfWidth[kind] = hw;
+    sRead[kind] = 1;
+    return hw;
+}
+
 s32 RsBoat_FacilityPolyCount(s32 kind) {
     return (kind >= 0 && kind < RS_BOAT_KIND_COUNT && sHulls[kind].built) ? sHulls[kind].numPolys - sHulls[kind].hullPolys
                                                                            : 0;

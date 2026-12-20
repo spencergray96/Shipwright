@@ -379,6 +379,10 @@ s32 RsBoat_KindPolyCount(s32 kind);
 void RsBoat_KindCollisionMax(s32 kind, s32* polys, s32* vtx);
 // The kind's half beam (its widest station's outer half width) and half length, units: where a mooring puts it.
 f32 RsBoat_KindHalfBeam(s32 kind);
+// The kind's widest drawn half width, units: the largest |x| of every list it can draw (its model, its rudder, every
+// facility it can be fitted with, active or idle), read from its archive once. Wider than the half beam where a part
+// on the side overhangs the hull (the sloop's cannon). 0 with no archive. A mooring clears the wider of the two.
+f32 RsBoat_KindDrawnHalfBeam(s32 kind);
 f32 RsBoat_KindHalfLength(s32 kind);
 // Of those, its fitted facilities' boxes' (#288): 10 a box, 0 with none fitted that is solid.
 s32 RsBoat_FacilityPolyCount(s32 kind);

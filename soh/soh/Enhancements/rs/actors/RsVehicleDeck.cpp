@@ -333,13 +333,22 @@ extern "C" const RsVehicleDeck* RsVehicleDeck_FromArchive(const char* listPath, 
     return found->second != nullptr ? &found->second->deck : nullptr;
 }
 
-extern "C" f32 RsVehicleDeck_ArchiveReach(const char* listPath) {
+namespace {
+
+// A list's extents from its origin: how far its farthest vertex is, and its largest |x|.
+struct ArchiveExtent {
+    f32 reach = 0.0f;
+    f32 halfWidth = 0.0f;
+};
+
+const ArchiveExtent& ArchiveExtentOf(const char* listPath) {
     // By list path, once each, like the decks: read the first time it is asked for, and kept, so an archive mounted
     // after that is not seen (0 stays 0).
-    static std::map<std::string, f32> sReach;
-    auto found = sReach.find(listPath);
-    if (found == sReach.end()) {
+    static std::map<std::string, ArchiveExtent> sExtents;
+    auto found = sExtents.find(listPath);
+    if (found == sExtents.end()) {
         double reach = 0.0;
+        double halfWidth = 0.0;
         auto archives = Ship::Context::GetRawInstance()->GetResourceManager()->GetArchiveManager();
         if (archives->HasFile(listPath)) {
             // A flipbook pose list (`.../copies/<id>/rest`, `f<n>`) is not a list root: its triangles are the pose's own
@@ -363,12 +372,23 @@ extern "C" f32 RsVehicleDeck_ArchiveReach(const char* listPath) {
             for (const DeckTri& tri : tris) {
                 for (const double* v : { tri.a, tri.b, tri.c }) {
                     reach = std::max(reach, std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]));
+                    halfWidth = std::max(halfWidth, std::fabs(v[0]));
                 }
             }
         }
-        found = sReach.emplace(listPath, (f32)reach).first;
+        found = sExtents.emplace(listPath, ArchiveExtent{ (f32)reach, (f32)halfWidth }).first;
     }
     return found->second;
+}
+
+} // namespace
+
+extern "C" f32 RsVehicleDeck_ArchiveReach(const char* listPath) {
+    return ArchiveExtentOf(listPath).reach;
+}
+
+extern "C" f32 RsVehicleDeck_ArchiveHalfWidth(const char* listPath) {
+    return ArchiveExtentOf(listPath).halfWidth;
 }
 
 extern "C" const RsVehicleDeck* RsVehicleDeck_FromTris(const char* key, const f32 (*tris)[3][3], s32 count) {
