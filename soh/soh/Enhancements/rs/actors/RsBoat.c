@@ -7,6 +7,7 @@
 
 #include <math.h>
 #include <stdio.h> // snprintf, for the agent-loop markers
+#include <stdlib.h> // malloc, for the held picture materials (#339)
 #include <string.h> // strcmp, for the kinds' names; memset
 
 #include "RsBoat.h"
@@ -3652,9 +3653,9 @@ _Static_assert(sizeof(Gfx) * 2 == RS_BOAT_RECOLOUR_STRIDE, "a recolour slot is t
 // wide load block, which carries a texel count past the N64's 4096 (the interpreter keeps no TMEM limit), clamped.
 // The render tile's shift doubles the cloth's S/T, which are stored at half (RS_BOAT_SAIL_ST_SHIFT). The prim colour
 // is set only when the slot recolours: else the cloth's own stays in force. Every material the list calls after it
-// sets its own combiner and prim colour (generate_props' look_unreset).
-static Gfx* RsBoat_PictureMaterial(GraphicsContext* gfxCtx, const u8* pixels, s32 coloured, const u8 rgb[3]) {
-    Gfx* mat = Graph_Alloc(gfxCtx, 14 * sizeof(Gfx));
+// sets its own combiner and prim colour (generate_props' look_unreset). Written into `mat`, RS_BOAT_PICTURE_GFX long.
+#define RS_BOAT_PICTURE_GFX 14
+static void RsBoat_WritePictureMaterial(Gfx* mat, const u8* pixels, s32 coloured, const u8 rgb[3]) {
     Gfx* g = mat;
 
     gDPPipeSync(g++);
@@ -3678,6 +3679,78 @@ static Gfx* RsBoat_PictureMaterial(GraphicsContext* gfxCtx, const u8* pixels, s3
     gDPSetTileSize(g++, G_TX_RENDERTILE, 0, 0, (RS_BOAT_SAIL_SIZE - 1) << G_TEXTURE_IMAGE_FRAC,
                    (RS_BOAT_SAIL_SIZE - 1) << G_TEXTURE_IMAGE_FRAC);
     gSPEndDisplayList(g++);
+}
+
+// The picture materials held for the static bake (#339): one for each picture buffer and colour under it, so a boat's
+// colour table calls the same material every tick and the bake holds its copy (RigidBake_Hold). A material is
+// allocated once and never freed or rewritten: a held copy's table calls it, and a tick's display list is replayed
+// for the frames after it. The pixels it loads are not kept with it: a replaced buffer is freed kRetireFrames game
+// frames after its materials are retired (RsBoatSail.cpp), past any tick that still names them. When a picture is replaced its materials are retired (RsBoat_RetirePicture) and their slots
+// reused, each with a new allocation, so a new picture is always a new pointer and a new recording, even when its
+// buffer lands where a freed one was. Past RS_BOAT_PICTURE_HELD_PER materials for one buffer (a colour under it that
+// changes again and again) or RS_BOAT_PICTURE_HELD in all, the material is built in graph memory each tick as before,
+// and the bake refuses its table: that boat's list is interpreted, as every one with a picture was before #339.
+#define RS_BOAT_PICTURE_HELD 64
+#define RS_BOAT_PICTURE_HELD_PER 16
+
+typedef struct {
+    const u8* pixels; // NULL: a free slot
+    s32 coloured;
+    u8 rgb[3];
+    Gfx* mat;
+} RsBoatHeldPicture;
+
+static RsBoatHeldPicture sHeldPictures[RS_BOAT_PICTURE_HELD];
+
+void RsBoat_RetirePicture(const u8* pixels) {
+    for (s32 i = 0; i < RS_BOAT_PICTURE_HELD; i++) {
+        if (pixels != NULL && sHeldPictures[i].pixels == pixels) {
+            RigidBake_Retire(sHeldPictures[i].mat);
+            sHeldPictures[i].pixels = NULL;
+            sHeldPictures[i].mat = NULL; // left allocated: the retired copies' tables still name it
+        }
+    }
+}
+
+static Gfx* RsBoat_PictureMaterial(GraphicsContext* gfxCtx, const u8* pixels, s32 coloured, const u8 rgb[3]) {
+    s32 slot = -1;
+    s32 forPixels = 0;
+    Gfx* mat = NULL;
+
+    for (s32 i = 0; i < RS_BOAT_PICTURE_HELD; i++) {
+        RsBoatHeldPicture* h = &sHeldPictures[i];
+
+        if (h->pixels == NULL) {
+            slot = slot < 0 ? i : slot;
+            continue;
+        }
+        if (h->pixels != pixels) {
+            continue;
+        }
+        forPixels++;
+        // The colour counts only when the slot recolours: else the material carries none.
+        if (h->coloured == coloured &&
+            (!coloured || (h->rgb[0] == rgb[0] && h->rgb[1] == rgb[1] && h->rgb[2] == rgb[2]))) {
+            return h->mat;
+        }
+    }
+    if (slot >= 0 && forPixels < RS_BOAT_PICTURE_HELD_PER && RigidBake_IsOn()) {
+        mat = malloc(RS_BOAT_PICTURE_GFX * sizeof(Gfx));
+    }
+    if (mat == NULL) {
+        // Past a cap, the bake off, or no memory: this tick's own, which the bake refuses to hold.
+        mat = Graph_Alloc(gfxCtx, RS_BOAT_PICTURE_GFX * sizeof(Gfx));
+        RsBoat_WritePictureMaterial(mat, pixels, coloured, rgb);
+        return mat;
+    }
+    RsBoat_WritePictureMaterial(mat, pixels, coloured, rgb);
+    sHeldPictures[slot].pixels = pixels;
+    sHeldPictures[slot].coloured = coloured;
+    sHeldPictures[slot].rgb[0] = coloured ? rgb[0] : 0;
+    sHeldPictures[slot].rgb[1] = coloured ? rgb[1] : 0;
+    sHeldPictures[slot].rgb[2] = coloured ? rgb[2] : 0;
+    sHeldPictures[slot].mat = mat;
+    RigidBake_Hold(mat);
     return mat;
 }
 

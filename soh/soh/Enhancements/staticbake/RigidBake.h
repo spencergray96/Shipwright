@@ -10,7 +10,8 @@
 //
 // What it cannot hold is a list that reaches something per-frame through a segment: the recorder refuses any G_DL,
 // G_VTX or G_SETTIMG through a segment, since a recording would freeze one frame of it. A boat's list calls its
-// fit-out's colours that way (RS_BOAT_LOOK_SEGMENT, one slot a material). RigidBake_List takes that segment's table
+// fit-out's colours that way (RS_BOAT_LOOK_SEGMENT, one slot a material, or a call to a held picture material:
+// RigidBake_Hold). RigidBake_List takes that segment's table
 // as well and hands back a copy of the list with every call through the segment pointed at a held copy of the table.
 // The copy is keyed by the table's bytes, so the same colours find the same baked copy every tick, and a fit-out
 // change is a new copy and one interpreted recording, never a stale picture.
@@ -47,6 +48,17 @@ void RigidBake_SetOn(s32 on);
 // as ".xlu") are for the report only, joined when a copy is made: nothing is formatted on a draw that finds its copy.
 Gfx* RigidBake_List(Gfx* list, u32 length, const char* name, const char* detail, u8 segment, const Gfx* table,
                     u32 tableCount);
+
+// A list a table slot may call (sturdy-bassoon#339): a boat's sail picture material. A table is otherwise refused
+// when a slot calls a list, since a list built in the frame's graph memory is gone next tick. Holding one is the
+// caller's promise that its address stays that list, unchanged, until RigidBake_Retire: the caller must never free
+// it or write into it, as a tick's display list is replayed for frames after it. The table's bytes carry the
+// pointer, so a different material is a different held copy, recorded once.
+void RigidBake_Hold(const Gfx* callee);
+// The held list will not be called again (its picture was reimported). Every held copy whose table calls it is
+// retired: dropped from the bake, which frees its GPU buffer and its texture, never matched again, and no longer
+// counted against the cap on copies a list. Its memory is kept, as every copy's is.
+void RigidBake_Retire(const Gfx* callee);
 
 #ifdef __cplusplus
 }

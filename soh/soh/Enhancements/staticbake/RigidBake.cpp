@@ -2,11 +2,13 @@
 
 #include "RigidBake.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <map>
 #include <memory>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 #include <fast/StaticMeshCache.h>
@@ -42,19 +44,26 @@ struct Bound {
     std::vector<Gfx> list;    // empty when refused
     const char* refusal = nullptr; // a literal: why this table, or past the cap every new one, stays interpreted
     bool catchAll = false;    // matches any table: the list is past kMaxVariants
+    bool retired = false;     // its table calls a retired list (RigidBake_Retire): never matched, never counted
     uint64_t draws = 0;
 };
 
 bool sOn = true;
 std::map<const Gfx*, std::vector<std::unique_ptr<Bound>>> sBound;
+// The lists a table slot may call (RigidBake_Hold): a sail's picture material, held by its caller (#339).
+std::unordered_set<const Gfx*> sHeldCallees;
+uint32_t sRetiredCopies = 0;
 
-// Why a table cannot be held, or nullptr. Only colour and no-op slots: a slot that calls another list (a sail's
-// picture material, built in the frame's graph memory each tick) would be a pointer the copy outlives.
+// Why a table cannot be held, or nullptr. Only colour and no-op slots, and calls to held lists: a slot that calls
+// any other list (a picture material built in the frame's graph memory) would be a pointer the copy outlives.
 const char* TableRefusal(const Gfx* table, u32 count) {
     for (u32 i = 0; i < count; i++) {
         const uint8_t op = Op(table[i]);
         if (op == kOpDl) {
-            return "its segment table calls another list (a picture material built each tick)";
+            if (sHeldCallees.count((const Gfx*)table[i].words.w1) != 0) {
+                continue;
+            }
+            return "its segment table calls a list it does not hold (a picture material built each tick)";
         }
         if (op != kOpNoop && op != kOpPipeSync && op != kOpPrimColor && op != kOpEnvColor && op != kOpEndDl) {
             return "its segment table holds a command a held copy cannot vouch for";
@@ -118,7 +127,12 @@ extern "C" Gfx* RigidBake_List(Gfx* list, u32 length, const char* name, const ch
     }
     auto& variants = sBound[list];
     Bound* found = nullptr;
+    size_t live = 0;
     for (auto& v : variants) {
+        if (v->retired) {
+            continue;
+        }
+        live++;
         if (v->catchAll || (v->table.size() == tableCount &&
                             (tableCount == 0 || memcmp(v->table.data(), table, tableCount * sizeof(Gfx)) == 0))) {
             found = v.get();
@@ -129,7 +143,7 @@ extern "C" Gfx* RigidBake_List(Gfx* list, u32 length, const char* name, const ch
         // A table not seen before: a copy, or a refusal remembered. Only here is anything formatted or allocated.
         const std::string full = std::string(name != nullptr ? name : "?") + (detail != nullptr ? detail : "");
         const char* why = length == 0 ? "its length is unknown" : TableRefusal(table, tableCount);
-        const bool past = why == nullptr && variants.size() >= kMaxVariants;
+        const bool past = why == nullptr && live >= kMaxVariants;
         if (past) {
             why = "its colour table changed more often than the held copies allow: every new one is interpreted";
         }
@@ -157,6 +171,49 @@ extern "C" Gfx* RigidBake_List(Gfx* list, u32 length, const char* name, const ch
     return found->list.data();
 }
 
+extern "C" void RigidBake_Hold(const Gfx* callee) {
+    if (callee != nullptr) {
+        sHeldCallees.insert(callee);
+    }
+}
+
+extern "C" void RigidBake_Retire(const Gfx* callee) {
+    if (callee == nullptr || sHeldCallees.erase(callee) == 0) {
+        return;
+    }
+    for (auto& kv : sBound) {
+        bool retiredHere = false;
+        for (auto& v : kv.second) {
+            if (v->retired || v->catchAll) {
+                continue;
+            }
+            const bool calls = std::any_of(v->table.begin(), v->table.end(), [callee](const Gfx& g) {
+                return Op(g) == kOpDl && (const Gfx*)g.words.w1 == callee;
+            });
+            if (!calls) {
+                continue;
+            }
+            v->retired = true;
+            retiredHere = true;
+            sRetiredCopies++;
+            if (!v->list.empty()) {
+                // Its buffer and its texture (a 1024-square picture is 4 MB) go now. A tick's display list still
+                // replaying the copy finds it unregistered and interprets it: the copy, its table and the material are
+                // never freed, and the caller keeps the pixels past that tick (RsBoatSail's kRetireFrames). Called
+                // between frames, never mid-draw, so the bake is never recording the copy when it is forgotten.
+                Fast::StaticBakeForget(v->list.data());
+            }
+        }
+        // A list that went past the cap refused every new table under one catch-all. A retire frees room under the
+        // cap, so the catch-all goes too: else a reimported picture would stay interpreted for the session.
+        for (auto& v : kv.second) {
+            if (retiredHere && v->catchAll && !v->retired) {
+                v->retired = true;
+            }
+        }
+    }
+}
+
 void RigidBake_Report(std::vector<std::string>& lines) {
     uint32_t held = 0, baked = 0, rejected = 0, unbaked = 0;
     std::vector<std::string> rows;
@@ -164,6 +221,9 @@ void RigidBake_Report(std::vector<std::string>& lines) {
     for (const auto& kv : sBound) {
         int k = 0;
         for (const auto& v : kv.second) {
+            if (v->retired) {
+                continue;
+            }
             if (v->refusal != nullptr) {
                 Addf(refusals, "op=rigid refused=%s draws=%llu reason=\"%s\"", v->name.c_str(),
                      (unsigned long long)v->draws, v->refusal);
@@ -182,8 +242,10 @@ void RigidBake_Report(std::vector<std::string>& lines) {
                  e.rejectReason != nullptr ? e.rejectReason : "-");
         }
     }
-    Addf(lines, "op=rigid result=ok on=%d held=%u baked=%u rejected=%u unbaked=%u refused=%u faded=%llu", sOn ? 1 : 0,
-         held, baked, rejected, unbaked, (uint32_t)refusals.size(),
+    Addf(lines, "op=rigid result=ok on=%d held=%u baked=%u rejected=%u unbaked=%u refused=%u retired=%u callees=%u "
+         "faded=%llu",
+         sOn ? 1 : 0, held, baked, rejected, unbaked, (uint32_t)refusals.size(), sRetiredCopies,
+         (uint32_t)sHeldCallees.size(),
          (unsigned long long)Fast::StaticBakeGetFadedIntercepts());
     lines.insert(lines.end(), rows.begin(), rows.end());
     lines.insert(lines.end(), refusals.begin(), refusals.end());
