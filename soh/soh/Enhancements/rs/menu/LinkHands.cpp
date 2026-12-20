@@ -383,8 +383,14 @@ static bool UpperTwoSided() {
     return CVarGetInteger(CVAR_RS_HAND("C.UpperTwoSided"), 0) != 0;
 }
 static const Gfx kNoCullDL[] = { gsSPClearGeometryMode(G_CULL_BACK | G_CULL_FRONT), gsSPEndDisplayList() };
+// The child's own reach (#317, owner 2026-12-19: "it looks fine" with both of his arms at their model's own length).
+// The adult keeps REACH; the child's arm leaves the screen mid-turn short, closed by THE SLEEVE'S SHOULDER END.
+constexpr float kDefaultReachChild = 1.0f;
+static const char* ReachKey() {
+    return HandSet() == 1 ? CVAR_RS_HAND("ReachChild") : CVAR_RS_HAND("Reach");
+}
 static float Reach() {
-    return std::max(0.1f, CVarGetFloat(CVAR_RS_HAND("Reach"), kDefaultReach));
+    return std::max(0.1f, CVarGetFloat(ReachKey(), HandSet() == 1 ? kDefaultReachChild : kDefaultReach));
 }
 static bool Occlude() {
     return CVarGetInteger(CVAR_RS_HAND("Occlude"), 1) != 0;
@@ -404,7 +410,9 @@ static float Paper() {
 // is not a culled or missing face - the meshes are the near (detailed) lists, and `upper off` shows the forearm's own
 // taper. So the child's forearm is stretched along its own axis about the wrist, and its elbow goes off screen; 1.3
 // still left a notch, 1.6 none, 2 read as a pole. The adult reads 1, a no-op. `menu hand forereach <k>` (the drawn age's).
-constexpr float kDefaultForeReachChild = 1.6f;
+// Owner 2026-12-16/19: stretched, the arm looked "stretched to hell for the turn"; at 1, with the sleeve closed at both
+// ends (THE SLEEVE'S SHOULDER END, and the child's sleeve trims folding the elbow point flat), "it looks fine".
+constexpr float kDefaultForeReachChild = 1.0f;
 static const char* ForeReachKey() {
     return HandSet() == 1 ? CVAR_RS_HAND("ForeReachChild") : CVAR_RS_HAND("ForeReachAdult");
 }
@@ -425,8 +433,14 @@ static float SideReach(int32_t side, const char* field, float shared, float lo, 
     std::snprintf(name, sizeof(name), CVAR_RS_HAND("C.%s.%s"), kSideKey[side], field);
     return std::clamp(CVarGetFloat(name, shared), lo, hi);
 }
+// The child's own girth (#317, owner 2026-12-19): 1, no scaling of his arm at all, with the arm behind the hand
+// keeping the wrist seam to the hand's outline. The adult keeps GIRTH.
+constexpr float kDefaultGirthChild = 1.0f;
+static const char* GirthKey() {
+    return HandSet() == 1 ? CVAR_RS_HAND("GirthChild") : CVAR_RS_HAND("Girth");
+}
 static float Girth() {
-    return std::clamp(CVarGetFloat(CVAR_RS_HAND("Girth"), kDefaultGirth), 0.5f, 2.0f);
+    return std::clamp(CVarGetFloat(GirthKey(), HandSet() == 1 ? kDefaultGirthChild : kDefaultGirth), 0.5f, 2.0f);
 }
 // THE ARM BEHIND THE HAND (the child, owner live looks 2026-12-10 and 2026-12-11: "the hand always rendering over the
 // forearm"). With THE HEEL in front, which of the heel and the cuff's end is on top along the wrist seam was a depth
@@ -968,6 +982,12 @@ static const RsListVerts& ListVerts(const Gfx* list) {
 // The trim pulls that one vertex in to its neighbours' depth, in a COPY of the list with its own vertex arrays: the
 // game's own data is shared with Link in the world and is never written. A row is a set, a side, the vertex as the
 // list has it and where it goes. `menu hand trim off` draws the lists untouched, for an A/B.
+//
+// The child's rows fold the point flat instead (#317, owner 2026-12-19: "the little slivers of green tunic that point
+// out oddly" at the flat rest and the first ticks of the close). Pulled in to +-160 only, with his arms at their own
+// length, the flap stood just proud of the forearm's edge at the elbow and showed as a thin green spike on each side of
+// it there. Moved instead onto the middle of the sleeve's rim beside it, (476, 18, +-158), the flap lies flat in the
+// rim: at the rest only the sleeve's own edge shows at the bottom, and the turn is unchanged (run record, image 37).
 struct RsVertexTrim {
     int32_t set;  // 0 adult, 1 child
     int32_t side; // 0 left, 1 right
@@ -977,8 +997,8 @@ struct RsVertexTrim {
 static const RsVertexTrim kSleeveTrims[] = {
     { 0, 0, { 702, 10, 408 }, { 702, 10, 250 } },
     { 0, 1, { 702, 10, -408 }, { 702, 10, -250 } },
-    { 1, 0, { 567, 10, 302 }, { 567, 10, 160 } },
-    { 1, 1, { 567, 10, -303 }, { 567, 10, -160 } },
+    { 1, 0, { 567, 10, 302 }, { 476, 18, 158 } },
+    { 1, 1, { 567, 10, -303 }, { 476, 18, -158 } },
 };
 
 struct RsTrimmedList {
@@ -1049,10 +1069,12 @@ static const Gfx* TrimmedList(const Gfx* source, int32_t set, int32_t side, int3
 // (slot 17, `menu hand mesh`). With no chest drawn, those triangles fan out to where his body would be - the flat green
 // flap. Capped, the torso's vertices are drawn under the upper arm's own matrix instead and all sit on one point on the
 // arm's axis, `depth` model units past the ring's centre toward the shoulder: the same triangles close the sleeve into
-// a rounded end. A copy of the list, as the trims are; the game's own data is never written. Child only, off by
-// default (an experiment for the owner's review). `menu hand sleevecap <depth>|off`.
+// a rounded end. A copy of the list, as the trims are; the game's own data is never written. Child only. 100 is a
+// point, 200 a blunt sleeve end (the default, owner 2026-12-19), 300-400 a spike. `menu hand sleevecap <depth>|off|
+// default`.
+constexpr float kDefaultSleeveCap = 200.0f;
 static float SleeveCapDepth() {
-    return CVarGetFloat(CVAR_RS_HAND("C.SleeveCap"), -1.0f);
+    return CVarGetFloat(CVAR_RS_HAND("C.SleeveCap"), kDefaultSleeveCap);
 }
 struct RsCappedList {
     std::vector<Gfx> gfx;
@@ -2287,6 +2309,7 @@ void ClearAll() {
                               CVAR_RS_HAND("Occlude"), CVAR_RS_HAND("Paper"), CVAR_RS_HAND("Trim"),
                               CVAR_RS_HAND("Cut"), CVAR_RS_HAND("Reach"), CVAR_RS_HAND("Overlap"), CVAR_RS_HAND("Girth"),
                               CVAR_RS_HAND("ForeReachAdult"), CVAR_RS_HAND("ForeReachChild"), CVAR_RS_HAND("HeelYChild"),
+                              CVAR_RS_HAND("ReachChild"), CVAR_RS_HAND("GirthChild"),
                               CVAR_RS_HAND("OverlapChild"), CVAR_RS_HAND("ArmBackAdult"), CVAR_RS_HAND("ArmBackChild"),
                               CVAR_RS_HAND("Roll"), CVAR_RS_HAND("Thumb"),
                               CVAR_RS_HAND("Fingers"), CVAR_RS_HAND("Skip"),
@@ -2399,6 +2422,8 @@ int32_t RsLinkHands_Console(const std::vector<std::string>& args, std::vector<st
     if (verb == "sleevecap" && args.size() == 2) {
         float v = 0.0f;
         if (args[1] == "off") {
+            CVarSetFloat(CVAR_RS_HAND("C.SleeveCap"), -1.0f);
+        } else if (args[1] == "default") {
             CVarClear(CVAR_RS_HAND("C.SleeveCap"));
         } else if (!ParseFloat(args[1], &v) || v < 0.0f || v > 2000.0f) {
             Addl(lines, "sleevecap", 1, "not_a_depth");
@@ -2571,7 +2596,7 @@ int32_t RsLinkHands_Console(const std::vector<std::string>& args, std::vector<st
             Addl(lines, "reach", 1, "not_a_reach");
             return 1;
         }
-        CVarSetFloat(CVAR_RS_HAND("Reach"), v);
+        CVarSetFloat(ReachKey(), v); // the drawn age's own
         Addl(lines, "reach", 0, nullptr);
         return 0;
     }
@@ -2814,7 +2839,7 @@ int32_t RsLinkHands_Console(const std::vector<std::string>& args, std::vector<st
             Addl(lines, "girth", 1, "not_a_girth");
             return 1;
         }
-        CVarSetFloat(CVAR_RS_HAND("Girth"), v);
+        CVarSetFloat(GirthKey(), v); // the drawn age's own
         Addl(lines, "girth", 0, nullptr);
         return 0;
     }
