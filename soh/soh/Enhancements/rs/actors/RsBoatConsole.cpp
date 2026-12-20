@@ -43,7 +43,7 @@ using ConsoleSink::Addf;
     "lakelevel [full|drained] | cam [on|off|default] | cam height|dist|ease <n> | hud [on|off] | "             \
     "climb [hop|hands] | kind [skiff|sloop|raft] | tune [default] | tune <knob> <value> | wake [default|reset] | "  \
     "wake slots [<n>|default] | "                                                                                   \
-    "wake <knob> <value> | contact [<idx>] | still [on|off] | cull [on|off] | catcher [idle|active [<kind>]] | "      "fade <0-255>|off [both|depth|colour] | sinkfade [on|off] | "                                                     "shadow [feet|circle|draped|default|reset] | "                                                                      "shadow size <n> | shadow anchor [auto|hull|link] | shadow trace | clear | " RS_BOAT_FIT_GRAMMAR " | "             RS_BOAT_DOCK_GRAMMAR     " | " RS_BOAT_HEALTH_GRAMMAR " | " RS_BOAT_HAZARD_GRAMMAR
+    "wake <knob> <value> | contact [<idx>] | still [on|off] | cull [on|off] | catcher [idle|active [<kind>]] | "      "fade <0-255>|off [both|depth|colour] | sinkfade [on|off] | copies [<n> [<dx> <dz>]|off] | "                                                     "shadow [feet|circle|draped|default|reset] | "                                                                      "shadow size <n> | shadow anchor [auto|hull|link] | shadow trace | clear | " RS_BOAT_FIT_GRAMMAR " | "             RS_BOAT_DOCK_GRAMMAR     " | " RS_BOAT_HEALTH_GRAMMAR " | " RS_BOAT_HAZARD_GRAMMAR
 
 const char* kUsage = "op=usage result=error usage=\"boat " RS_BOAT_GRAMMAR "\"";
 
@@ -459,6 +459,39 @@ int32_t Fade(const std::vector<std::string>& args, std::vector<std::string>& lin
         gRsBoatFadeTest.passes = passes;
     }
     Addf(lines, "op=fade result=ok amount=%d passes=%s", (int)gRsBoatFadeTest.amount, kPasses[gRsBoatFadeTest.passes]);
+    return 0;
+}
+
+// `boat copies [<n> [<dx> <dz>]]` (#338): each boat drawn n more times, dx dz world units apart, with no
+// collision. A test aid for timing many boats in view, not saved; 0 or `off` takes them away.
+int32_t Copies(const std::vector<std::string>& args, std::vector<std::string>& lines) {
+    if (args.size() == 2 && args[1] == "off") {
+        gRsBoatCopiesTest.count = 0;
+    } else if (args.size() == 2 || args.size() == 4) {
+        char* end = nullptr;
+        const long n = std::strtol(args[1].c_str(), &end, 10);
+        if (end == args[1].c_str() || *end != '\0' || n < 0 || n > 64) {
+            lines.push_back(kUsage);
+            return 1;
+        }
+        float d[2] = { gRsBoatCopiesTest.dx, gRsBoatCopiesTest.dz };
+        for (size_t i = 0; args.size() == 4 && i < 2; i++) {
+            char* dEnd = nullptr;
+            d[i] = std::strtof(args[2 + i].c_str(), &dEnd);
+            if (dEnd == args[2 + i].c_str() || *dEnd != '\0' || !std::isfinite(d[i])) {
+                lines.push_back(kUsage);
+                return 1;
+            }
+        }
+        gRsBoatCopiesTest.count = (s32)n;
+        gRsBoatCopiesTest.dx = d[0];
+        gRsBoatCopiesTest.dz = d[1];
+    } else if (args.size() != 1) {
+        lines.push_back(kUsage);
+        return 1;
+    }
+    Addf(lines, "op=copies result=ok count=%d dx=%.1f dz=%.1f", (int)gRsBoatCopiesTest.count, gRsBoatCopiesTest.dx,
+         gRsBoatCopiesTest.dz);
     return 0;
 }
 
@@ -912,6 +945,9 @@ int32_t RsBoatConsole_Run(const std::vector<std::string>& args, std::vector<std:
     if (sub == "sinkfade") {
         return SinkFade(args, lines);
     }
+    if (sub == "copies") {
+        return Copies(args, lines);
+    }
     if (sub == "still") {
         return Still(args, lines);
     }
@@ -1040,7 +1076,8 @@ const ConsoleSink::Command rsBoatCommand(
     "what each boat is fitted for, puts a square of one down round Link for this visit (add, clear), and tunes a "
     "kind's slowdown and hits (saved; default puts the row back).",
     { { "list|spawn|probe|water|board|helm|drive|lakehylia|lakelevel|cam|hud|kind|tune|wake|contact|still|cull|shadow|"
-        "clear|fade|sinkfade|fitout|upgrades|build|grant|look|own|fit|where|docks|stow|place|takeout|putaway|fetch|"
+        "clear|fade|sinkfade|copies|fitout|upgrades|build|grant|look|own|fit|where|docks|stow|place|takeout|"
+        "putaway|fetch|"
         "repair|hp|"
         "damage|capsize|heart|hazard|catcher",
         Ship::ArgumentType::TEXT },
@@ -1126,6 +1163,9 @@ fade                              draw every boat faded, as one sinking
     depth                         the depth pass alone
     colour                        the faded colour alone
   off                             draw them whole again
+copies                            draw each boat again, no collision (#338)
+  <n>                             how many more, then dx dz apart
+  off                             take them away
 sinkfade                          how a capsized boat goes down
   on                              a short drop that fades out
   off                             sinks through the bed (the default)

@@ -22,6 +22,7 @@
 #include "soh/Enhancements/rs/swim/SwimStamina.h"
 #include "soh/OTRGlobals.h" // OTRGetAspectRatio: the draw cull's sides (#293)
 #include "RsAnimProp.h" // the flipbook clock a facility's poses are picked by (#291)
+#include "soh/Enhancements/staticbake/RigidBake.h" // boats through the static bake (#338)
 
 void RsBoat_Init(Actor* thisx, PlayState* play);
 void RsBoat_Destroy(Actor* thisx, PlayState* play);
@@ -935,6 +936,52 @@ f32 RsBoat_KindReach(s32 kind) {
     }
     sReach[kind] = reach;
     return reach;
+}
+
+f32 RsBoat_KindDrawnHalfBeam(s32 kind) {
+    static f32 sHalfWidth[RS_BOAT_KIND_COUNT];
+    static s32 sRead[RS_BOAT_KIND_COUNT];
+    const RsBoatKind* k;
+    f32 hw;
+    s32 i;
+
+    if (kind < 0 || kind >= RS_BOAT_KIND_COUNT) {
+        return 0.0f;
+    }
+    if (sRead[kind]) {
+        return sHalfWidth[kind];
+    }
+    k = &sRsBoatKinds[kind];
+    // Every list is in the kind's model space, centred on the keel line, so its own |x| is the boat's. The rudder
+    // swings about its pin: its reach from there stands for every angle it turns to.
+    hw = RsVehicleDeck_ArchiveHalfWidth(k->list);
+    if (k->rudder.list != NULL) {
+        hw = MAX(hw, fabsf(k->rudder.pin[0]) + RsVehicleDeck_ArchiveReach(k->rudder.list));
+    }
+    for (i = 0; i < RS_BOAT_MAX_FACILITIES && sRsBoatFacilities[kind][i].name != NULL; i++) {
+        const RsBoatFacility* f = &sRsBoatFacilities[kind][i];
+
+        if (f->list != NULL) {
+            hw = MAX(hw, RsVehicleDeck_ArchiveHalfWidth(f->list));
+        }
+        if (f->activeList != NULL) {
+            hw = MAX(hw, RsVehicleDeck_ArchiveHalfWidth(f->activeList));
+        }
+        if (f->part.list != NULL) {
+            hw = MAX(hw, RsVehicleDeck_ArchiveHalfWidth(f->part.list));
+        }
+        for (s32 l = 0; l < 2; l++) {
+            const char* list = l == 0 ? f->list : f->activeList;
+            const char* rest;
+
+            for (s32 c = 0; list != NULL && (rest = RsBoat_AnimRestPath(list, c)) != NULL; c++) {
+                hw = MAX(hw, RsVehicleDeck_ArchiveHalfWidth(rest));
+            }
+        }
+    }
+    sHalfWidth[kind] = hw;
+    sRead[kind] = 1;
+    return hw;
 }
 
 s32 RsBoat_FacilityPolyCount(s32 kind) {
@@ -2656,6 +2703,7 @@ s32 RsBoat_ShotLineTest(PlayState* play, Vec3f* from, Vec3f* to, Vec3f* result, 
 
 s32 gRsBoatStill = 0;
 RsBoatFadeTest gRsBoatFadeTest = { 0, RS_BOAT_FADE_BOTH };
+RsBoatCopiesTest gRsBoatCopiesTest = { 0, 0.0f, 0.0f };
 s32 gRsBoatCull = 1;
 
 s32 RsBoat_WallLean(PlayState* play, const Player* player, s32 vanilla) {
@@ -3676,6 +3724,17 @@ static Gfx* RsBoat_RecolourList(GraphicsContext* gfxCtx, s32 kind, const RsBoatR
     return list;
 }
 
+// What to draw for one of the boat's lists (#338), `colours` in RS_BOAT_LOOK_SEGMENT: the static bake's held copy of
+// it (RigidBake.h), or the list itself with `staticbake rigid off`. A faded draw takes the copy too: the bake
+// interprets any list drawn under a gSPFade. `detail` is a literal for the report (".xlu", " pose").
+static Gfx* RsBoat_Bakeable(Gfx* list, const char* path, const char* detail, Gfx* colours) {
+    if (list == NULL || list == gEmptyDL) {
+        return list;
+    }
+    return RigidBake_List(list, RsBoat_ListLength(list), path, detail, RS_BOAT_LOOK_SEGMENT, colours,
+                          RS_BOAT_RECOLOUR_MAX_SLOTS * RS_BOAT_RECOLOUR_STRIDE / sizeof(Gfx));
+}
+
 // The boat's own lists - hull, rudder, fitted facilities - under the matrix already set: once, opaque, or faded
 // (`fade` > 0, gSPFade) in the translucent pass, twice: a depth pass, then the faded colour where it matches, so a
 // faded hull shows its outside rather than its insides through it. `passes` keeps one of the two alone (`boat fade`).
@@ -3701,9 +3760,10 @@ static void RsBoat_DrawLists(RsBoat* this, PlayState* play, Gfx* model, s32 fade
             // The fit-out's colours (sturdy-bassoon#283): the kind's list calls a slot of this segment straight after
             // each material its tiers or the sail pattern recolour (the `tiers` and `look` in
             // rs_boat_<kind>_props.json).
-            gSPSegment((*dl)++, RS_BOAT_LOOK_SEGMENT,
-                       (uintptr_t)RsBoat_RecolourList(gfxCtx, this->kind,
-                                                      RsBoat_Recolour(this->kind, sRsBoatKinds[this->kind].list)));
+            Gfx* colours = RsBoat_RecolourList(gfxCtx, this->kind,
+                                               RsBoat_Recolour(this->kind, sRsBoatKinds[this->kind].list));
+
+            gSPSegment((*dl)++, RS_BOAT_LOOK_SEGMENT, (uintptr_t)colours);
 
             // The kind's model, in its own model space: its floor on the deck, centred on the collision. Its list
             // carries its own materials (lit, RS's base colours as prim colours), so the state is set up again
@@ -3711,7 +3771,7 @@ static void RsBoat_DrawLists(RsBoat* this, PlayState* play, Gfx* model, s32 fade
             Matrix_Push();
             Matrix_Translate(0.0f, sRsBoatKinds[this->kind].modelY, sRsBoatKinds[this->kind].modelZ, MTXMODE_APPLY);
             gSPMatrix((*dl)++, MATRIX_NEWMTX(gfxCtx), G_MTX_MODELVIEW | G_MTX_LOAD);
-            gSPDisplayList((*dl)++, model);
+            gSPDisplayList((*dl)++, RsBoat_Bakeable(model, sRsBoatKinds[this->kind].list, NULL, colours));
             Matrix_Pop();
             RsBoat_SetupDL(gfxCtx, fade);
         }
@@ -3721,9 +3781,11 @@ static void RsBoat_DrawLists(RsBoat* this, PlayState* play, Gfx* model, s32 fade
 
             if (rudderModel != NULL) {
                 // The rudder is the helm's: its own list's slots, coloured by the helm's tier.
-                gSPSegment((*dl)++, RS_BOAT_LOOK_SEGMENT,
-                           (uintptr_t)RsBoat_RecolourList(gfxCtx, this->kind,
-                                                          RsBoat_Recolour(this->kind, rudder->list)));
+                Gfx* rudderColours =
+                    RsBoat_RecolourList(gfxCtx, this->kind, RsBoat_Recolour(this->kind, rudder->list));
+
+                gSPSegment((*dl)++, RS_BOAT_LOOK_SEGMENT, (uintptr_t)rudderColours);
+                rudderModel = RsBoat_Bakeable(rudderModel, rudder->list, NULL, rudderColours);
                 Matrix_Push();
                 Matrix_Translate(rudder->pin[0], sRsBoatKinds[this->kind].modelY + rudder->pin[1],
                                  sRsBoatKinds[this->kind].modelZ + rudder->pin[2], MTXMODE_APPLY);
@@ -3776,9 +3838,10 @@ static void RsBoat_DrawLists(RsBoat* this, PlayState* play, Gfx* model, s32 fade
                 Matrix_Pop();
                 gSPSegment((*dl)++, RS_BOAT_LOOK_SEGMENT, (uintptr_t)colours);
                 gSPMatrix((*dl)++, mtx, G_MTX_MODELVIEW | G_MTX_LOAD);
-                gSPDisplayList((*dl)++, list);
+                gSPDisplayList((*dl)++, RsBoat_Bakeable(list, path, NULL, colours));
                 for (c = 0; c < copyCount; c++) {
-                    gSPDisplayList((*dl)++, copies[c]->lists[poses[c]][ARCHIVE_PROPS_PASS_OPA]);
+                    gSPDisplayList((*dl)++, RsBoat_Bakeable(copies[c]->lists[poses[c]][ARCHIVE_PROPS_PASS_OPA], path,
+                                                            " pose", colours));
                 }
                 RsBoat_SetupDL(gfxCtx, fade);
                 // Its moving part (#291), turned about its pivot under a matrix of its own, in its own list's colours.
@@ -3798,7 +3861,7 @@ static void RsBoat_DrawLists(RsBoat* this, PlayState* play, Gfx* model, s32 fade
                     Matrix_Pop();
                     gSPSegment((*dl)++, RS_BOAT_LOOK_SEGMENT, (uintptr_t)partColours);
                     gSPMatrix((*dl)++, partMtx, G_MTX_MODELVIEW | G_MTX_LOAD);
-                    gSPDisplayList((*dl)++, partList);
+                    gSPDisplayList((*dl)++, RsBoat_Bakeable(partList, part->list, NULL, partColours));
                     RsBoat_SetupDL(gfxCtx, fade);
                 }
                 // A facility's translucent faces are not the constant-1 alpha a fade takes: they go as the hull sinks.
@@ -3814,10 +3877,12 @@ static void RsBoat_DrawLists(RsBoat* this, PlayState* play, Gfx* model, s32 fade
                     Gfx_SetupDL_25Xlu(gfxCtx);
                     gSPSegment(POLY_XLU_DISP++, RS_BOAT_LOOK_SEGMENT, (uintptr_t)colours);
                     gSPMatrix(POLY_XLU_DISP++, mtx, G_MTX_MODELVIEW | G_MTX_LOAD);
-                    gSPDisplayList(POLY_XLU_DISP++, xlu);
+                    gSPDisplayList(POLY_XLU_DISP++, RsBoat_Bakeable(xlu, path, ".xlu", colours));
                     for (c = 0; c < copyCount; c++) {
                         if (copies[c]->lists[poses[c]][ARCHIVE_PROPS_PASS_XLU] != NULL) {
-                            gSPDisplayList(POLY_XLU_DISP++, copies[c]->lists[poses[c]][ARCHIVE_PROPS_PASS_XLU]);
+                            gSPDisplayList(POLY_XLU_DISP++,
+                                           RsBoat_Bakeable(copies[c]->lists[poses[c]][ARCHIVE_PROPS_PASS_XLU], path,
+                                                           " pose.xlu", colours));
                         }
                     }
                     gSPSegment(POLY_XLU_DISP++, RS_BOAT_LOOK_SEGMENT, (uintptr_t)gCullBackDList);
@@ -3826,7 +3891,7 @@ static void RsBoat_DrawLists(RsBoat* this, PlayState* play, Gfx* model, s32 fade
                     Gfx_SetupDL_25Xlu(gfxCtx);
                     gSPSegment(POLY_XLU_DISP++, RS_BOAT_LOOK_SEGMENT, (uintptr_t)partColours);
                     gSPMatrix(POLY_XLU_DISP++, partMtx, G_MTX_MODELVIEW | G_MTX_LOAD);
-                    gSPDisplayList(POLY_XLU_DISP++, partXlu);
+                    gSPDisplayList(POLY_XLU_DISP++, RsBoat_Bakeable(partXlu, part->list, ".xlu", partColours));
                     gSPSegment(POLY_XLU_DISP++, RS_BOAT_LOOK_SEGMENT, (uintptr_t)gCullBackDList);
                 }
             }
@@ -3900,6 +3965,19 @@ void RsBoat_Draw(Actor* thisx, PlayState* play) {
     // blends over the water rather than the water drawing over it or, behind its depth, leaving a hole.
     if (RsBoat_Fade(this, &passes) == 0) {
         RsBoat_DrawLists(this, play, model, 0, passes);
+        // A test aid (`boat copies`, #338): the same lists again, each copy further along the world's x and z,
+        // under the actor's own matrix moved there. Drawing only: no collision, no actor, no cull of their own.
+        for (s32 k = 1; k <= gRsBoatCopiesTest.count; k++) {
+            FrameInterpolation_RecordOpenChild(thisx, k);
+            Matrix_Push();
+            Matrix_SetTranslateRotateYXZ(thisx->world.pos.x + gRsBoatCopiesTest.dx * k,
+                                         thisx->world.pos.y + thisx->shape.yOffset * thisx->scale.y,
+                                         thisx->world.pos.z + gRsBoatCopiesTest.dz * k, &thisx->shape.rot);
+            Matrix_Scale(thisx->scale.x, thisx->scale.y, thisx->scale.z, MTXMODE_APPLY);
+            RsBoat_DrawLists(this, play, model, 0, passes);
+            Matrix_Pop();
+            FrameInterpolation_RecordCloseChild();
+        }
     }
 
     OPEN_DISPS(gfxCtx);

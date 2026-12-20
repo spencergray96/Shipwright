@@ -379,6 +379,10 @@ s32 RsBoat_KindPolyCount(s32 kind);
 void RsBoat_KindCollisionMax(s32 kind, s32* polys, s32* vtx);
 // The kind's half beam (its widest station's outer half width) and half length, units: where a mooring puts it.
 f32 RsBoat_KindHalfBeam(s32 kind);
+// The kind's widest drawn half width, units: the largest |x| of every list it can draw (its model, its rudder, every
+// facility it can be fitted with, active or idle), read from its archive once. Wider than the half beam where a part
+// on the side overhangs the hull (the sloop's cannon). 0 with no archive. A mooring clears the wider of the two.
+f32 RsBoat_KindDrawnHalfBeam(s32 kind);
 f32 RsBoat_KindHalfLength(s32 kind);
 // Of those, its fitted facilities' boxes' (#288): 10 a box, 0 with none fitted that is solid.
 s32 RsBoat_FacilityPolyCount(s32 kind);
@@ -557,6 +561,17 @@ Gfx* RsBoat_ModelList(const char* listPath);
 // The list's translucent twin, `<listPath>.xlu` (generate_props.py's THE TRANSLUCENT LIST, #216), or NULL when its
 // kinds draw nothing translucent: a facility's faded faces (#288). Not logged when absent, which is the usual case.
 Gfx* RsBoat_TranslucentList(const char* listPath);
+// A list RsBoat_ModelList or RsBoat_TranslucentList returned: its length in Gfx, its G_ENDDL included; 0 for any other
+// pointer. For the static bake's held copies (#338, RigidBake.h).
+u32 RsBoat_ListLength(const Gfx* list);
+// A test aid (#338): each boat drawn `count` more times, each copy `dx`, `dz` world units on from the last, with
+// no collision and no actor of its own (`boat copies`). For timing many boats in view; not saved.
+typedef struct RsBoatCopiesTest {
+    s32 count;
+    f32 dx;
+    f32 dz;
+} RsBoatCopiesTest;
+extern RsBoatCopiesTest gRsBoatCopiesTest;
 // A list's flipbook copy `copy` (#291), in `<listPath>.anim`'s order, or NULL past the last or when the list has no
 // table: its poses' lists, in the list's own space, and its clock, which RsAnimProp_PoseAt reads. Read once.
 const ArchivePropsAnimCopy* RsBoat_AnimCopy(const char* listPath, s32 copy);
