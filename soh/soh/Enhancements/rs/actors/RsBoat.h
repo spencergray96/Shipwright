@@ -564,7 +564,7 @@ Gfx* RsBoat_TranslucentList(const char* listPath);
 // A list RsBoat_ModelList or RsBoat_TranslucentList returned: its length in Gfx, its G_ENDDL included; 0 for any other
 // pointer. For the static bake's held copies (#338, RigidBake.h).
 u32 RsBoat_ListLength(const Gfx* list);
-// A sail picture's buffer is being replaced (RsBoatSail's Retire, #339): the held materials that load it are retired
+// A sail picture's buffer is being replaced (RsBoatSail's Retire, #339): the held material that loads it is retired
 // with the bake (RigidBake_Retire), so the boat's next draw makes a new one and records it once, with the new picture.
 void RsBoat_RetirePicture(const u8* pixels);
 // A test aid (#338): each boat drawn `count` more times, each copy `dx`, `dz` world units on from the last, with

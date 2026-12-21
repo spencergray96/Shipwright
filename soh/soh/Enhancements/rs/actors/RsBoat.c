@@ -3681,42 +3681,52 @@ static void RsBoat_WritePictureMaterial(Gfx* mat, const u8* pixels, s32 coloured
     gSPEndDisplayList(g++);
 }
 
-// The picture materials held for the static bake (#339): one for each picture buffer and colour under it, so a boat's
-// colour table calls the same material every tick and the bake holds its copy (RigidBake_Hold). A material is
-// allocated once and never freed or rewritten: a held copy's table calls it, and a tick's display list is replayed
-// for the frames after it. The pixels it loads are not kept with it: a replaced buffer is freed kRetireFrames game
-// frames after its materials are retired (RsBoatSail.cpp), past any tick that still names them. When a picture is replaced its materials are retired (RsBoat_RetirePicture) and their slots
-// reused, each with a new allocation, so a new picture is always a new pointer and a new recording, even when its
-// buffer lands where a freed one was. Past RS_BOAT_PICTURE_HELD_PER materials for one buffer (a colour under it that
-// changes again and again) or RS_BOAT_PICTURE_HELD in all, the material is built in graph memory each tick as before,
-// and the bake refuses its table: that boat's list is interpreted, as every one with a picture was before #339.
-#define RS_BOAT_PICTURE_HELD 64
-#define RS_BOAT_PICTURE_HELD_PER 16
+// The picture materials held for the static bake (#339): one for each picture buffer and the colour under it, so a
+// boat's colour table calls the same material every tick and the bake holds its copy (RigidBake_Hold). A material is
+// never rewritten: a held copy's table calls it, and a tick's display list is replayed for the frames after it. A
+// picture keeps RS_BOAT_PICTURE_PER materials, the most recently drawn: a new colour under it retires the one drawn
+// longest ago, and a replaced picture retires all of its own (RsBoat_RetirePicture). RigidBake_Retire drops every copy
+// calling a retired material and frees both a few frames later; the next draw makes a new one. So a player can change
+// sails as often as they like in a session and the boat stays baked. Two, not one, so that two slots drawing one
+// picture in different colours (no boat does today) would each keep theirs rather than evict the other every tick. The
+// pixels a material loads are freed as late (RsBoatSail.cpp's kRetireFrames). Only with every slot taken (more than
+// any boat's sails need) or the bake switched off is a material built in graph memory each tick, which the bake
+// refuses.
+#define RS_BOAT_PICTURE_HELD 24
+#define RS_BOAT_PICTURE_PER 2
 
 typedef struct {
     const u8* pixels; // NULL: a free slot
     s32 coloured;
     u8 rgb[3];
-    Gfx* mat;
+    u32 used; // sPictureUse when last drawn
+    Gfx* mat; // the bake's from RigidBake_Hold on: retired, never freed here
 } RsBoatHeldPicture;
 
 static RsBoatHeldPicture sHeldPictures[RS_BOAT_PICTURE_HELD];
+static u32 sPictureUse;
+
+static void RsBoat_RetireHeld(RsBoatHeldPicture* h) {
+    RigidBake_Retire(h->mat);
+    h->pixels = NULL;
+    h->mat = NULL;
+}
 
 void RsBoat_RetirePicture(const u8* pixels) {
     for (s32 i = 0; i < RS_BOAT_PICTURE_HELD; i++) {
         if (pixels != NULL && sHeldPictures[i].pixels == pixels) {
-            RigidBake_Retire(sHeldPictures[i].mat);
-            sHeldPictures[i].pixels = NULL;
-            sHeldPictures[i].mat = NULL; // left allocated: the retired copies' tables still name it
+            RsBoat_RetireHeld(&sHeldPictures[i]);
         }
     }
 }
 
 static Gfx* RsBoat_PictureMaterial(GraphicsContext* gfxCtx, const u8* pixels, s32 coloured, const u8 rgb[3]) {
     s32 slot = -1;
+    s32 oldest = -1;
     s32 forPixels = 0;
     Gfx* mat = NULL;
 
+    sPictureUse++;
     for (s32 i = 0; i < RS_BOAT_PICTURE_HELD; i++) {
         RsBoatHeldPicture* h = &sHeldPictures[i];
 
@@ -3727,18 +3737,26 @@ static Gfx* RsBoat_PictureMaterial(GraphicsContext* gfxCtx, const u8* pixels, s3
         if (h->pixels != pixels) {
             continue;
         }
-        forPixels++;
         // The colour counts only when the slot recolours: else the material carries none.
         if (h->coloured == coloured &&
             (!coloured || (h->rgb[0] == rgb[0] && h->rgb[1] == rgb[1] && h->rgb[2] == rgb[2]))) {
+            h->used = sPictureUse;
             return h->mat;
         }
+        forPixels++;
+        if (oldest < 0 || h->used < sHeldPictures[oldest].used) {
+            oldest = i;
+        }
     }
-    if (slot >= 0 && forPixels < RS_BOAT_PICTURE_HELD_PER && RigidBake_IsOn()) {
+    if (forPixels >= RS_BOAT_PICTURE_PER) {
+        RsBoat_RetireHeld(&sHeldPictures[oldest]); // drawn longest ago: the colour this picture had before
+        slot = oldest;
+    }
+    if (slot >= 0 && RigidBake_IsOn()) {
         mat = malloc(RS_BOAT_PICTURE_GFX * sizeof(Gfx));
     }
     if (mat == NULL) {
-        // Past a cap, the bake off, or no memory: this tick's own, which the bake refuses to hold.
+        // Every slot taken, the bake off, or no memory: this tick's own, which the bake refuses to hold.
         mat = Graph_Alloc(gfxCtx, RS_BOAT_PICTURE_GFX * sizeof(Gfx));
         RsBoat_WritePictureMaterial(mat, pixels, coloured, rgb);
         return mat;
@@ -3749,6 +3767,7 @@ static Gfx* RsBoat_PictureMaterial(GraphicsContext* gfxCtx, const u8* pixels, s3
     sHeldPictures[slot].rgb[0] = coloured ? rgb[0] : 0;
     sHeldPictures[slot].rgb[1] = coloured ? rgb[1] : 0;
     sHeldPictures[slot].rgb[2] = coloured ? rgb[2] : 0;
+    sHeldPictures[slot].used = sPictureUse;
     sHeldPictures[slot].mat = mat;
     RigidBake_Hold(mat);
     return mat;
