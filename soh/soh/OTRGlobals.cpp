@@ -1939,6 +1939,12 @@ extern "C" uint16_t OTRGetPixelDepth(float x, float y) {
     return wnd->GetPixelDepth(x, y);
 }
 
+// 1 when OTRGetPixelDepth answers from the read issued a call (a tick) earlier: the late depth readback on DX11.
+extern "C" int OTRPixelDepthIsLate() {
+    auto wnd = std::dynamic_pointer_cast<Fast::Fast3dWindow>(Ship::Context::GetRawInstance()->GetWindow());
+    return wnd != nullptr && wnd->PixelDepthIsLate() ? 1 : 0;
+}
+
 extern "C" Sprite* GetSeedTexture(uint8_t index) {
     return OTRGlobals::Instance->gRandoContext->GetSeedTexture(index);
 }

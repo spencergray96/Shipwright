@@ -978,6 +978,7 @@ int32_t sDeferredAtFramesLeft = 0;
 bool sReady = false;             // true from the first Player update after the latest OnSceneInit
 int32_t sTraceTicksLeft = 0;     // while > 0, emit a trace marker pair (pre/post) around every game tick
 int32_t sOcTraceTicksLeft = 0;   // while > 0, emit an octrace marker after every game tick (sturdy-bassoon#162)
+int32_t sLateReadTraceLeft = 0;  // while > 0, emit a "lateread trace" line after every game tick (sturdy-bassoon#346)
 int32_t sOcStallMs = 0;          // "agenttest ocstall": hold the game thread this long, once (sturdy-bassoon#162)
 int32_t sOcStallAt = 0;          // ... this many ticks into the next song playback
 int32_t sOcPlaybackTicks = -1;   // ticks spent in MSGMODE_DISPLAY_SONG_PLAYED so far, -1 outside it
@@ -1396,7 +1397,8 @@ void EmitPerf() {
     // (the whole of Interpreter::EndFrame: the backend flush, the limiter, Present, the frame-latency wait).
     // Per present: wait_ms (the limiter's sleep and spin plus the latency wait), latw_ms (the latency wait
     // alone) and present_ms (the Present call). Per game tick: rb_ms (the depth readback call: a wait for the GPU,
-    // or with the late readback only its issue and collect) and rb_n (readback calls). gpu_ms is per GPU-timed frame\n    // (DX11 only), gpu_skip the frames left untimed.
+    // or with the late readback only its issue and collect) and rb_n (readback calls). gpu_ms is per GPU-timed frame
+    // (DX11 only), gpu_skip the frames left untimed.
     // Two small helpers. A lambda is an inline function; `[&]` lets it read the locals around it (renderFrames,
     // presents) by reference.
     const auto perFrame = [&](double now, double was) { return renderFrames > 0 ? (now - was) / renderFrames : 0.0; };
@@ -1612,7 +1614,6 @@ void EmitTrace(const char* phase) {
 // line: sun_px= is where this draw put the sun, the pixel it samples, and asked= has a 1 for each glow on screen now,
 // which Lights_GlowCheck samples (an off-screen glow is not asked and reads hidden). Its answer is the next line's
 // glows=.
-int32_t sLateReadTraceLeft = 0;
 void EmitLateReadTrace() {
     char glows[33];
     char asked[33];
