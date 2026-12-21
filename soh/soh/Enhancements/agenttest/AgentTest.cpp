@@ -43,7 +43,11 @@
  *        colchk_ac=<peak>/<max> colchk_oc=<peak>/<max> colchk_rej=<at>/<ac>/<oc>
  *        dynapoly=<peak>/<max> dynapoly_rej=<n> fog=<near>/<far> wfog=<start>/<end>|off cap=<n>
  *        scene=0x<hex> frame=<n> ... frame_max_ms=<f> frame_late=<n> frame_gaps=<n> fi_ms=<f>
- *                                        (frame_*: the longest gap between two rendered frames over
+ *        tickf_ms=<f> ... tick3_ms=<f>  (the frame account, appended: the tick-carrying frame against
+ *                                        the rest, the ImGui layer, EndFrame, the limiter, Present, the
+ *                                        depth readback, GPU time; one line each in EmitPerf and in
+ *                                        AGENT_TEST_LOOP.md's perf field table)
+ *                                        (frame_*: the longest gap between two frame attempts over
  *                                        the interval, and how many of frame_gaps ran past 1.2x the
  *                                        cap's frame - AgentTest_NoteFrameEnd, sturdy-bassoon#253;
  *                                        fi_ms: mean wall time a rendered frame spent in
@@ -778,6 +782,7 @@
 #include <chrono>
 #include <thread>
 #include <ctime>
+#include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -982,6 +987,21 @@ bool sFrameHave = false;
 double sFrameMaxMs = 0.0;
 uint32_t sFrameLate = 0;
 uint32_t sFrameGaps = 0;
+// The same gaps between *rendered* frames only, split by whether the frame is the first rendered one after a game
+// tick: that frame carries the tick, its depth readback and the rest of the tick-side work (tickf_*), and every
+// other rendered frame only draws (restf_*). A dropped attempt is not a frame and only counts in frame_drop.
+std::chrono::steady_clock::time_point sRenderedLast;
+bool sRenderedHave = false;
+bool sTickPending = false; // a tick ran since the last rendered frame
+double sTickfSumMs = 0.0;
+double sTickfMaxMs = 0.0;
+uint32_t sTickfN = 0;
+double sRestfSumMs = 0.0;
+double sRestfMaxMs = 0.0;
+uint32_t sRestfN = 0;
+uint32_t sFrameDrops = 0;
+std::chrono::steady_clock::time_point sLastPerfEmit; // int_ms: wall time between perf lines
+bool sHavePerfEmit = false;
 
 // Fast3D's render-side counters as of the previous perf marker. They are cumulative, so the
 // interval's own figures are this subtracted from the current read.
@@ -1167,6 +1187,8 @@ uint32_t sCellMax = 0;        // longest per-cell node count, floor+wall+ceiling
 uint32_t sCellP95 = 0;        // 95th percentile over occupied cells (empty cells cost queries nothing)
 uint32_t sCellsOccupied = 0;
 uint32_t sCellsTotal = 0;
+Vec3f sCellMaxAt = {};   // centre of the worst cell, for `benchspawn` to report
+Vec3f sCellMaxSize = {}; // every cell's size
 
 uint32_t CellListLength(const CollisionContext& colCtx, uint32_t head) {
     uint32_t n = 0;
@@ -1195,10 +1217,19 @@ void RefreshCellStats() {
             continue;
         }
         occupied.push_back(n);
-        maxLen = std::max(maxLen, n);
+        if (n > maxLen) {
+            // The cell index is laid out as BgCheck_GetStaticLookup builds it: x + y*ax + z*ax*ay.
+            const uint32_t ax = static_cast<uint32_t>(colCtx.subdivAmount.x);
+            const uint32_t ay = static_cast<uint32_t>(colCtx.subdivAmount.y);
+            sCellMaxAt.x = colCtx.minBounds.x + ((i % ax) + 0.5f) * colCtx.subdivLength.x;
+            sCellMaxAt.y = colCtx.minBounds.y + (((i / ax) % ay) + 0.5f) * colCtx.subdivLength.y;
+            sCellMaxAt.z = colCtx.minBounds.z + ((i / (ax * ay)) + 0.5f) * colCtx.subdivLength.z;
+            maxLen = n;
+        }
     }
     std::sort(occupied.begin(), occupied.end());
     sCellMax = maxLen;
+    sCellMaxSize = colCtx.subdivLength;
     // Index of the ceil(0.95 * n)-th smallest value, i.e. at least 95% of occupied cells are at
     // or under this length.
     sCellP95 = occupied.empty() ? 0 : occupied[(occupied.size() * 95 + 99) / 100 - 1];
@@ -1231,10 +1262,34 @@ double ResidentMemoryMb() {
     return -1.0;
 }
 
+// The perf marker's text, built by appending one group of fields at a time. Each group is one Add call in
+// EmitPerf, after the groups before it: fields are only ever appended, never inserted, so a parser written
+// against an older line keeps working. Past the buffer the line is cut short rather than overrun.
+struct PerfLine {
+    char buf[4096];
+    int len = 0;
+
+    // printf-style append. The `...` makes this a C variadic function: the extra arguments are reached
+    // through a va_list, which vsnprintf takes in place of snprintf's own trailing arguments.
+    void Add(const char* fmt, ...) {
+        if (len >= static_cast<int>(sizeof(buf)) - 1) {
+            return;
+        }
+        va_list args;
+        va_start(args, fmt);
+        const int n = std::vsnprintf(buf + len, sizeof(buf) - len, fmt, args);
+        va_end(args);
+        if (n > 0) {
+            len = std::min(len + n, static_cast<int>(sizeof(buf)) - 1);
+        }
+    }
+};
+
 // fps/ms are ImGui's rolling render framerate - capped by the FPS setting, so they only show
 // trouble once it is already bad. tick_ms is the game tick's CPU time over this interval (avg and
 // max): the number that moves with actor count and collision density. Add experiment-specific
-// fields here (e.g. BgCheck timers) rather than inventing a second channel.
+// fields here (e.g. BgCheck timers) rather than inventing a second channel: one more line.Add
+// after the last group, and a line for each new field in AGENT_TEST_LOOP.md's field table.
 void EmitPerf() {
     if (ImGui::GetCurrentContext() == nullptr) {
         return;
@@ -1310,6 +1365,38 @@ void EmitPerf() {
     const double subMs = renderFrames > 0 ? (render.interpMs - sLastRenderCounters.interpMs) / renderFrames : 0.0;
     const uint64_t texEvictions = render.texEvictions - sLastRenderCounters.texEvictions;
     const uint64_t texUploads = render.texUploads - sLastRenderCounters.texUploads;
+    // The frame account: where a rendered frame's time goes outside sub_ms and fi_ms. Fast3D's frame-detail
+    // counters (Fast::gPerfFrameDetail, switched on with agent mode) are totals, so each field is this
+    // interval's difference over its own count. Per rendered frame: ui_ms (the ImGui layer) and endf_ms
+    // (the whole of Interpreter::EndFrame: the backend flush, the limiter, Present, the frame-latency wait).
+    // Per present: wait_ms (the limiter's sleep and spin plus the latency wait), latw_ms (the latency wait
+    // alone) and present_ms (the Present call). Per game tick: rb_ms (the synchronous depth readback) and
+    // rb_n (readback calls). gpu_ms is per GPU-timed frame (DX11 only), gpu_skip the frames left untimed.
+    const auto perFrame = [&](double now, double was) { return renderFrames > 0 ? (now - was) / renderFrames : 0.0; };
+    const uint64_t presents = render.presents - sLastRenderCounters.presents;
+    const auto perPresent = [&](double now, double was) { return presents > 0 ? (now - was) / presents : 0.0; };
+    const double uiMs = perFrame(render.uiMs, sLastRenderCounters.uiMs);
+    const double endfMs = perFrame(render.endFrameMs, sLastRenderCounters.endFrameMs);
+    const double waitMs = perPresent(render.waitMs, sLastRenderCounters.waitMs);
+    const double latwMs = perPresent(render.latWaitMs, sLastRenderCounters.latWaitMs);
+    const double presentMs = perPresent(render.presentMs, sLastRenderCounters.presentMs);
+    const uint64_t readbacks = render.readbacks - sLastRenderCounters.readbacks;
+    const double rbMs = sTickSamples > 0 ? (render.readbackMs - sLastRenderCounters.readbackMs) / sTickSamples : 0.0;
+    const double rbN = sTickSamples > 0 ? static_cast<double>(readbacks) / sTickSamples : 0.0;
+    const uint64_t gpuN = render.gpuFrames - sLastRenderCounters.gpuFrames;
+    const uint64_t gpuSkip = render.gpuSkipped - sLastRenderCounters.gpuSkipped;
+    const double gpuMs = gpuN > 0 ? (render.gpuMs - sLastRenderCounters.gpuMs) / gpuN : 0.0;
+    // The two maxima are gauges, not totals: read them, then zero them for the next interval.
+    Fast::gPerfCounters.readbackMaxMs = 0.0;
+    Fast::gPerfCounters.gpuMaxMs = 0.0;
+    // int_ms: the interval's own mean frame time, wall time since the last perf line over the rendered frames in
+    // it. ms= is ImGui's 60-frame snapshot; int_ms is the figure the per-frame means above add up towards.
+    const auto emitNow = std::chrono::steady_clock::now();
+    const double intMs = (sHavePerfEmit && renderFrames > 0)
+                             ? std::chrono::duration<double, std::milli>(emitNow - sLastPerfEmit).count() / renderFrames
+                             : 0.0;
+    sLastPerfEmit = emitNow;
+    sHavePerfEmit = true;
     sLastRenderCounters = render;
     // fi_ms: the mean wall time a rendered frame spent in FrameInterpolation_Interpolate, building its matrix
     // replacements (sturdy-bassoon#330). It runs before Interpreter::Run, so sub_ms does not hold it; the mean is
@@ -1358,30 +1445,45 @@ void EmitPerf() {
         std::snprintf(worldFog, sizeof(worldFog), "%d/%d", worldStart, worldEnd);
     }
 
-    char buf[960];
-    std::snprintf(buf, sizeof(buf),
-                  "perf fps=%.1f ms=%.2f sub_ms=%.2f draws=%llu tris=%llu flushes=%llu draws_baked=%llu "
-                  "tris_baked=%llu tick_ms=%.2f "
-                  "tick_max_ms=%.2f mem_mb=%.0f actors=%u act_near=%u act_mid=%u act_far=%u nodes=%u/%u "
-                  "cell_max=%u cell_p95=%u cells=%u/%u heap_kb=%u/%u colchk_at=%d/%d colchk_ac=%d/%d "
-                  "colchk_oc=%d/%d colchk_rej=%u/%u/%u dynapoly=%d/%d dynapoly_rej=%u fog=%d/%d wfog=%s cap=%u bld=%s "
-                  "scene=%s frame=%u texcache=%llu/%llu tex_evict=%llu tex_upload=%llu tex_used=%llu "
-                  "frame_max_ms=%.2f frame_late=%u frame_gaps=%u fi_ms=%.2f",
-                  fps, ms, subMs, (unsigned long long)render.lastDraws, (unsigned long long)render.lastTris,
-                  (unsigned long long)render.lastFlushes, (unsigned long long)render.lastDrawsBaked,
-                  (unsigned long long)render.lastTrisBaked, tickAvg, sTickMaxMs, ResidentMemoryMb(), ResidentActors(),
-                  tierNear, tierMid, tierFar, nodes.count,
-                  nodes.max, sCellMax, sCellP95, sCellsOccupied, sCellsTotal, heapFree / 1024,
-                  (heapFree + heapAlloc) / 1024, colChk.peakAT, COLLISION_CHECK_AT_MAX, colChk.peakAC,
-                  CollisionCheck_GetACCap(), colChk.peakOC, COLLISION_CHECK_OC_MAX, colChk.rejectedAT,
-                  colChk.rejectedAC, colChk.rejectedOC, dynaPoly.peak, BG_ACTOR_MAX, dynaPoly.rejected,
-                  gPlayState->lightCtx.fogNear, gPlayState->lightCtx.fogFar, worldFog,
-                  OTRGlobals::Instance->GetInterpolationFPS(), buildTier, Hex(gPlayState->sceneNum).c_str(),
-                  gPlayState->state.frames, (unsigned long long)render.texCacheSize,
-                  (unsigned long long)render.texCacheMax, (unsigned long long)texEvictions,
-                  (unsigned long long)texUploads, (unsigned long long)render.lastTexEntriesUsed, sFrameMaxMs,
-                  sFrameLate, sFrameGaps, fiMs);
-    WriteMarker(buf);
+    PerfLine line;
+    line.Add("perf fps=%.1f ms=%.2f sub_ms=%.2f draws=%llu tris=%llu flushes=%llu draws_baked=%llu "
+             "tris_baked=%llu tick_ms=%.2f "
+             "tick_max_ms=%.2f mem_mb=%.0f actors=%u act_near=%u act_mid=%u act_far=%u nodes=%u/%u "
+             "cell_max=%u cell_p95=%u cells=%u/%u heap_kb=%u/%u colchk_at=%d/%d colchk_ac=%d/%d "
+             "colchk_oc=%d/%d colchk_rej=%u/%u/%u dynapoly=%d/%d dynapoly_rej=%u fog=%d/%d wfog=%s cap=%u bld=%s "
+             "scene=%s frame=%u texcache=%llu/%llu tex_evict=%llu tex_upload=%llu tex_used=%llu "
+             "frame_max_ms=%.2f frame_late=%u frame_gaps=%u fi_ms=%.2f",
+             fps, ms, subMs, (unsigned long long)render.lastDraws, (unsigned long long)render.lastTris,
+             (unsigned long long)render.lastFlushes, (unsigned long long)render.lastDrawsBaked,
+             (unsigned long long)render.lastTrisBaked, tickAvg, sTickMaxMs, ResidentMemoryMb(), ResidentActors(),
+             tierNear, tierMid, tierFar, nodes.count,
+             nodes.max, sCellMax, sCellP95, sCellsOccupied, sCellsTotal, heapFree / 1024,
+             (heapFree + heapAlloc) / 1024, colChk.peakAT, COLLISION_CHECK_AT_MAX, colChk.peakAC,
+             CollisionCheck_GetACCap(), colChk.peakOC, COLLISION_CHECK_OC_MAX, colChk.rejectedAT,
+             colChk.rejectedAC, colChk.rejectedOC, dynaPoly.peak, BG_ACTOR_MAX, dynaPoly.rejected,
+             gPlayState->lightCtx.fogNear, gPlayState->lightCtx.fogFar, worldFog,
+             OTRGlobals::Instance->GetInterpolationFPS(), buildTier, Hex(gPlayState->sceneNum).c_str(),
+             gPlayState->state.frames, (unsigned long long)render.texCacheSize,
+             (unsigned long long)render.texCacheMax, (unsigned long long)texEvictions,
+             (unsigned long long)texUploads, (unsigned long long)render.lastTexEntriesUsed, sFrameMaxMs,
+             sFrameLate, sFrameGaps, fiMs);
+    // The frame account (above), the tick-carrying frame against the rest (AgentTest_NoteFrameEnd), and finer
+    // copies of three older fields: sub3_ms and fi3_ms to three places, tick3_ms to four.
+    line.Add(" tickf_ms=%.3f tickf_max_ms=%.2f tickf_n=%u restf_ms=%.3f restf_max_ms=%.2f restf_n=%u frame_drop=%u "
+             "ui_ms=%.3f endf_ms=%.3f wait_ms=%.3f latw_ms=%.3f present_ms=%.3f rb_ms=%.3f rb_max_ms=%.3f rb_n=%.2f "
+             "gpu_ms=%.3f gpu_max_ms=%.3f gpu_n=%llu gpu_skip=%llu sub3_ms=%.3f fi3_ms=%.3f int_ms=%.3f tick3_ms=%.4f",
+             sTickfN > 0 ? sTickfSumMs / sTickfN : 0.0, sTickfMaxMs, sTickfN, sRestfN > 0 ? sRestfSumMs / sRestfN : 0.0,
+             sRestfMaxMs, sRestfN, sFrameDrops, uiMs, endfMs, waitMs, latwMs, presentMs, rbMs, render.readbackMaxMs,
+             rbN, gpuMs, render.gpuMaxMs, (unsigned long long)gpuN, (unsigned long long)gpuSkip, subMs, fiMs, intMs,
+             tickAvg);
+    WriteMarker(line.buf);
+    sTickfSumMs = 0.0;
+    sTickfMaxMs = 0.0;
+    sTickfN = 0;
+    sRestfSumMs = 0.0;
+    sRestfMaxMs = 0.0;
+    sRestfN = 0;
+    sFrameDrops = 0;
     sFrameMaxMs = 0.0;
     sFrameLate = 0;
     sFrameGaps = 0;
@@ -1575,6 +1677,8 @@ void OnGameFrameUpdateAgentTest() {
         if (!decided) {
             decided = true;
             sAgentMode = AgentModeRequested();
+            // Fast3D's frame-detail timers feed the perf line's frame account; an ordinary session skips them.
+            Fast::gPerfFrameDetail = sAgentMode;
             if (sAgentMode) {
                 WriteMarker("session pid=" + std::to_string(AGENTTEST_GETPID()));
                 BootToPlay(logoState);
@@ -2127,7 +2231,7 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
          args[1] == "rooms" || args[1] == "camclear" || args[1] == "ray" ||
          args[1] == "time" || args[1] == "trace" || args[1] == "octrace" || args[1] == "ocstall" ||
          args[1] == "fog" || args[1] == "uncull" || args[1] == "env" ||
-         args[1] == "kill" || args[1] == "ocarina" || args[1] == "song") &&
+         args[1] == "kill" || args[1] == "benchspawn" || args[1] == "ocarina" || args[1] == "song") &&
         !InNormalPlay()) {
         if (output) {
             *output += "no scene loaded";
@@ -2195,6 +2299,98 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
             *output += buf;
         }
         return n > 0 ? 0 : 1;
+    }
+    // Fast3D's frame-detail timers (Fast::gPerfFrameDetail): on from the start of an agent session, never in any
+    // other. `off` stops them for the rest of the session or until `on`, so their own cost can be measured in place:
+    // the frame account then reads 0, and the other fields are what a session without the timers would read.
+    if (args.size() >= 2 && args[1] == "framedetail") {
+        if (args.size() >= 3 && (args[2] == "on" || args[2] == "off")) {
+            Fast::gPerfFrameDetail = args[2] == "on";
+        } else if (args.size() >= 3) {
+            if (output) {
+                *output += "framedetail [on|off]";
+            }
+            return 1;
+        }
+        const std::string line = std::string("framedetail ") + (Fast::gPerfFrameDetail ? "on" : "off");
+        WriteMarker(line);
+        if (output) {
+            *output += line;
+        }
+        return 0;
+    }
+    // A grid of world-resident actors BEHIND Link, for measuring what an actor costs a tick:
+    //   benchspawn <actor> <n> [params] [dist] [cols] [spacing] [rotx]
+    // <actor> is an ActorDB name (Rs_Npc, Rs_ItemPickup). Row 0 is `dist` behind Link, `cols` wide at `spacing`;
+    // each further row is `spacing` further back. Each actor spawns 60 units up, so gravity settles it onto the
+    // floor below. `params` and `rotx` go to Actor_Spawn as they are: Rs_Npc reads params as its NpcId (0, the
+    // Cook, spawns his Rs_NpcModel child as a scene placement does); Rs_ItemPickup reads params as the item and
+    // rotx as the count. The marker reports how many spawned (the actor heap can refuse), the heap left, and the
+    // static-collision cell under the grid's middle beside the scene's worst: dense or open ground. rc=1 unless
+    // all n spawned.
+    if (args.size() >= 4 && args[1] == "benchspawn") {
+        const int32_t actorId = ActorDB::Instance->RetrieveId(args[2]);
+        int32_t n = 0;
+        int32_t params = 0;
+        int32_t cols = 10;
+        int32_t rotx = 0;
+        float dist = 600.0f;
+        float spacing = 60.0f;
+        if (actorId < 0 || !ParseInt(args[3], &n) || n < 0 || n > 2000 || !ParseIntArg(args, 4, 0, &params) ||
+            (args.size() > 5 && !ParseFloat(args[5], &dist)) || !ParseIntArg(args, 6, 10, &cols) || cols < 1 ||
+            (args.size() > 7 && !ParseFloat(args[7], &spacing)) || !ParseIntArg(args, 8, 0, &rotx)) {
+            if (output) {
+                *output += "benchspawn <ActorDB name> <n 0-2000> [params] [dist] [cols] [spacing] [rotx]";
+            }
+            return 1;
+        }
+        Player* player = GET_PLAYER(gPlayState);
+        const s16 yaw = player->actor.shape.rot.y;
+        const float fx = Math_SinS(yaw);
+        const float fz = Math_CosS(yaw);
+        const Vec3f base = player->actor.world.pos;
+        int32_t spawned = 0;
+        for (int32_t i = 0; i < n; i++) {
+            const float back = dist + (i / cols) * spacing;
+            const float lateral = ((i % cols) - (cols - 1) * 0.5f) * spacing;
+            const float x = base.x - fx * back + fz * lateral;
+            const float z = base.z - fz * back - fx * lateral;
+            if (Actor_Spawn(&gPlayState->actorCtx, gPlayState, static_cast<s16>(actorId), x, base.y + 60.0f, z,
+                            static_cast<s16>(rotx), yaw, 0, static_cast<s16>(params)) != nullptr) {
+                spawned++;
+            }
+        }
+        u32 heapMaxFree;
+        u32 heapFree;
+        u32 heapAlloc;
+        ZeldaArena_GetSizes(&heapMaxFree, &heapFree, &heapAlloc);
+        if (sCellStatsScene != gPlayState->sceneNum) {
+            RefreshCellStats();
+            sCellStatsScene = gPlayState->sceneNum;
+        }
+        // The static-collision cell under the grid's middle (clamped to the grid) and its poly-list length.
+        const float midBack = dist + ((n > 0 ? (n - 1) / cols : 0) * spacing) * 0.5f;
+        Vec3f mid = { base.x - fx * midBack, base.y + 30.0f, base.z - fz * midBack };
+        Vec3i sector;
+        BgCheck_GetStaticLookupIndicesFromPos(&gPlayState->colCtx, &mid, &sector);
+        const CollisionContext& cc = gPlayState->colCtx;
+        const StaticLookup* midCell =
+            cc.lookupTbl + sector.x + sector.y * cc.subdivAmount.x + sector.z * cc.subdivAmount.x * cc.subdivAmount.y;
+        const uint32_t midLen = CellListLength(cc, midCell->floor.head) + CellListLength(cc, midCell->wall.head) +
+                                CellListLength(cc, midCell->ceiling.head);
+        char buf[400];
+        std::snprintf(buf, sizeof(buf),
+                      "benchspawn actor=%s id=0x%X n=%d spawned=%d params=%d dist=%.0f cols=%d spacing=%.0f yaw=%d "
+                      "heap_free_kb=%u grid_mid=%.0f,%.0f,%.0f grid_mid_cell=%u cell_max=%u "
+                      "cell_max_at=%.0f,%.0f,%.0f cell_size=%.0f,%.0f,%.0f",
+                      args[2].c_str(), static_cast<unsigned>(actorId) & 0xFFFF, n, spawned, params, dist, cols,
+                      spacing, static_cast<int>(yaw), heapFree / 1024, mid.x, mid.y, mid.z, midLen, sCellMax,
+                      sCellMaxAt.x, sCellMaxAt.y, sCellMaxAt.z, sCellMaxSize.x, sCellMaxSize.y, sCellMaxSize.z);
+        WriteMarker(buf);
+        if (output) {
+            *output += buf;
+        }
+        return spawned == n ? 0 : 1;
     }
     if (args.size() >= 2 && args[1] == "state") {
         return EmitState(output);
@@ -3416,7 +3612,8 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
               "rooms | time <dawn|day|dusk|night|value> | eventflag <flag> [on|off] | sunssong | display | "
             "trace <ticks> | octrace <ticks> | ocstall <ms> <tick>|off | "
             "cutscene <index>|off | fog <near> <far> [r g b] [max=<m>]|world <start> <end> [r g b] [clip=<c>]|haze <H> <F>|status|off | tiers <near> <mid> <n> [mitb] [drawcull]|off | "
-            "roomdist [hysteresis]|off | uncull | kill <actor> | sceneflag <sceneId> [value] | "
+            "roomdist [hysteresis]|off | uncull | kill <actor> | framedetail [on|off] | "
+              "benchspawn <actor> <n> [params] [dist] [cols] [spacing] [rotx] | sceneflag <sceneId> [value] | "
             "worldflag count|<n> [0|1] | "
             "queststore count|<id> [status mask] | questpred <kind> <a> <b> <negate> | "
               "quest list|dump <id>|start <id>|setstep <id> <n>|clearstep <id> <n>|check <id> <n>|complete <id>|"
@@ -3534,6 +3731,10 @@ roomdist                 pick the room by nearest centre
   [hysteresis]           extra distance before a room change
 uncull                   stop camera culling of every live actor
 kill <actor>             remove every live copy of an actor, name or id
+framedetail              the perf line's frame-account timers
+  on                     time the frame's parts (the default)
+  off                    stop timing them, to measure their cost
+benchspawn <actor> <n> [params] [dist] [cols] [spacing] [rotx]   a grid of n actors behind Link
 sceneflag <scene> [value]   read or set a scene's chest and switch flags
 worldflag                read or set a project world flag
   count                  how many flags are set
@@ -3614,7 +3815,8 @@ void RegisterAgentTest() {
               "rooms | time <dawn|day|dusk|night|value> | eventflag <flag> [on|off] | sunssong | display | "
               "trace <ticks> | octrace <ticks> | ocstall <ms> <tick>|off | "
               "cutscene <index>|off | fog <near> <far> [r g b] [max=<m>]|world <start> <end> [r g b] [clip=<c>]|haze <H> <F>|status|off | tiers <near> <mid> <n> [mitb] [drawcull]|off | "
-              "roomdist [hysteresis]|off | uncull | kill <actor> | sceneflag <sceneId> [value] | "
+              "roomdist [hysteresis]|off | uncull | kill <actor> | framedetail [on|off] | "
+              "benchspawn <actor> <n> [params] [dist] [cols] [spacing] [rotx] | sceneflag <sceneId> [value] | "
               "worldflag count|<n> [0|1] | "
               "queststore count|<id> [status mask] | questpred <kind> <a> <b> <negate> | "
               "quest list|dump <id>|start <id>|setstep <id> <n>|clearstep <id> <n>|check <id> <n>|complete <id>|"
@@ -3667,8 +3869,12 @@ void RegisterAgentTest() {
 
 static RegisterShipInitFunc initFunc(RegisterAgentTest);
 
-// AgentTest.h, sturdy-bassoon#253: one clock read a rendered frame, for the perf marker's frame_max_ms.
-extern "C" void AgentTest_NoteFrameEnd(void) {
+// AgentTest.h, sturdy-bassoon#253: one clock read a frame attempt, for the perf marker's frame_* and tickf_/restf_
+// fields. Agent mode only: nothing else reads them.
+extern "C" void AgentTest_NoteFrameEnd(int rendered, int firstOfTick) {
+    if (!sAgentMode) {
+        return;
+    }
     const auto now = std::chrono::steady_clock::now();
     if (sFrameHave) {
         const double ms = std::chrono::duration<double, std::milli>(now - sFrameLast).count();
@@ -3679,6 +3885,31 @@ extern "C" void AgentTest_NoteFrameEnd(void) {
     }
     sFrameLast = now;
     sFrameHave = true;
+
+    // tickf/restf. A dropped attempt neither ends a gap nor uses up the tick, so the next rendered frame's gap
+    // spans it and that frame is still the tick's.
+    if (firstOfTick) {
+        sTickPending = true;
+    }
+    if (!rendered) {
+        sFrameDrops++;
+        return;
+    }
+    if (sRenderedHave) {
+        const double ms = std::chrono::duration<double, std::milli>(now - sRenderedLast).count();
+        if (sTickPending) {
+            sTickfSumMs += ms;
+            sTickfMaxMs = std::max(sTickfMaxMs, ms);
+            sTickfN++;
+        } else {
+            sRestfSumMs += ms;
+            sRestfMaxMs = std::max(sRestfMaxMs, ms);
+            sRestfN++;
+        }
+    }
+    sTickPending = false;
+    sRenderedLast = now;
+    sRenderedHave = true;
 }
 
 // The marker channel, opened up to gameplay code (sturdy-bassoon#58 P3). This is what lets an actor

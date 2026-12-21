@@ -1843,8 +1843,8 @@ void RunCommands(Gfx* Commands, int time, int step, int denom, int count) {
         intp->mMtxPaletteSetId = FrameInterpolation_PaletteSetId(tickFramePalettes);
         intp->mMtxPalettes = palettes;
         intp->mMtxPaletteCount = palettes != nullptr ? paletteCount : 0;
-        wnd->DrawAndRunGraphicsCommands(Commands, mtx_replacements);
-        AgentTest_NoteFrameEnd(); // SOH [sturdy-bassoon#253] the perf marker's worst frame
+        const bool rendered = wnd->DrawAndRunGraphicsCommands(Commands, mtx_replacements);
+        AgentTest_NoteFrameEnd(rendered ? 1 : 0, i == 0 ? 1 : 0); // SOH [sturdy-bassoon#253] the perf line's frames
         RsMenuMapPage_NoteFrame((float)time / denom); // SOH [sturdy-bassoon#313] the drawn view, this frame
         intp->mInterpolationIndex++;
     }
