@@ -990,15 +990,26 @@ uint32_t sFrameGaps = 0;
 // The same gaps between *rendered* frames only, split by whether the frame is the first rendered one after a game
 // tick: that frame carries the tick, its depth readback and the rest of the tick-side work (tickf_*), and every
 // other rendered frame only draws (restf_*). A dropped attempt is not a frame and only counts in frame_drop.
+// A set of gaps over one perf interval: their sum, the longest and how many.
+struct GapStat {
+    double sumMs = 0.0;
+    double maxMs = 0.0;
+    uint32_t n = 0;
+
+    void Add(double ms) {
+        sumMs += ms;
+        maxMs = std::max(maxMs, ms);
+        n++;
+    }
+    double MeanMs() const {
+        return n > 0 ? sumMs / n : 0.0;
+    }
+};
 std::chrono::steady_clock::time_point sRenderedLast;
 bool sRenderedHave = false;
 bool sTickPending = false; // a tick ran since the last rendered frame
-double sTickfSumMs = 0.0;
-double sTickfMaxMs = 0.0;
-uint32_t sTickfN = 0;
-double sRestfSumMs = 0.0;
-double sRestfMaxMs = 0.0;
-uint32_t sRestfN = 0;
+GapStat sTickf;
+GapStat sRestf;
 uint32_t sFrameDrops = 0;
 std::chrono::steady_clock::time_point sLastPerfEmit; // int_ms: wall time between perf lines
 bool sHavePerfEmit = false;
@@ -1372,6 +1383,8 @@ void EmitPerf() {
     // Per present: wait_ms (the limiter's sleep and spin plus the latency wait), latw_ms (the latency wait
     // alone) and present_ms (the Present call). Per game tick: rb_ms (the synchronous depth readback) and
     // rb_n (readback calls). gpu_ms is per GPU-timed frame (DX11 only), gpu_skip the frames left untimed.
+    // Two small helpers. A lambda is an inline function; `[&]` lets it read the locals around it (renderFrames,
+    // presents) by reference.
     const auto perFrame = [&](double now, double was) { return renderFrames > 0 ? (now - was) / renderFrames : 0.0; };
     const uint64_t presents = render.presents - sLastRenderCounters.presents;
     const auto perPresent = [&](double now, double was) { return presents > 0 ? (now - was) / presents : 0.0; };
@@ -1472,17 +1485,12 @@ void EmitPerf() {
     line.Add(" tickf_ms=%.3f tickf_max_ms=%.2f tickf_n=%u restf_ms=%.3f restf_max_ms=%.2f restf_n=%u frame_drop=%u "
              "ui_ms=%.3f endf_ms=%.3f wait_ms=%.3f latw_ms=%.3f present_ms=%.3f rb_ms=%.3f rb_max_ms=%.3f rb_n=%.2f "
              "gpu_ms=%.3f gpu_max_ms=%.3f gpu_n=%llu gpu_skip=%llu sub3_ms=%.3f fi3_ms=%.3f int_ms=%.3f tick3_ms=%.4f",
-             sTickfN > 0 ? sTickfSumMs / sTickfN : 0.0, sTickfMaxMs, sTickfN, sRestfN > 0 ? sRestfSumMs / sRestfN : 0.0,
-             sRestfMaxMs, sRestfN, sFrameDrops, uiMs, endfMs, waitMs, latwMs, presentMs, rbMs, render.readbackMaxMs,
+             sTickf.MeanMs(), sTickf.maxMs, sTickf.n, sRestf.MeanMs(), sRestf.maxMs, sRestf.n, sFrameDrops, uiMs, endfMs, waitMs, latwMs, presentMs, rbMs, render.readbackMaxMs,
              rbN, gpuMs, render.gpuMaxMs, (unsigned long long)gpuN, (unsigned long long)gpuSkip, subMs, fiMs, intMs,
              tickAvg);
     WriteMarker(line.buf);
-    sTickfSumMs = 0.0;
-    sTickfMaxMs = 0.0;
-    sTickfN = 0;
-    sRestfSumMs = 0.0;
-    sRestfMaxMs = 0.0;
-    sRestfN = 0;
+    sTickf = {};
+    sRestf = {};
     sFrameDrops = 0;
     sFrameMaxMs = 0.0;
     sFrameLate = 0;
@@ -2368,7 +2376,8 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
             RefreshCellStats();
             sCellStatsScene = gPlayState->sceneNum;
         }
-        // The static-collision cell under the grid's middle (clamped to the grid) and its poly-list length.
+        // The static-collision cell under the grid's middle and its poly-list length (a point outside the scene's
+        // collision bounds reads the nearest cell on its edge).
         const float midBack = dist + ((n > 0 ? (n - 1) / cols : 0) * spacing) * 0.5f;
         Vec3f mid = { base.x - fx * midBack, base.y + 30.0f, base.z - fz * midBack };
         Vec3i sector;
@@ -3897,15 +3906,7 @@ extern "C" void AgentTest_NoteFrameEnd(int rendered, int firstOfTick) {
     }
     if (sRenderedHave) {
         const double ms = std::chrono::duration<double, std::milli>(now - sRenderedLast).count();
-        if (sTickPending) {
-            sTickfSumMs += ms;
-            sTickfMaxMs = std::max(sTickfMaxMs, ms);
-            sTickfN++;
-        } else {
-            sRestfSumMs += ms;
-            sRestfMaxMs = std::max(sRestfMaxMs, ms);
-            sRestfN++;
-        }
+        (sTickPending ? sTickf : sRestf).Add(ms);
     }
     sTickPending = false;
     sRenderedLast = now;
