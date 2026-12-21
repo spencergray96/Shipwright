@@ -43,9 +43,11 @@
  *        colchk_ac=<peak>/<max> colchk_oc=<peak>/<max> colchk_rej=<at>/<ac>/<oc>
  *        dynapoly=<peak>/<max> dynapoly_rej=<n> fog=<near>/<far> wfog=<start>/<end>|off cap=<n>
  *        scene=0x<hex> frame=<n> ... frame_max_ms=<f> frame_late=<n> frame_gaps=<n> fi_ms=<f>
- *        tickf_ms=<f> ... tick3_ms=<f>  (the frame account, appended: the tick-carrying frame against
+ *        tickf_ms=<f> ... tick3_ms=<f> rb_nr=<n> rb_late=0|1
+ *                                        (the frame account, appended: the tick-carrying frame against
  *                                        the rest, the ImGui layer, EndFrame, the limiter, Present, the
- *                                        depth readback, GPU time; one line each in EmitPerf and in
+ *                                        depth readback, GPU time, then the late readback's not-ready
+ *                                        count and switch; one line each in EmitPerf and in
  *                                        AGENT_TEST_LOOP.md's perf field table)
  *                                        (frame_*: the longest gap between two frame attempts over
  *                                        the interval, and how many of frame_gaps ran past 1.2x the
@@ -594,6 +596,13 @@
  *                                          returns rc=1 when n=0. Ends an encounter the loop cannot fight
  *                                          (sturdy-bassoon#90 P5): Destroy runs on the next Actor_UpdateAll,
  *                                          as after a death, so a mini-boss's music release fires
+ *   agenttest lateread [on|off|status|trace <ticks>]
+ *                                          the late depth readback (Fast::gLateDepthReadback; on by default
+ *                                          in every launch): the sun's lens flare and the glow lights read
+ *                                          depth a tick late instead of waiting for the GPU. off/on switch
+ *                                          it for this session only, for an A/B; DX11 only, the other
+ *                                          backends always read synchronously. Emits "lateread on|off";
+ *                                          trace: one "lateread trace" line a tick
  *   agenttest music [status|where|zones|scenes|bags|firstvisit|players|on|off|dwell <s>|fadeout <s>|
  *                    fadein <s>|baseline|tracks|testplay <track> <placeholder> [fade_in_s]|teststop [s]|
  *                    combat [status|add <actor>|remove <actor>|clear|policy opt_in|vanilla]]
@@ -796,6 +805,7 @@
 #include <ship/debug/Console.h>
 #include <ship/window/Window.h>
 #include <fast/PerfCounters.h>
+#include <fast/backends/gfx_rendering_api.h>
 #include <libultraship/bridge/consolevariablebridge.h>
 #include <libultraship/bridge/controllerbridge.h>
 #include "soh/OTRGlobals.h"
@@ -872,6 +882,10 @@ void Message_GetOcarinaStaffShown(s32* shown, s32* bufPos);
 // z_kankyo.c, SoH [agenttest] (sturdy-bassoon#164).
 void Environment_GetOutdoorLightPair(u8 config, u16 time, u8* from, u8* to);
 u8 Environment_UsableLightConfig(EnvironmentContext* envCtx, u8 config);
+// z_kankyo.c: the sun's depth for the lens flare and the pixel it is read at ("agenttest lateread trace").
+extern u16 D_8011FB44;
+extern s16 D_8015FD7E;
+extern s16 D_8015FD80;
 }
 // The boat's push count, for the trace's climbing fields (sturdy-bassoon#262).
 #include "soh/Enhancements/rs/actors/RsBoat.h"
@@ -1381,8 +1395,8 @@ void EmitPerf() {
     // interval's difference over its own count. Per rendered frame: ui_ms (the ImGui layer) and endf_ms
     // (the whole of Interpreter::EndFrame: the backend flush, the limiter, Present, the frame-latency wait).
     // Per present: wait_ms (the limiter's sleep and spin plus the latency wait), latw_ms (the latency wait
-    // alone) and present_ms (the Present call). Per game tick: rb_ms (the synchronous depth readback) and
-    // rb_n (readback calls). gpu_ms is per GPU-timed frame (DX11 only), gpu_skip the frames left untimed.
+    // alone) and present_ms (the Present call). Per game tick: rb_ms (the depth readback call: a wait for the GPU,
+    // or with the late readback only its issue and collect) and rb_n (readback calls). gpu_ms is per GPU-timed frame\n    // (DX11 only), gpu_skip the frames left untimed.
     // Two small helpers. A lambda is an inline function; `[&]` lets it read the locals around it (renderFrames,
     // presents) by reference.
     const auto perFrame = [&](double now, double was) { return renderFrames > 0 ? (now - was) / renderFrames : 0.0; };
@@ -1396,6 +1410,7 @@ void EmitPerf() {
     const uint64_t readbacks = render.readbacks - sLastRenderCounters.readbacks;
     const double rbMs = sTickSamples > 0 ? (render.readbackMs - sLastRenderCounters.readbackMs) / sTickSamples : 0.0;
     const double rbN = sTickSamples > 0 ? static_cast<double>(readbacks) / sTickSamples : 0.0;
+    const uint64_t rbNotReady = render.readbacksNotReady - sLastRenderCounters.readbacksNotReady;
     const uint64_t gpuN = render.gpuFrames - sLastRenderCounters.gpuFrames;
     const uint64_t gpuSkip = render.gpuSkipped - sLastRenderCounters.gpuSkipped;
     const double gpuMs = gpuN > 0 ? (render.gpuMs - sLastRenderCounters.gpuMs) / gpuN : 0.0;
@@ -1488,6 +1503,10 @@ void EmitPerf() {
              sTickf.MeanMs(), sTickf.maxMs, sTickf.n, sRestf.MeanMs(), sRestf.maxMs, sRestf.n, sFrameDrops, uiMs, endfMs, waitMs, latwMs, presentMs, rbMs, render.readbackMaxMs,
              rbN, gpuMs, render.gpuMaxMs, (unsigned long long)gpuN, (unsigned long long)gpuSkip, subMs, fiMs, intMs,
              tickAvg);
+    // The late depth readback (agenttest lateread): rb_late=1 while it is on, and rb_nr= how many of the interval's
+    // readback calls found the previous read still on the GPU and answered from an older one. A tick is 50 ms, so
+    // anything above 0 means the GPU is far behind.
+    line.Add(" rb_nr=%llu rb_late=%d", (unsigned long long)rbNotReady, Fast::gLateDepthReadback ? 1 : 0);
     WriteMarker(line.buf);
     sTickf = {};
     sRestf = {};
@@ -1582,6 +1601,48 @@ void EmitTrace(const char* phase) {
     // when a vehicle's controls are let go.
     std::snprintf(buf + used, sizeof(buf) - used, " hud=%d mma=%d", (int)gSaveContext.hudVisibilityMode,
                   (int)gPlayState->interfaceCtx.minimapAlpha);
+    WriteMarker(buf);
+}
+
+// What the depth readback decided, per tick ("agenttest lateread trace"): the sun's pixel and the depth read there
+// (0xFFFC is open sky, so the flare shows), the flare's strength after this tick's draw (envCtx.unk_88, which eases
+// toward 0 or full by at most 0.05 a ring, ten rings a tick), and each glow light's drawGlow in light-list order.
+// From OnGameFrameUpdate, after the tick's draw: sun_depth= and glows= are what that draw used, read by the end of the
+// previous tick (graph.c's callback). sun_px= and asked= look ahead to this tick's own read, which runs after this
+// line: sun_px= is where this draw put the sun, the pixel it samples, and asked= has a 1 for each glow on screen now,
+// which Lights_GlowCheck samples (an off-screen glow is not asked and reads hidden). Its answer is the next line's
+// glows=.
+int32_t sLateReadTraceLeft = 0;
+void EmitLateReadTrace() {
+    char glows[33];
+    char asked[33];
+    int32_t n = 0;
+    for (LightNode* node = gPlayState->lightCtx.listHead; node != nullptr; node = node->next) {
+        if (node->info->type != LIGHT_POINT_GLOW) {
+            continue;
+        }
+        if (n < 32) {
+            const LightPoint& point = node->info->params.point;
+            // Lights_GlowCheckPrepare's on-screen test, with the same matrices its call this tick will use.
+            Vec3f pos = { static_cast<f32>(point.x), static_cast<f32>(point.y), static_cast<f32>(point.z) };
+            Vec3f proj;
+            f32 w = 0.0f;
+            Actor_ProjectPos(gPlayState, &pos, &proj, &w);
+            const f32 y = proj.y * w * 120 + 120;
+            const u32 shrink = ShrinkWindow_GetCurrentVal();
+            glows[n] = point.drawGlow ? '1' : '0';
+            asked[n] = (proj.z > 1.0f && y >= shrink && y <= SCREEN_HEIGHT - shrink) ? '1' : '0';
+        }
+        n++;
+    }
+    glows[std::min<int32_t>(n, 32)] = '\0';
+    asked[std::min<int32_t>(n, 32)] = '\0';
+    char buf[240];
+    std::snprintf(
+        buf, sizeof(buf),
+        "lateread trace frame=%u late=%d cam_yaw=%d sun_px=%d,%d sun_depth=0x%04X flare=%.2f glows=%s asked=%s",
+        gPlayState->state.frames, Fast::gLateDepthReadback ? 1 : 0, Camera_GetCamDirYaw(GET_ACTIVE_CAM(gPlayState)),
+        D_8015FD7E, D_8015FD80, D_8011FB44, gPlayState->envCtx.unk_88, n > 0 ? glows : "-", n > 0 ? asked : "-");
     WriteMarker(buf);
 }
 
@@ -1735,6 +1796,10 @@ void OnGameFrameUpdateAgentTest() {
     if (sOcTraceTicksLeft > 0 && InNormalPlay()) {
         EmitOcTrace();
         sOcTraceTicksLeft--;
+    }
+    if (sLateReadTraceLeft > 0 && InNormalPlay()) {
+        EmitLateReadTrace();
+        sLateReadTraceLeft--;
     }
     // After the octrace line, so the tick the hold lands in reads as it was before the hold.
     if (InNormalPlay()) {
@@ -2321,6 +2386,29 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
             return 1;
         }
         const std::string line = std::string("framedetail ") + (Fast::gPerfFrameDetail ? "on" : "off");
+        WriteMarker(line);
+        if (output) {
+            *output += line;
+        }
+        return 0;
+    }
+    // The late depth readback (Fast::gLateDepthReadback, on by default in every launch): on DX11 the sun's lens flare
+    // and the glow lights take their depth from the read issued a tick earlier instead of waiting for the GPU.
+    // `off` goes back to the synchronous read for the rest of the session, never saved, so the two can be compared.
+    // `trace <ticks>` emits one EmitLateReadTrace line a tick (0 stops it).
+    if (args.size() >= 2 && args[1] == "lateread") {
+        int32_t ticks = 0;
+        if (args.size() >= 3 && (args[2] == "on" || args[2] == "off")) {
+            Fast::gLateDepthReadback = args[2] == "on";
+        } else if (args.size() == 4 && args[2] == "trace" && ParseInt(args[3], &ticks) && ticks >= 0) {
+            sLateReadTraceLeft = ticks;
+        } else if (args.size() >= 3 && args[2] != "status") {
+            if (output) {
+                *output += "lateread [on|off|status|trace <ticks>]";
+            }
+            return 1;
+        }
+        const std::string line = std::string("lateread ") + (Fast::gLateDepthReadback ? "on" : "off");
         WriteMarker(line);
         if (output) {
             *output += line;
@@ -3621,7 +3709,7 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
               "rooms | time <dawn|day|dusk|night|value> | eventflag <flag> [on|off] | sunssong | display | "
             "trace <ticks> | octrace <ticks> | ocstall <ms> <tick>|off | "
             "cutscene <index>|off | fog <near> <far> [r g b] [max=<m>]|world <start> <end> [r g b] [clip=<c>]|haze <H> <F>|status|off | tiers <near> <mid> <n> [mitb] [drawcull]|off | "
-            "roomdist [hysteresis]|off | uncull | kill <actor> | framedetail [on|off] | "
+            "roomdist [hysteresis]|off | uncull | kill <actor> | framedetail [on|off] | lateread [on|off|status|trace <ticks>] | "
               "benchspawn <actor> <n> [params] [dist] [cols] [spacing] [rotx] | sceneflag <sceneId> [value] | "
             "worldflag count|<n> [0|1] | "
             "queststore count|<id> [status mask] | questpred <kind> <a> <b> <negate> | "
@@ -3743,6 +3831,11 @@ kill <actor>             remove every live copy of an actor, name or id
 framedetail              the perf line's frame-account timers
   on                     time the frame's parts (the default)
   off                    stop timing them, to measure their cost
+lateread                 the late depth readback, for this session
+  on                     flare and glows read depth a tick late (the default)
+  off                    wait for the GPU's answer each tick
+  status                 report which is in force
+  trace <ticks>          sun depth, flare and glows each tick, 0 stops
 benchspawn <actor> <n> [params] [dist] [cols] [spacing] [rotx]   a grid of n actors behind Link
 sceneflag <scene> [value]   read or set a scene's chest and switch flags
 worldflag                read or set a project world flag
@@ -3824,7 +3917,7 @@ void RegisterAgentTest() {
               "rooms | time <dawn|day|dusk|night|value> | eventflag <flag> [on|off] | sunssong | display | "
               "trace <ticks> | octrace <ticks> | ocstall <ms> <tick>|off | "
               "cutscene <index>|off | fog <near> <far> [r g b] [max=<m>]|world <start> <end> [r g b] [clip=<c>]|haze <H> <F>|status|off | tiers <near> <mid> <n> [mitb] [drawcull]|off | "
-              "roomdist [hysteresis]|off | uncull | kill <actor> | framedetail [on|off] | "
+              "roomdist [hysteresis]|off | uncull | kill <actor> | framedetail [on|off] | lateread [on|off|status|trace <ticks>] | "
               "benchspawn <actor> <n> [params] [dist] [cols] [spacing] [rotx] | sceneflag <sceneId> [value] | "
               "worldflag count|<n> [0|1] | "
               "queststore count|<id> [status mask] | questpred <kind> <a> <b> <negate> | "
