@@ -478,6 +478,11 @@ s32 RsBoat_WallLean(PlayState* play, const Player* player, s32 vanilla);
 
 // `boat still`: every boat level at its float height, no bob and no rock (a test aid, not saved; #262).
 extern s32 gRsBoatStill;
+// `boat smoothfloat`: on (the default), each boat floats at one constant height over its bob, high enough that its
+// rocking floor never reaches the water, so the bob and rock stay smooth waves; off, the older lift that pushes the
+// hull up only while its floor is near the water, which stops the hull dead at the bottom of a bob (a comparison,
+// not saved; 2026-12-21).
+extern s32 gRsBoatSmoothFloat;
 
 // `boat fade`: every boat drawn faded by `amount` (0 off, to 255), with both passes or one alone, as a sinking hull is
 // (#284; a test aid for the fade's look, not saved).

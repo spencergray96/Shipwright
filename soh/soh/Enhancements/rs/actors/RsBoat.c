@@ -106,7 +106,10 @@ f32 RsBoat_WakeTune(s32 knob) {
 #define RS_BOAT_PITCH_DIP 2.35f
 // The floor's lowest drawn point is kept this far over the water: when the bob and both rocks line up past the
 // deck's height (the skiff's stern corners went ~1.2 under, about one moment in ten), the hull is lifted by the
-// difference, as a tipping hull rises (RsBoat_FloorLow).
+// difference, as a tipping hull rises (RsBoat_FloorLow). With `boat smoothfloat` on (the default), the lift is one
+// constant a hull, the most its deepest dip needs (RsBoat_SmoothLift), so it never switches on and off: the lift
+// that did stopped the sloop dead at the bottom of every bob, a third of the time (2026-12-21, the
+// boat-sway-smoothness run record in sturdy-bassoon).
 #define RS_BOAT_FLOAT_MARGIN 1.0f
 
 // The wall probe runs this far above the surface: under the deck, above any lip a shore has at the waterline.
@@ -2703,6 +2706,7 @@ s32 RsBoat_ShotLineTest(PlayState* play, Vec3f* from, Vec3f* to, Vec3f* result, 
 }
 
 s32 gRsBoatStill = 0;
+s32 gRsBoatSmoothFloat = 1;
 RsBoatFadeTest gRsBoatFadeTest = { 0, RS_BOAT_FADE_BOTH };
 RsBoatCopiesTest gRsBoatCopiesTest = { 0, 0.0f, 0.0f };
 s32 gRsBoatCull = 1;
@@ -2835,12 +2839,12 @@ s32 RsBoat_SetHelm(RsBoat* this, PlayState* play, s32 on) {
 // roll about z and then the pitch about x, so a point (x, deck, z) lands at (x sin(roll) + deck cos(roll))
 // cos(pitch) - z sin(pitch). Both signs of each are taken: the floor is symmetric across, and whichever end the
 // pitch dips, the lowest point is found.
-static f32 RsBoat_FloorLow(const RsBoat* this, f32 bob) {
+static f32 RsBoat_FloorLowAt(const RsBoat* this, f32 bob, s16 roll, s16 pitch) {
     const RsBoatHull* hull = &sHulls[this->kind];
-    const f32 sr = fabsf(Math_SinS(this->roll));
-    const f32 cr = Math_CosS(this->roll);
-    const f32 sp = fabsf(Math_SinS(this->pitch));
-    const f32 cp = Math_CosS(this->pitch);
+    const f32 sr = fabsf(Math_SinS(roll));
+    const f32 cr = Math_CosS(roll);
+    const f32 sp = fabsf(Math_SinS(pitch));
+    const f32 cp = Math_CosS(pitch);
     f32 low = RsBoat_DeckY(this);
     s32 i;
 
@@ -2850,6 +2854,19 @@ static f32 RsBoat_FloorLow(const RsBoat* this, f32 bob) {
         low = MIN(low, y);
     }
     return bob + low;
+}
+
+static f32 RsBoat_FloorLow(const RsBoat* this, f32 bob) {
+    return RsBoat_FloorLowAt(this, bob, this->roll, this->pitch);
+}
+
+// The lift `boat smoothfloat` holds a hull at: what the floor needs at the bottom of the bob with the roll and the pitch
+// both at their widest (the floor dips more the more either tilts, either way), so no moment of the bob and rock is
+// deeper. Worked out each tick, as the deck's height is.
+static f32 RsBoat_SmoothLift(const RsBoat* this) {
+    const RsBoatHull* hull = &sHulls[this->kind];
+
+    return MAX(0.0f, RS_BOAT_FLOAT_MARGIN - RsBoat_FloorLowAt(this, -RS_BOAT_BOB_AMP, hull->rollAmp, hull->pitchAmp));
 }
 
 // --- capsizing (#284) -------------------------------------------------------------------------------
@@ -3584,7 +3601,8 @@ void RsBoat_Update(Actor* thisx, PlayState* play) {
         thisx->shape.rot.x = thisx->shape.rot.z = 0;
         bob = 0.0f;
     }
-    this->lift = MAX(0.0f, RS_BOAT_FLOAT_MARGIN - RsBoat_FloorLow(this, bob));
+    this->lift = gRsBoatSmoothFloat && !gRsBoatStill ? RsBoat_SmoothLift(this)
+                                                     : MAX(0.0f, RS_BOAT_FLOAT_MARGIN - RsBoat_FloorLow(this, bob));
     this->floorLow = RsBoat_FloorLow(this, bob) + this->lift;
     if (this->onWater) {
         thisx->world.pos.y = this->surfaceY + bob + this->lift;
