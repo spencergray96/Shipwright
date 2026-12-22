@@ -51,17 +51,30 @@ static void RsSettle_Count(u32 tick, s32 skipped) {
     }
 }
 
+static s32 RsSettle_Moved(const RsSettle* settle, const Actor* actor) {
+    return actor->world.pos.x != settle->pos.x || actor->world.pos.y != settle->pos.y ||
+           actor->world.pos.z != settle->pos.z || actor->speedXZ != 0.0f || actor->velocity.y != settle->velocityY ||
+           actor->gravity != settle->gravity || actor->bgCheckFlags != settle->bgCheckFlags;
+}
+
+static s32 RsSettle_Pushed(const Actor* actor) {
+    const Vec3f* push = &actor->colChkInfo.displacement;
+
+    return push->x != 0.0f || push->y != 0.0f || push->z != 0.0f;
+}
+
+s32 RsSettle_IsStill(const RsSettle* settle, const Actor* actor) {
+    return settle->quiet >= RS_SETTLE_CHECKS && !RsSettle_Moved(settle, actor) && !RsSettle_Pushed(actor);
+}
+
 // What wakes a settled actor this tick, or RS_SETTLE_WAKE_COUNT for nothing.
 static RsSettleWake RsSettle_Wake(const RsSettle* settle, const Actor* actor, u32 tick, f32 wallCheckRadius) {
-    const Vec3f* push = &actor->colChkInfo.displacement;
     Vec3f middle;
 
-    if (actor->world.pos.x != settle->pos.x || actor->world.pos.y != settle->pos.y ||
-        actor->world.pos.z != settle->pos.z || actor->speedXZ != 0.0f || actor->velocity.y != settle->velocityY ||
-        actor->gravity != settle->gravity || actor->bgCheckFlags != settle->bgCheckFlags) {
+    if (RsSettle_Moved(settle, actor)) {
         return RS_SETTLE_WAKE_MOVED;
     }
-    if (push->x != 0.0f || push->y != 0.0f || push->z != 0.0f) {
+    if (RsSettle_Pushed(actor)) {
         return RS_SETTLE_WAKE_PUSHED;
     }
     if (tick != settle->lastTick + 1) {

@@ -604,7 +604,13 @@ static void RsNpc_Resume(RsNpc* this, PlayState* play) {
 
 void RsNpc_Update(Actor* thisx, PlayState* play) {
     RsNpc* this = (RsNpc*)thisx;
+    // Not in a conversation, nor owing one: Player sets the flag when he takes the talk offer, and Wait has yet to
+    // answer it. Link can be far away by then, if something teleported him on that tick.
+    const s32 idle = this->actionFunc == RsNpc_Wait && !(thisx->flags & ACTOR_FLAG_TALK);
 
+    if (RsStandDown_Check(&this->standDown, &this->settle, play, thisx, idle)) {
+        return;
+    }
     this->actionFunc(this, play);
 
     RsSettle_MoveAndCheck(&this->settle, play, thisx, 5.0f, 40.0f, 0.0f, 0x1D);
@@ -619,7 +625,7 @@ void RsNpc_Update(Actor* thisx, PlayState* play) {
         }
     }
     Collider_UpdateCylinder(thisx, &this->collider);
-    CollisionCheck_SetOC(play, &play->colChkCtx, &this->collider.base);
+    RsStandDown_SetOC(&this->standDown, play, &this->collider.base);
 }
 
 void RsNpc_Draw(Actor* thisx, PlayState* play) {

@@ -31,7 +31,8 @@ typedef enum RsSettleWake {
     RS_SETTLE_WAKE_MOVED,   // its position, speed, fall speed, gravity or bgCheckFlags changed since the last check
     RS_SETTLE_WAKE_PUSHED,  // another collider pushed it (colChkInfo.displacement)
     RS_SETTLE_WAKE_DYNA,    // a dynapoly body beside it moved, appeared or went away (DynaPoly_ChangedNear)
-    RS_SETTLE_WAKE_RESUMED, // it did not update last tick (an ocarina freezes it), so a wake may have been missed
+    RS_SETTLE_WAKE_RESUMED, // it did not check last tick (an ocarina froze it, or it stood down far from Link,
+                            // RsStandDown.h), so a wake may have been missed
     RS_SETTLE_WAKE_REFRESH, // its turn: one full check every gRsSettleRefresh ticks
     RS_SETTLE_WAKE_COUNT
 } RsSettleWake;
@@ -41,7 +42,7 @@ typedef struct RsSettle {
     Vec3f pos; // the actor as the last full check left it
     f32 velocityY;
     f32 gravity;
-    u32 lastTick; // the tick it last updated on, skipped or not
+    u32 lastTick; // the tick it last came to the check on, skipped or not
     u16 bgCheckFlags;
     u16 phase; // which tick of the refresh interval is its own, handed out in turn as actors settle
     u8 quiet;  // full checks in a row that changed nothing, up to RS_SETTLE_CHECKS, which is settled
@@ -70,6 +71,11 @@ void RsSettle_ResetStats(void);
 
 void RsSettle_MoveAndCheck(RsSettle* settle, PlayState* play, Actor* actor, f32 wallCheckHeight, f32 wallCheckRadius,
                            f32 ceilingCheckHeight, s32 flags);
+
+// 1 while the actor is settled and nothing has moved, thrown or pushed it since its last check. It does not ask about
+// dynapoly bodies: whoever leaves the check out on this answer owes a full one when it comes back, which the gap in
+// lastTick gives it.
+s32 RsSettle_IsStill(const RsSettle* settle, const Actor* actor);
 
 #ifdef __cplusplus
 }

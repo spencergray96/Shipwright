@@ -316,13 +316,18 @@ static void RsItemPickup_Float(RsItemPickup* this, PlayState* play) {
 void RsItemPickup_Update(Actor* thisx, PlayState* play) {
     RsItemPickup* this = (RsItemPickup*)thisx;
 
+    // A parent is Player, who has just taken a key item: Wait has yet to grant it. A float follows Link and never asks.
+    if (this->actionFunc == RsItemPickup_Wait &&
+        RsStandDown_Check(&this->standDown, &this->settle, play, thisx, thisx->parent == NULL)) {
+        return;
+    }
     this->actionFunc(this, play);
     if (this->actionFunc == RsItemPickup_Float || this->actor.update == NULL) {
         return;
     }
     RsSettle_MoveAndCheck(&this->settle, play, thisx, 5.0f, 20.0f, 0.0f, 0x1D);
     Collider_UpdateCylinder(thisx, &this->collider);
-    CollisionCheck_SetOC(play, &play->colChkCtx, &this->collider.base);
+    RsStandDown_SetOC(&this->standDown, play, &this->collider.base);
 }
 
 // --- drawing ----------------------------------------------------------------------------------------------------
