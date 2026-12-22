@@ -636,8 +636,8 @@
  *   agenttest firec [status]|off|on|verify
  *                                          how a tick's matrix operations are recorded for the in-between
  *                                          frames (frame_interpolation.h): on, the default in every launch,
- *                                          in flat arrays; off, in the tree of maps they replaced; verify, in
- *                                          both, comparing every in-between frame. From the next tick, session
+ *                                          in flat arrays; off, in a tree of maps, the control; verify, in both,
+ *                                          comparing every in-between frame. From the next tick, session
  *                                          only; a switch zeroes the counts. Emits "firec mode= ops= children=
  *                                          kb= new= gone= unpaired= verify_frames= verify_mtx= verify_pal=
  *                                          bad=": ops= and children= are the last tick's, kb= what the arrays
@@ -1601,12 +1601,12 @@ void EmitPerf() {
         RsStandDown_GetStats(gPlayState, &standDown);
         line.Add(" standdown=%d sd_stood=%u sd_offlist=%u", gRsStandDown, standDown.stood, standDown.offList);
     }
-    // The interpolation recording (agenttest firec): 1 the flat arrays, 2 checked against the tree, 0 the tree, and
+    // The interpolation recording (agenttest firec): 0 the tree, 1 the flat arrays, 2 both, compared; and
     // what the last tick recorded.
     {
         FrameInterpolationRecordStats record;
         FrameInterpolation_GetRecordStats(&record);
-        line.Add(" firec=%d fr_ops=%u fr_ch=%u", !record.flat ? 0 : record.verify ? 2 : 1, record.ops, record.children);
+        line.Add(" firec=%d fr_ops=%u fr_ch=%u", (int)record.mode, record.ops, record.children);
     }
     WriteMarker(line.buf);
     sTickf = {};
@@ -2669,17 +2669,19 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
         }
         return 0;
     }
-    // How a tick's matrix operations are recorded for the in-between frames (FrameInterpolation_SetRecording).
+    // How a tick's matrix operations are recorded for the in-between frames (frame_interpolation.h).
     if (args.size() >= 2 && args[1] == "firec") {
         const std::string sub = args.size() > 2 ? args[2] : "status";
-        if ((sub != "status" && sub != "off" && sub != "on" && sub != "verify") || args.size() > 3) {
+        static const char* const kModes[] = { "off", "on", "verify" }; // by FrameInterpolationRecordMode
+        const auto mode = std::find(std::begin(kModes), std::end(kModes), sub);
+        if ((sub != "status" && mode == std::end(kModes)) || args.size() > 3) {
             if (output) {
                 *output += "firec [status]|off|on|verify";
             }
             return 1;
         }
         if (sub != "status") {
-            FrameInterpolation_SetRecording(sub != "off", sub == "verify");
+            FrameInterpolation_SetRecordMode((FrameInterpolationRecordMode)(mode - std::begin(kModes)));
         }
         FrameInterpolationRecordStats stats;
         FrameInterpolation_GetRecordStats(&stats);
@@ -2687,8 +2689,8 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
         std::snprintf(buf, sizeof(buf),
                       "firec mode=%s ops=%u children=%u kb=%zu new=%llu gone=%llu unpaired=%llu verify_frames=%llu "
                       "verify_mtx=%llu verify_pal=%llu bad=%llu",
-                      !stats.flat ? "off" : stats.verify ? "verify" : "on", stats.ops, stats.children,
-                      stats.bytes / 1024, (unsigned long long)stats.childrenNew, (unsigned long long)stats.childrenGone,
+                      kModes[stats.mode], stats.ops, stats.children, stats.bytes / 1024,
+                      (unsigned long long)stats.childrenNew, (unsigned long long)stats.childrenGone,
                       (unsigned long long)stats.opsUnpaired, (unsigned long long)stats.verifyFrames,
                       (unsigned long long)stats.verifyMatrices, (unsigned long long)stats.verifyPalettes,
                       (unsigned long long)stats.verifyBad);
@@ -4210,7 +4212,7 @@ standdown                far RS actors leave the collider list and stand down, t
   on [collider] [update] [band]   units from Link, all three or none (1000 1200 100)
 firec                    how matrices are recorded for in-between frames, this session
   status                 the mode, the last tick's size, how it paired
-  off                    the old tree, rebuilt every tick
+  off                    a tree of maps, built anew every tick: the control
   on                     flat arrays, reused (the default)
   verify                 both, and count in-between frames that differ
 benchspawn <actor> <n> [params] [dist] [cols] [spacing] [rotx]   a grid of n actors behind Link

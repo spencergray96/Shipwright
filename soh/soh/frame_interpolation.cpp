@@ -37,9 +37,10 @@ inserted FrameInterpolation_OpenChild/FrameInterpolation_Close child calls.
 These nodes contain information that should suffice to identify the matrix,
 so we can find it in an adjacent frame.
 
-A tick's recording is held in flat arrays that are cleared and refilled, not
-freed (FlatRecording below). The tree of maps it replaced is still here, off,
-as the control for `agenttest firec`.
+In memory that tree is a few flat arrays, cleared and refilled every tick
+(FlatRecording below). It can also be held as nested maps (Recording), which
+is slower and only the control for `agenttest firec`. The two have a walk each,
+pair_flat and interpolate_branch: a change to what pairs with what goes in both.
 
 We can interpolate an arbitrary amount of frames between two original frames,
 given a specific interpolation factor (0=old frame, 0.5=average of frames,
@@ -109,7 +110,7 @@ enum class Op {
     MatrixReplaceRotation,
     MatrixRotateAxis,
     SkinMatrixMtxFToMtx,
-    Palette // sturdy-bassoon#331
+    Palette // sturdy-bassoon#331. Keep it last: OP_COUNT is counted from it.
 };
 
 typedef pair<const void*, int> label;
@@ -258,7 +259,8 @@ struct ChildTable {
         return (size_t)h;
     }
 
-    // The entry holding this key, or the free one it would go in.
+    // The entry holding this key, or the free one it would go in. (`& mask` is the remainder by the size, which is
+    // quicker than a division and right only because the size is a power of two.)
     Entry& place(uint32_t parent, const label& key, uint32_t index) {
         const size_t mask = entries.size() - 1;
         size_t i = hash(parent, key, index) & mask;
@@ -351,6 +353,7 @@ struct FlatRecording {
 
     uint32_t open_child(const label& key, uint32_t parent) {
         const uint32_t child = (uint32_t)nodes.size();
+        // The entry under NO_INDEX is no child: it counts how many children of this key the parent has so far.
         const uint32_t index = children.at(parent, key, NO_INDEX)++;
         children.at(parent, key, index) = child;
         items.push_back({ Op::OpenChild, parent, child });
@@ -386,7 +389,7 @@ struct FlatRecording {
 };
 
 FlatRecording flat_recordings[2];
-int flat_current;           // the one this tick records into; the other holds the tick before
+int flat_current;           // 0 or 1: the one this tick records into. The other (`^ 1`) holds the tick before
 vector<uint32_t> flat_path; // the open nodes, the innermost last
 
 // Which old item each of the tick's items pairs with. Neither recording changes between a tick's frames, so it is
@@ -397,10 +400,9 @@ vector<uint32_t> flat_pairs;
 vector<uint32_t> flat_old_nodes; // each new node's pair, or NO_INDEX; used only while pairing
 bool flat_paired;                // flat_pairs is this tick's
 
-// What records the tick, as asked for (FrameInterpolation_SetRecording) and as in force since the last StartRecord. The
-// flat arrays in every launch; the tree alone or, to check the arrays, both.
-bool want_flat = true;
-bool want_tree = false;
+// What records the tick: as asked for, and as in force since the last StartRecord.
+FrameInterpolationRecordMode want_mode = FRAME_INTERPOLATION_RECORD_FLAT;
+FrameInterpolationRecordMode used_mode = FRAME_INTERPOLATION_RECORD_FLAT;
 bool use_flat = true;
 bool use_tree = false;
 bool mirror_pending; // the flat recording's last item is not in the tree yet (mirror_last)
@@ -680,12 +682,14 @@ struct InterpolateCtx {
                 flat_pairs[i] = PAIR_ITSELF;
             } else if (it.index < o.nodes[old_node].count[(size_t)it.op]) {
                 flat_pairs[i] = o.by_type[o.nodes[old_node].first[(size_t)it.op] + it.index];
-            } else {
+            } else if (!o.items.empty()) {
                 record_stats.opsUnpaired++;
             }
         }
-        record_stats.childrenNew += n.nodes.size() - paired_nodes;
-        record_stats.childrenGone += o.nodes.size() - paired_nodes;
+        if (!o.items.empty()) { // else there was no tick before, and everything is new
+            record_stats.childrenNew += n.nodes.size() - paired_nodes;
+            record_stats.childrenGone += o.nodes.size() - paired_nodes;
+        }
     }
 
     void interpolate_flat(FlatRecording& o, FlatRecording& n) {
@@ -970,23 +974,30 @@ void FrameInterpolation_PerfGet(double* totalMs, uint64_t* calls) {
 }
 
 // #region SOH [sturdy-bassoon#347] The recording's switch, its counts, and the check of the arrays against the tree.
-void FrameInterpolation_SetRecording(bool flat, bool verify) {
-    want_flat = flat;
-    want_tree = !flat || verify;
+static void zero_record_counts() {
+    const uint32_t ops = record_stats.ops;
+    const uint32_t children = record_stats.children;
     record_stats = {};
+    record_stats.ops = ops;
+    record_stats.children = children;
+}
+
+void FrameInterpolation_SetRecordMode(FrameInterpolationRecordMode mode) {
+    want_mode = mode;
+    zero_record_counts();
 }
 
 void FrameInterpolation_GetRecordStats(FrameInterpolationRecordStats* out) {
     *out = record_stats;
-    out->flat = want_flat;
-    out->verify = want_flat && want_tree;
+    out->mode = want_mode;
     out->bytes = flat_recordings[0].bytes() + flat_recordings[1].bytes() +
                  (flat_pairs.capacity() + flat_old_nodes.capacity()) * sizeof(uint32_t);
 }
 
 // Walks the tree over the frame the arrays have just drawn, from the same matrix, and counts the frame as bad unless
 // every bit agrees: the replacement matrices, the palettes and the floats they point at, and the matrix the walk ends
-// on. The tree's results go nowhere.
+// on. It checks how ops are held and paired, not what a Record call puts in one: both holders are given the same. The
+// tree's results go nowhere.
 static void verify_against_tree(const InterpolateCtx& flat, MtxF* start, const MtxF& start_mtx) {
     MtxF* const flat_end = Matrix_GetCurrent();
     const MtxF flat_end_mtx = *flat_end;
@@ -1087,11 +1098,13 @@ void FrameInterpolation_StartRecord(void) {
     sTickRuns.clear();
     sTickFloats.clear();
     // #region SOH [sturdy-bassoon#347]
-    if (use_flat != want_flat || use_tree != want_tree) {
+    if (used_mode != want_mode) {
         // Start both holders from nothing, so they agree from here on: this tick's frames draw what it records,
-        // unlerped.
-        use_flat = want_flat;
-        use_tree = want_tree;
+        // unlerped. The counts too: the frames since the switch was asked for were the old mode's.
+        used_mode = want_mode;
+        use_flat = used_mode != FRAME_INTERPOLATION_RECORD_TREE;
+        use_tree = used_mode != FRAME_INTERPOLATION_RECORD_FLAT;
+        zero_record_counts();
         current_recording = {};
         previous_recording = {};
         flat_recordings[flat_current].begin();
