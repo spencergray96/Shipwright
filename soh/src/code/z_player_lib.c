@@ -498,8 +498,8 @@ void Player_SetBootData(PlayState* play, Player* this) {
 
 // SoH: Custom method used to determine if we're using a custom model for link
 uint8_t Player_IsCustomLinkModel() {
-    return (LINK_IS_ADULT && ResourceGetIsCustomByName(gLinkAdultSkel)) ||
-           (LINK_IS_CHILD && ResourceGetIsCustomByName(gLinkChildSkel));
+    return (LINK_IS_ADULT && LinkLookup_IsCustom(gLinkAdultSkel)) ||
+           (LINK_IS_CHILD && LinkLookup_IsCustom(gLinkChildSkel));
 }
 
 s32 Player_InBlockingCsMode(PlayState* play, Player* this) {
@@ -1395,7 +1395,7 @@ s32 Player_OverrideLimbDrawGameplayDefault(PlayState* play, s32 limbIndex, Gfx**
                 sLeftHandType = PLAYER_MODELTYPE_LH_CLOSED;
             }
 
-            *dList = ResourceMgr_LoadGfxByName(dLists[sDListsLodOffset]);
+            *dList = LinkLookup_LoadGfx(dLists[sDListsLodOffset]);
         } else if (limbIndex == PLAYER_LIMB_R_HAND) {
             Gfx** dLists = this->rightHandDLists;
 
@@ -1407,7 +1407,7 @@ s32 Player_OverrideLimbDrawGameplayDefault(PlayState* play, s32 limbIndex, Gfx**
                 sRightHandType = PLAYER_MODELTYPE_RH_CLOSED;
             }
 
-            *dList = ResourceMgr_LoadGfxByName(dLists[sDListsLodOffset]);
+            *dList = LinkLookup_LoadGfx(dLists[sDListsLodOffset]);
         } else if (limbIndex == PLAYER_LIMB_SHEATH) {
             Gfx** dLists = this->sheathDLists;
 
@@ -1431,7 +1431,7 @@ s32 Player_OverrideLimbDrawGameplayDefault(PlayState* play, s32 limbIndex, Gfx**
             }
 
             if (dLists[sDListsLodOffset] != NULL) {
-                *dList = ResourceMgr_LoadGfxByName(dLists[sDListsLodOffset]);
+                *dList = LinkLookup_LoadGfx(dLists[sDListsLodOffset]);
             } else {
                 *dList = NULL;
             }
@@ -1439,7 +1439,7 @@ s32 Player_OverrideLimbDrawGameplayDefault(PlayState* play, s32 limbIndex, Gfx**
         } else if (limbIndex == PLAYER_LIMB_WAIST) {
 
             if (!Player_IsCustomLinkModel()) {
-                *dList = ResourceMgr_LoadGfxByName(
+                *dList = LinkLookup_LoadGfx(
                     this->waistDLists[sDListsLodOffset]); // NOTE: This needs to be disabled when using custom
                                                           // characters - they're not going to have LODs anyways...
             }

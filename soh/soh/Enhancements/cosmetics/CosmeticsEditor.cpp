@@ -3,8 +3,12 @@
 #include "authenticGfxPatches.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 
+#include <ship/config/ConsoleVariable.h>
 #include <ship/controller/controldeck/ControlDeck.h>
+#include <memory>
+#include <optional>
 #include <string>
+#include <vector>
 
 #include "soh/SohGui/UIWidgets.hpp"
 #include "soh/SohGui/SohMenu.h"
@@ -501,12 +505,55 @@ void ResetPositionAll() {
 }
 
 int hue = 0;
+bool gCosmeticsSkipIdleSweep = true;
+uint64_t gCosmeticsSweeps = 0;
+
+// Is any cosmetic option's rainbow switched on? Asking for a couple of hundred CVars by name every tick is most of what
+// the sweep below costs, so this holds on to the CVars themselves (nullptr for one that does not exist) and reads their
+// values in place: a change shows on the next read. ConsoleVariable::GetShapeGeneration says when one has been created
+// or erased and the pointers must be fetched again.
+static bool AnyRainbowOn() {
+    static std::vector<std::shared_ptr<Ship::CVar>> sRainbowCvars;
+    static std::optional<uint64_t> sShape;
+
+    auto cvars = Ship::Context::GetRawInstance()->GetConsoleVariables();
+    if (sShape != cvars->GetShapeGeneration()) {
+        sShape = cvars->GetShapeGeneration();
+        sRainbowCvars.clear();
+        for (const auto& [id, cosmeticOption] : cosmeticOptions) {
+            if (cosmeticOption.rainbowCvar != nullptr) {
+                sRainbowCvars.push_back(cvars->Get(cosmeticOption.rainbowCvar));
+            }
+        }
+    }
+    for (const auto& cvar : sRainbowCvars) {
+        // What CVarGetInteger(name, 0) answers.
+        if (cvar != nullptr && cvar->Type == Ship::ConsoleVariableType::Integer && cvar->Integer != 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void AdvanceHue(float rainbowSpeed) {
+    hue++;
+    if (hue >= (360 * rainbowSpeed)) {
+        hue = 0;
+    }
+}
 
 // Runs every frame to update rainbow hue, a potential future optimization is to only run this once or twice a second
 // and increase the speed of the rainbow hue rotation.
 void CosmeticsUpdateTick() {
     int index = 0;
     float rainbowSpeed = CVarGetFloat(CVAR_COSMETIC("RainbowSpeed"), 0.6f);
+    // With no rainbow on, the sweep writes nothing but the hue: the editor applies its other changes itself, as they are
+    // made. A mod's own cosmetics are the exception, re-applied every tick because their display lists can be reloaded.
+    if (gCosmeticsSkipIdleSweep && !HasCustomCosmetics() && !AnyRainbowOn()) {
+        AdvanceHue(rainbowSpeed);
+        return;
+    }
+    gCosmeticsSweeps++;
     for (auto& [id, cosmeticOption] : cosmeticOptions) {
         if (cosmeticOption.supportsRainbow && CVarGetInteger(cosmeticOption.rainbowCvar, 0)) {
             double frequency = 2 * M_PI / (360 * rainbowSpeed);
@@ -538,10 +585,7 @@ void CosmeticsUpdateTick() {
 
     ApplyOrResetCustomGfxPatches(false);
     ApplyCustomCosmetics();
-    hue++;
-    if (hue >= (360 * rainbowSpeed)) {
-        hue = 0;
-    }
+    AdvanceHue(rainbowSpeed);
 }
 
 /*

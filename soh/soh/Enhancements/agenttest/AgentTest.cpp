@@ -43,7 +43,7 @@
  *        colchk_ac=<peak>/<max> colchk_oc=<peak>/<max> colchk_rej=<at>/<ac>/<oc>
  *        dynapoly=<peak>/<max> dynapoly_rej=<n> fog=<near>/<far> wfog=<start>/<end>|off cap=<n>
  *        scene=0x<hex> frame=<n> ... frame_max_ms=<f> frame_late=<n> frame_gaps=<n> fi_ms=<f>
- *        tickf_ms=<f> ... tick3_ms=<f> rb_nr=<n> rb_late=0|1
+ *        tickf_ms=<f> ... tick3_ms=<f> rb_nr=<n> rb_late=0|1 tickup=<ddd> tu_fill=<n> tu_sweep=<n> tu_hookpass=<n>
  *                                        (the frame account, appended: the tick-carrying frame against
  *                                        the rest, the ImGui layer, EndFrame, the limiter, Present, the
  *                                        depth readback, GPU time, then the late readback's not-ready
@@ -818,6 +818,7 @@
 #include "soh/Enhancements/actortiers/ActorTiers.h"
 #include "soh/Enhancements/roomdist/RoomDist.h"
 #include "soh/Enhancements/console/ConsoleSink.h"
+#include "soh/Enhancements/cosmetics/CosmeticsEditor.h"
 #include "soh/Enhancements/rs/music/MusicConsole.h"
 #include "soh/Enhancements/rs/music/ZoneDirector.h"
 #include "soh/Enhancements/worldstate/WorldFlags.h"
@@ -1509,6 +1510,22 @@ void EmitPerf() {
     // readback calls found the previous read still on the GPU and answered from an older one. A tick is 50 ms, so
     // anything above 0 means the GPU is far behind.
     line.Add(" rb_nr=%llu rb_late=%d", (unsigned long long)rbNotReady, Fast::gLateDepthReadback ? 1 : 0);
+    // The idle per-tick savings (agenttest tickup): tickup= the memo, cosmetics and hooks switches as three digits,
+    // then over the interval the lookups that missed the memo, the cosmetics sweeps and the hook cleanup passes. On and
+    // idle, the last three read 0.
+    {
+        static uint64_t sFills = 0;
+        static uint64_t sSweeps = 0;
+        static uint64_t sPasses = 0;
+        line.Add(" tickup=%d%d%d tu_fill=%llu tu_sweep=%llu tu_hookpass=%llu", gLinkLookupMemo ? 1 : 0,
+                 gCosmeticsSkipIdleSweep ? 1 : 0, GameInteractor::skipIdleHookCleanup ? 1 : 0,
+                 (unsigned long long)(gLinkLookupStats.fills - sFills),
+                 (unsigned long long)(gCosmeticsSweeps - sSweeps),
+                 (unsigned long long)(GameInteractor::hookCleanupPasses - sPasses));
+        sFills = gLinkLookupStats.fills;
+        sSweeps = gCosmeticsSweeps;
+        sPasses = GameInteractor::hookCleanupPasses;
+    }
     WriteMarker(line.buf);
     sTickf = {};
     sRestf = {};
@@ -2413,6 +2430,67 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
         WriteMarker(line);
         if (output) {
             *output += line;
+        }
+        return 0;
+    }
+    // Three things that used to run every tick whether or not anything had changed (all skipped when idle, in every
+    // launch): Player_Draw's by-name lookups, the cosmetics sweep, the queued-hook cleanup. Switched back for this
+    // session only, so the two can be compared. `status` counts since launch; hook_left= is how many removals still
+    // sit in the queues now, which is 0 for anything queued before this tick's cleanup.
+    if (args.size() >= 2 && args[1] == "tickup") {
+        bool memo = gLinkLookupMemo;
+        bool cosm = gCosmeticsSkipIdleSweep;
+        bool hooks = GameInteractor::skipIdleHookCleanup;
+        bool verify = gLinkLookupVerify;
+        bool ok = true;
+        if (args.size() == 3 && (args[2] == "on" || args[2] == "off")) {
+            memo = cosm = hooks = args[2] == "on";
+        } else if (!(args.size() == 3 && args[2] == "status")) {
+            ok = args.size() % 2 == 0;
+            for (size_t i = 2; ok && i < args.size(); i += 2) {
+                bool* target = args[i] == "memo"     ? &memo
+                               : args[i] == "cosm"   ? &cosm
+                               : args[i] == "hooks"  ? &hooks
+                               : args[i] == "verify" ? &verify
+                                                     : nullptr;
+                ok = target != nullptr && (args[i + 1] == "0" || args[i + 1] == "1");
+                if (ok) {
+                    *target = args[i + 1] == "1";
+                }
+            }
+        }
+        if (!ok) {
+            if (output) {
+                *output += "tickup [on|off|status] [memo|cosm|hooks|verify <0|1>]";
+            }
+            return 1;
+        }
+        gLinkLookupMemo = memo;
+        gCosmeticsSkipIdleSweep = cosm;
+        GameInteractor::skipIdleHookCleanup = hooks;
+        gLinkLookupVerify = verify;
+        size_t hookLeft = 0;
+        // The hook table is a list of DEFINE_HOOK lines; including it with our own DEFINE_HOOK pastes one line of code
+        // per hook type (an "X macro").
+#define DEFINE_HOOK(name, _)                                                                \
+    hookLeft += GameInteractor::HooksToUnregister<GameInteractor::name>::hooks.size() +      \
+                GameInteractor::HooksToUnregister<GameInteractor::name>::hooksForID.size() +  \
+                GameInteractor::HooksToUnregister<GameInteractor::name>::hooksForPtr.size() + \
+                GameInteractor::HooksToUnregister<GameInteractor::name>::hooksForFilter.size()
+#include "soh/Enhancements/game-interactor/GameInteractor_HookTable.h"
+#undef DEFINE_HOOK
+        char buf[400];
+        std::snprintf(buf, sizeof(buf),
+                      "tickup memo=%d cosm=%d hooks=%d verify=%d hits=%llu fills=%llu clears=%llu stale=%llu entries=%u "
+                      "buckets=%u sweeps=%llu hook_passes=%llu hook_left=%zu",
+                      memo, cosm, hooks, verify, (unsigned long long)gLinkLookupStats.hits,
+                      (unsigned long long)gLinkLookupStats.fills, (unsigned long long)gLinkLookupStats.clears,
+                      (unsigned long long)gLinkLookupStats.stale, gLinkLookupStats.entries, gLinkLookupStats.buckets,
+                      (unsigned long long)gCosmeticsSweeps, (unsigned long long)GameInteractor::hookCleanupPasses,
+                      hookLeft);
+        WriteMarker(buf);
+        if (output) {
+            *output += buf;
         }
         return 0;
     }
@@ -3710,7 +3788,7 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
               "rooms | time <dawn|day|dusk|night|value> | eventflag <flag> [on|off] | sunssong | display | "
             "trace <ticks> | octrace <ticks> | ocstall <ms> <tick>|off | "
             "cutscene <index>|off | fog <near> <far> [r g b] [max=<m>]|world <start> <end> [r g b] [clip=<c>]|haze <H> <F>|status|off | tiers <near> <mid> <n> [mitb] [drawcull]|off | "
-            "roomdist [hysteresis]|off | uncull | kill <actor> | framedetail [on|off] | lateread [on|off|status|trace <ticks>] | "
+            "roomdist [hysteresis]|off | uncull | kill <actor> | framedetail [on|off] | lateread [on|off|status|trace <ticks>] | tickup [on|off|status] [memo|cosm|hooks|verify <0|1>] | "
               "benchspawn <actor> <n> [params] [dist] [cols] [spacing] [rotx] | sceneflag <sceneId> [value] | "
             "worldflag count|<n> [0|1] | "
             "queststore count|<id> [status mask] | questpred <kind> <a> <b> <negate> | "
@@ -3837,6 +3915,14 @@ lateread                 the late depth readback, for this session
   off                    wait for the GPU's answer each tick
   status                 report which is in force
   trace <ticks>          sun depth, flare and glows each tick, 0 stops
+tickup                   the three idle per-tick savings, for this session
+  on                     all three (the default)
+  off                    look up, sweep and clean up every tick
+  status                 the switches, and what each has done so far
+  memo <0|1>             remember Link's display-list lookups
+  cosm <0|1>             skip the cosmetics sweep with no rainbow on
+  hooks <0|1>            skip the hook cleanup with nothing queued
+  verify <0|1>           check every remembered lookup against a fresh one
 benchspawn <actor> <n> [params] [dist] [cols] [spacing] [rotx]   a grid of n actors behind Link
 sceneflag <scene> [value]   read or set a scene's chest and switch flags
 worldflag                read or set a project world flag
@@ -3918,7 +4004,7 @@ void RegisterAgentTest() {
               "rooms | time <dawn|day|dusk|night|value> | eventflag <flag> [on|off] | sunssong | display | "
               "trace <ticks> | octrace <ticks> | ocstall <ms> <tick>|off | "
               "cutscene <index>|off | fog <near> <far> [r g b] [max=<m>]|world <start> <end> [r g b] [clip=<c>]|haze <H> <F>|status|off | tiers <near> <mid> <n> [mitb] [drawcull]|off | "
-              "roomdist [hysteresis]|off | uncull | kill <actor> | framedetail [on|off] | lateread [on|off|status|trace <ticks>] | "
+              "roomdist [hysteresis]|off | uncull | kill <actor> | framedetail [on|off] | lateread [on|off|status|trace <ticks>] | tickup [on|off|status] [memo|cosm|hooks|verify <0|1>] | "
               "benchspawn <actor> <n> [params] [dist] [cols] [spacing] [rotx] | sceneflag <sceneId> [value] | "
               "worldflag count|<n> [0|1] | "
               "queststore count|<id> [status mask] | questpred <kind> <a> <b> <negate> | "

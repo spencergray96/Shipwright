@@ -239,6 +239,14 @@ class GameInteractor {
         inline static std::vector<HOOK_ID> hooksForFilter;
     };
 
+    // Set by every Unregister*, cleared by RemoveAllQueuedHooks: with nothing queued since its last pass, there is
+    // nothing in any hook type's queues for it to find. (ExecuteHooks may have emptied a queue first; the pass then
+    // finds nothing, as it would have before.)
+    inline static bool hookRemovalQueued = false;
+    // On in every launch; `agenttest tickup hooks` switches it for a session.
+    inline static bool skipIdleHookCleanup = true;
+    inline static uint64_t hookCleanupPasses = 0;
+
     template <typename H> std::map<uint32_t, HookInfo>* GetHookData() {
         return &RegisteredGameHooks<H>::hookData;
     }
@@ -266,6 +274,7 @@ class GameInteractor {
         if (hookId == 0)
             return;
         HooksToUnregister<H>::hooks.push_back(hookId);
+        hookRemovalQueued = true;
     }
 
     template <typename H, typename... Args> void ExecuteHooks(Args&&... args) {
@@ -306,6 +315,7 @@ class GameInteractor {
         if (hookId == 0)
             return;
         HooksToUnregister<H>::hooksForID.push_back(hookId);
+        hookRemovalQueued = true;
     }
 
     template <typename H, typename... Args> void ExecuteHooksForID(int32_t id, Args&&... args) {
@@ -367,6 +377,7 @@ class GameInteractor {
         if (hookId == 0)
             return;
         HooksToUnregister<H>::hooksForPtr.push_back(hookId);
+        hookRemovalQueued = true;
     }
 
     template <typename H, typename... Args> void ExecuteHooksForPtr(uintptr_t ptr, Args&&... args) {
@@ -429,6 +440,7 @@ class GameInteractor {
         if (hookId == 0)
             return;
         HooksToUnregister<H>::hooksForFilter.push_back(hookId);
+        hookRemovalQueued = true;
     }
 
     template <typename H, typename... Args> void ExecuteHooksForFilter(Args&&... args) {
@@ -493,7 +505,14 @@ class GameInteractor {
         HooksToUnregister<H>::hooksForFilter.clear();
     }
 
+    // Runs at the start of every tick and visits every hook type, over a hundred of them.
     void RemoveAllQueuedHooks() {
+        if (skipIdleHookCleanup && !hookRemovalQueued) {
+            return;
+        }
+        // Cleared before the pass, so a removal queued while a hook is being destroyed waits for the next tick.
+        hookRemovalQueued = false;
+        hookCleanupPasses++;
 #define DEFINE_HOOK(name, _) ProcessUnregisteredHooks<name>();
 
 #include "GameInteractor_HookTable.h"

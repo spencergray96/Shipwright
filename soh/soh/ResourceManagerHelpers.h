@@ -50,6 +50,24 @@ AnimationHeaderCommon* ResourceMgr_LoadAnimByName(const char* path);
 char* ResourceMgr_GetNameByCRC(uint64_t crc, char* alloc);
 Gfx* ResourceMgr_LoadGfxByCRC(uint64_t crc);
 Gfx* ResourceMgr_LoadGfxByName(const char* path);
+
+// The by-name lookups Player_Draw makes every tick, remembered (ResourceManagerHelpers.cpp). `path` is remembered by
+// its address, so it must be a string that is never freed or rewritten: an asset header's name, not a built one.
+Gfx* LinkLookup_LoadGfx(const char* path);          // ResourceMgr_LoadGfxByName
+uint8_t LinkLookup_IsCustom(const char* path);      // ResourceGetIsCustomByName
+uint8_t LinkLookup_HasReplacement(const char* path); // ResourceGetIsCustomByName || ResourceMgr_FileAltExists
+
+typedef struct {
+    uint64_t hits;    // answered from memory
+    uint64_t fills;   // looked up and remembered
+    uint64_t clears;  // times everything was forgotten because the resource cache changed
+    uint64_t stale;   // verify only: remembered answers that differed from a fresh lookup
+    uint32_t entries; // remembered now
+    uint32_t buckets; // hash buckets behind them
+} LinkLookupStats;
+extern LinkLookupStats gLinkLookupStats;
+extern bool gLinkLookupMemo;   // on in every launch; `agenttest tickup memo` switches it for a session
+extern bool gLinkLookupVerify; // look every answer up afresh too, count disagreements and use the fresh one
 uint8_t ResourceMgr_FileIsCustomByName(const char* path);
 void ResourceMgr_PatchGfxByName(const char* path, const char* patchName, int index, Gfx instruction);
 void ResourceMgr_PatchCustomGfxByName(const char* path, const char* patchName, int index, Gfx instruction);

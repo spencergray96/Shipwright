@@ -173,6 +173,8 @@ void CosmeticsEditor_ResetGroup(CosmeticGroup group);
 void ApplyOrResetCustomGfxPatches(bool manualChange = true);
 void ScanCustomCosmetics();
 bool HasCustomCosmetics();
+extern bool gCosmeticsSkipIdleSweep; // on in every launch; `agenttest tickup cosm` switches it for a session
+extern uint64_t gCosmeticsSweeps;    // ticks CosmeticsUpdateTick did its full sweep
 void DrawCustomCosmetics();
 void ApplyCustomCosmetics();
 void UpdateCustomCosmeticsRainbow(int hue, float rainbowSpeed, int& index);
