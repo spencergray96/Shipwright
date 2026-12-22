@@ -450,19 +450,20 @@ uintptr_t LinkLookup(bool remember, LinkLookupKind kind, const char* path, uint6
     return answer;
 }
 
-Gfx* LoadGfx(bool remember, const char* path) {
-    return reinterpret_cast<Gfx*>(LinkLookup(remember, LINK_LOOKUP_GFX, path, CUR_EQUIP_VALUE(EQUIP_TYPE_TUNIC), [path] {
+Gfx* RememberedGfx(bool remember, const char* path) {
+    const uint64_t tunic = CUR_EQUIP_VALUE(EQUIP_TYPE_TUNIC);
+    return reinterpret_cast<Gfx*>(LinkLookup(remember, LINK_LOOKUP_GFX, path, tunic, [path] {
         return reinterpret_cast<uintptr_t>(ResourceMgr_LoadGfxByName(path));
     }));
 }
 } // namespace
 
 extern "C" Gfx* LinkLookup_LoadGfx(const char* path) {
-    return LoadGfx(gLinkLookupMemo, path);
+    return RememberedGfx(gLinkLookupMemo, path);
 }
 
 extern "C" Gfx* DrawLookup_LoadGfx(const char* path) {
-    return LoadGfx(gDrawLookupMemo, path);
+    return RememberedGfx(gDrawLookupMemo, path);
 }
 
 extern "C" uint8_t LinkLookup_IsCustom(const char* path) {

@@ -182,8 +182,8 @@ void RsNpc_Init(Actor* thisx, PlayState* play) {
     this->actionFunc = RsNpc_Wait;
 }
 
-// Its model by searching every prop in the scene, which is what the held pointer saves: the control for `tickup model 0`
-// and for verify.
+// Its model by searching every prop in the scene, which is what the held pointer saves. For `tickup model 0` and for
+// verify.
 static Actor* RsNpc_FindModel(RsNpc* this, PlayState* play) {
     const s16 id = (s16)ActorDB_RetrieveId("Rs_NpcModel");
     Actor* actor = play->actorCtx.actorLists[ACTORCAT_PROP].head;
@@ -197,9 +197,10 @@ static Actor* RsNpc_FindModel(RsNpc* this, PlayState* play) {
 }
 
 // Its model, or NULL when it has none. The two actors point at each other: this->model here, and in the model, heldBy,
-// the address of that field. Whichever is destroyed first clears the other's, before its memory is freed, so neither can
-// be left pointing at a freed actor or at a new one in its place. (The engine's own parent and child pointers are not
-// cleared.) A model that was killed is freed a tick later, and until then its `update` is NULL.
+// the address of that field. Whichever is destroyed first clears the other's before its memory is freed, so neither is
+// left pointing at a freed actor or at a new one in its place. (The engine's own parent and child pointers are not
+// cleared.) That rests on both Destroys running: a ShouldActorDestroy hook that refused one of these two would leave a
+// pointer to freed memory. A killed model is freed when the actor loop next reaches it, and has no `update` until then.
 static Actor* RsNpc_Model(RsNpc* this, PlayState* play) {
     Actor* model = this->model != NULL && this->model->update != NULL ? this->model : NULL;
 

@@ -55,7 +55,7 @@ Gfx* ResourceMgr_LoadGfxByName(const char* path);
 Gfx* LinkLookup_LoadGfx(const char* path);           // ResourceMgr_LoadGfxByName
 uint8_t LinkLookup_IsCustom(const char* path);       // ResourceGetIsCustomByName
 uint8_t LinkLookup_HasReplacement(const char* path); // ResourceGetIsCustomByName || ResourceMgr_FileAltExists
-// LinkLookup_LoadGfx for everything else drawn by name: gSPDisplayList and gSPDisplayListOffset (GbiWrap.cpp) come here.
+// The same for any display list drawn by name: gSPDisplayList and gSPDisplayListOffset (GbiWrap.cpp) call it.
 Gfx* DrawLookup_LoadGfx(const char* path);
 
 typedef struct {
@@ -67,9 +67,12 @@ typedef struct {
     uint32_t buckets; // hash buckets behind them
 } LinkLookupStats;
 extern LinkLookupStats gLinkLookupStats;
-extern bool gLinkLookupMemo;   // Link's: on in every launch; `agenttest tickup memo` switches it for a session
-extern bool gDrawLookupMemo;   // everything else's: likewise, `agenttest tickup dlist`
-extern bool gLinkLookupVerify; // look every answer up afresh too, count disagreements and use the fresh one
+// Both on in every launch; `agenttest tickup memo|dlist` switches them for a session.
+extern bool gLinkLookupMemo; // the LinkLookup_ ones
+extern bool gDrawLookupMemo; // DrawLookup_LoadGfx
+// Look every answer up afresh too, count disagreements and use the fresh one: these, and what RsNpc.c and RsNpcModel.c
+// hold (gRsNpcHeldStats).
+extern bool gLinkLookupVerify;
 uint8_t ResourceMgr_FileIsCustomByName(const char* path);
 void ResourceMgr_PatchGfxByName(const char* path, const char* patchName, int index, Gfx instruction);
 void ResourceMgr_PatchCustomGfxByName(const char* path, const char* patchName, int index, Gfx instruction);

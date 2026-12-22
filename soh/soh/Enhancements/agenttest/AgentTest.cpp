@@ -1578,9 +1578,9 @@ void EmitPerf() {
     // readback calls found the previous read still on the GPU and answered from an older one. A tick is 50 ms, so
     // anything above 0 means the GPU is far behind.
     line.Add(" rb_nr=%llu rb_late=%d", (unsigned long long)rbNotReady, Fast::gLateDepthReadback ? 1 : 0);
-    // The idle per-tick savings (agenttest tickup): tickup= the memo, cosmetics, hooks, dlist, npc and model
-    // switches as six digits, then over the interval the display-list and custom-model lookups that missed their memo, the cosmetics sweeps and the hook cleanup passes. On and
-    // idle, the last three read 0.
+    // The idle per-tick savings (agenttest tickup): tickup= the memo, cosmetics, hooks, dlist, npc and model switches
+    // as six digits, then over the interval the display-list and custom-model lookups that had to be made, the
+    // cosmetics sweeps and the hook cleanup passes. On and idle, the last three read 0.
     {
         static uint64_t sFills = 0;
         static uint64_t sSweeps = 0;
@@ -2524,12 +2524,12 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
         }
         return 0;
     }
-    // Six per-tick jobs that every launch skips while nothing has changed: Player_Draw's by-name lookups, the
-    // cosmetics sweep, the queued-hook cleanup, the display lists other actors draw by name (gSPDisplayList), an RS NPC's
-    // archive lookups (RsNpcModel.h, THE HELD ANSWERS) and a quest-giver's search for its model (RsNpc.c). `off`
-    // makes them run every tick for the rest of the session, never saved, so the two can be compared. `status` counts
-    // since launch; hook_left= is how many removals still sit in the queues now, which is 0 for anything queued before
-    // this tick's cleanup.
+    // Six per-tick jobs that every launch skips while nothing has changed: Player_Draw's by-name lookups, the cosmetics
+    // sweep, the queued-hook cleanup, every other display list drawn by name (gSPDisplayList), an RS NPC's archive
+    // lookups (RsNpcModel.h, THE HELD ANSWERS) and a quest-giver's search for its model (RsNpc.c). `off` makes them run
+    // every tick for the rest of the session, never saved, so the two can be compared. `status` counts since launch;
+    // hook_left= is how many removals still sit in the queues now, which is 0 for anything queued before this tick's
+    // cleanup.
     if (args.size() >= 2 && args[1] == "tickup") {
         bool memo = gLinkLookupMemo;
         bool cosm = gCosmeticsSkipIdleSweep;

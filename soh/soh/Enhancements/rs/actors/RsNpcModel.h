@@ -144,12 +144,13 @@ s32 RsNpcModel_SkinOn(void);
 #define RS_NPC_MODEL_LOOP_SHIFT 12
 #define RS_NPC_MODEL_LOOP(i) ((i) << RS_NPC_MODEL_LOOP_SHIFT)
 
-// THE HELD ANSWERS (sturdy-bassoon#349). What an NPC's archive holds is kept in RsBoatModel.cpp's stores, by path; asking
-// builds the path and searches a map, about six times a tick for each drawn NPC. So the answers are kept as pointers,
-// in one RsNpcTables per list path, which every copy of that NPC shares. A sequence is looked up the first time a copy
-// asks for it, and never again: the stores read a path once and hold it for the life of the process, so there is no
-// later answer to miss (an archive changed on disk, or alt assets switched, reaches neither). A store that starts to
-// drop or re-read entries has to clear these too.
+// THE HELD ANSWERS (sturdy-bassoon#349). What an NPC's archive holds is kept in RsBoatModel.cpp's stores, by path;
+// asking builds the path and searches a map, about six times a tick for each drawn NPC. So the answers are kept as
+// pointers, in one RsNpcTables per list path, which every copy of that NPC shares. A sequence is looked up the first
+// time a copy asks for it, and never again: the stores read a path once and hold it for the life of the process, so
+// there is no later answer to miss (an archive changed on disk, or alt assets switched, reaches neither). A store that
+// starts to drop or re-read entries has to clear these too; verify asks the stores, so it would not see an archive
+// that they had missed.
 struct ArchivePropsAnimCopy;
 #define RS_NPC_SEQ_COUNT 10 // kSeqNames
 typedef struct RsNpcSeqTables {
@@ -173,7 +174,7 @@ typedef struct RsNpcHeldStats {
     u64 tableHits;  // answered from RsNpcTables
     u64 tableFills; // looked up and kept
     u64 tableStale; // verify only
-    u64 modelHits;  // answered from the pointer
+    u64 modelHits;  // answered from the pointer, NULL included
     u64 modelStale; // verify only
 } RsNpcHeldStats;
 extern RsNpcHeldStats gRsNpcHeldStats;

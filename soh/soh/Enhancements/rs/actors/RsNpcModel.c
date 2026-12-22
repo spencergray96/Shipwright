@@ -14,7 +14,7 @@ Gfx* RsBoat_TranslucentList(const char* listPath); // and its `.xlu` beside it, 
 const ArchivePropsAnimCopy* RsBoat_AnimCopy(const char* listPath, s32 copy); // and its flipbook copies (#291)
 const RsNpcLimbs* RsBoat_Limbs(const char* listPath, const char* name);      // and its limb tables (THE LIMBS)
 const char* RsBoat_AnimRestPath(const char* listPath, s32 copy);             // a flipbook copy's rest-pose list
-RsNpcTables* RsBoat_NpcTables(const char* listPath); // THE HELD ANSWERS for a list, empty at first; never freed or moved
+RsNpcTables* RsBoat_NpcTables(const char* listPath); // THE HELD ANSWERS for a list, empty at first; never moved
 f32 RsVehicleDeck_ArchiveReach(const char* listPath); // RsVehicleDeck.cpp: a list's farthest vertex, read once
 
 void RsNpcModel_Init(Actor* thisx, PlayState* play);
