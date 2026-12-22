@@ -535,6 +535,22 @@ static bool AnyRainbowOn() {
     return false;
 }
 
+// Link Body Size (the Silly tab). The slider only sets the CVars, and climbing, crawling and cutscenes put Link's scale
+// back to normal, so this has to run every tick.
+static void ApplyLinkBodySize() {
+    if (gPlayState == nullptr || !CVarGetInteger(CVAR_COSMETIC("Link.BodySize.Changed"), 0)) {
+        return;
+    }
+    Player* player = GET_PLAYER(gPlayState);
+    if (player == nullptr) {
+        return;
+    }
+    float scale = CVarGetFloat(CVAR_COSMETIC("Link.BodySize.Value"), 0.01f);
+    player->actor.scale.x = scale;
+    player->actor.scale.y = scale;
+    player->actor.scale.z = scale;
+}
+
 static void AdvanceHue(float rainbowSpeed) {
     hue++;
     if (hue >= (360 * rainbowSpeed)) {
@@ -547,10 +563,11 @@ static void AdvanceHue(float rainbowSpeed) {
 void CosmeticsUpdateTick() {
     int index = 0;
     float rainbowSpeed = CVarGetFloat(CVAR_COSMETIC("RainbowSpeed"), 0.6f);
-    // With no rainbow on, the sweep writes nothing but the hue: the editor applies its other changes itself, as they
-    // are made. A mod's own cosmetics are the exception, re-applied every tick because their display lists can be
-    // reloaded.
+    // With no rainbow on, all the sweep does is Link's body size and the hue: the editor applies its other changes
+    // itself, as they are made. A mod's own cosmetics are the exception, re-applied every tick because their display
+    // lists can be reloaded.
     if (gCosmeticsSkipIdleSweep && !HasCustomCosmetics() && !AnyRainbowOn()) {
+        ApplyLinkBodySize();
         AdvanceHue(rainbowSpeed);
         return;
     }
@@ -1521,15 +1538,7 @@ void ApplyOrResetCustomGfxPatches(bool manualChange) {
                   gsDPSetEnvColor(color.r, color.g, color.b, 128));
     }
 
-    if (gPlayState != nullptr) {
-        if (CVarGetInteger(CVAR_COSMETIC("Link.BodySize.Changed"), 0)) {
-            static Player* player = GET_PLAYER(gPlayState);
-            float scale = CVarGetFloat(CVAR_COSMETIC("Link.BodySize.Value"), 0.01f);
-            player->actor.scale.x = scale;
-            player->actor.scale.y = scale;
-            player->actor.scale.z = scale;
-        }
-    }
+    ApplyLinkBodySize();
 }
 
 extern "C" Color_RGBA8 CosmeticsEditor_GetDefaultValue(const char* id) {

@@ -240,8 +240,8 @@ class GameInteractor {
     };
 
     // Set by every Unregister*, cleared by RemoveAllQueuedHooks: with nothing queued since its last pass, there is
-    // nothing in any hook type's queues for it to find. (ExecuteHooks may have emptied a queue first; the pass then
-    // finds nothing, as it would have before.)
+    // nothing in any hook type's queues for it to find. (ExecuteHooks may empty a queue first; the pass then
+    // finds nothing, which is harmless.)
     inline static bool hookRemovalQueued = false;
     // On in every launch; `agenttest tickup hooks` switches it for a session.
     inline static bool skipIdleHookCleanup = true;

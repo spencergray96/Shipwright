@@ -603,6 +603,14 @@
  *                                          it for this session only, for an A/B; DX11 only, the other
  *                                          backends always read synchronously. Emits "lateread on|off";
  *                                          trace: one "lateread trace" line a tick
+ *   agenttest tickup [on|off|status]|[memo|cosm|hooks|verify <0|1>]...
+ *                                          the three per-tick jobs skipped while nothing has changed (on by
+ *                                          default in every launch): Link's by-name lookups, the cosmetics
+ *                                          sweep, the queued-hook cleanup. Session only. verify 1 looks every
+ *                                          remembered answer up afresh and counts the ones that differ. Emits
+ *                                          "tickup memo= cosm= hooks= verify= hits= fills= clears= stale=
+ *                                          entries= buckets= sweeps= hook_passes= hook_left=", counts since
+ *                                          launch; stale= must stay 0
  *   agenttest music [status|where|zones|scenes|bags|firstvisit|players|on|off|dwell <s>|fadeout <s>|
  *                    fadein <s>|baseline|tracks|testplay <track> <placeholder> [fade_in_s]|teststop [s]|
  *                    combat [status|add <actor>|remove <actor>|clear|policy opt_in|vanilla]]
@@ -2433,9 +2441,9 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
         }
         return 0;
     }
-    // Three things that used to run every tick whether or not anything had changed (all skipped when idle, in every
-    // launch): Player_Draw's by-name lookups, the cosmetics sweep, the queued-hook cleanup. Switched back for this
-    // session only, so the two can be compared. `status` counts since launch; hook_left= is how many removals still
+    // Three per-tick jobs that every launch skips while nothing has changed: Player_Draw's by-name lookups, the
+    // cosmetics sweep and the queued-hook cleanup. `off` makes them run every tick for the rest of the session, never
+    // saved, so the two can be compared. `status` counts since launch; hook_left= is how many removals still
     // sit in the queues now, which is 0 for anything queued before this tick's cleanup.
     if (args.size() >= 2 && args[1] == "tickup") {
         bool memo = gLinkLookupMemo;
@@ -2461,7 +2469,7 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
         }
         if (!ok) {
             if (output) {
-                *output += "tickup [on|off|status] [memo|cosm|hooks|verify <0|1>]";
+                *output += "tickup [on|off|status]|[memo|cosm|hooks|verify <0|1>]...";
             }
             return 1;
         }
@@ -2472,8 +2480,8 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
         size_t hookLeft = 0;
         // The hook table is a list of DEFINE_HOOK lines; including it with our own DEFINE_HOOK pastes one line of code
         // per hook type (an "X macro").
-#define DEFINE_HOOK(name, _)                                                                \
-    hookLeft += GameInteractor::HooksToUnregister<GameInteractor::name>::hooks.size() +      \
+#define DEFINE_HOOK(name, _)                                                                  \
+    hookLeft += GameInteractor::HooksToUnregister<GameInteractor::name>::hooks.size() +       \
                 GameInteractor::HooksToUnregister<GameInteractor::name>::hooksForID.size() +  \
                 GameInteractor::HooksToUnregister<GameInteractor::name>::hooksForPtr.size() + \
                 GameInteractor::HooksToUnregister<GameInteractor::name>::hooksForFilter.size()
@@ -3788,7 +3796,7 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
               "rooms | time <dawn|day|dusk|night|value> | eventflag <flag> [on|off] | sunssong | display | "
             "trace <ticks> | octrace <ticks> | ocstall <ms> <tick>|off | "
             "cutscene <index>|off | fog <near> <far> [r g b] [max=<m>]|world <start> <end> [r g b] [clip=<c>]|haze <H> <F>|status|off | tiers <near> <mid> <n> [mitb] [drawcull]|off | "
-            "roomdist [hysteresis]|off | uncull | kill <actor> | framedetail [on|off] | lateread [on|off|status|trace <ticks>] | tickup [on|off|status] [memo|cosm|hooks|verify <0|1>] | "
+            "roomdist [hysteresis]|off | uncull | kill <actor> | framedetail [on|off] | lateread [on|off|status|trace <ticks>] | tickup [on|off|status]|[memo|cosm|hooks|verify <0|1>]... | "
               "benchspawn <actor> <n> [params] [dist] [cols] [spacing] [rotx] | sceneflag <sceneId> [value] | "
             "worldflag count|<n> [0|1] | "
             "queststore count|<id> [status mask] | questpred <kind> <a> <b> <negate> | "
@@ -4004,7 +4012,7 @@ void RegisterAgentTest() {
               "rooms | time <dawn|day|dusk|night|value> | eventflag <flag> [on|off] | sunssong | display | "
               "trace <ticks> | octrace <ticks> | ocstall <ms> <tick>|off | "
               "cutscene <index>|off | fog <near> <far> [r g b] [max=<m>]|world <start> <end> [r g b] [clip=<c>]|haze <H> <F>|status|off | tiers <near> <mid> <n> [mitb] [drawcull]|off | "
-              "roomdist [hysteresis]|off | uncull | kill <actor> | framedetail [on|off] | lateread [on|off|status|trace <ticks>] | tickup [on|off|status] [memo|cosm|hooks|verify <0|1>] | "
+              "roomdist [hysteresis]|off | uncull | kill <actor> | framedetail [on|off] | lateread [on|off|status|trace <ticks>] | tickup [on|off|status]|[memo|cosm|hooks|verify <0|1>]... | "
               "benchspawn <actor> <n> [params] [dist] [cols] [spacing] [rotx] | sceneflag <sceneId> [value] | "
               "worldflag count|<n> [0|1] | "
               "queststore count|<id> [status mask] | questpred <kind> <a> <b> <negate> | "
