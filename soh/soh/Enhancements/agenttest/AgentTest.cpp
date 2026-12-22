@@ -43,7 +43,7 @@
  *        colchk_ac=<peak>/<max> colchk_oc=<peak>/<max> colchk_rej=<at>/<ac>/<oc>
  *        dynapoly=<peak>/<max> dynapoly_rej=<n> fog=<near>/<far> wfog=<start>/<end>|off cap=<n>
  *        scene=0x<hex> frame=<n> ... frame_max_ms=<f> frame_late=<n> frame_gaps=<n> fi_ms=<f>
- *        tickf_ms=<f> ... tick3_ms=<f> rb_nr=<n> rb_late=0|1 tickup=<ddd> tu_fill=<n> tu_sweep=<n> tu_hookpass=<n>
+ *        tickf_ms=<f> ... tick3_ms=<f> rb_nr=<n> rb_late=0|1 tickup=<dddddd> tu_fill=<n> tu_sweep=<n> tu_hookpass=<n>
  *        settle=<0-2> settle_skip=<n> settle_full=<n> standdown=0|1 sd_stood=<n> sd_offlist=<n>
  *        firec=<0-2> fr_ops=<n> fr_ch=<n>
  *                                        (the frame account, appended: the tick-carrying frame against
@@ -605,14 +605,18 @@
  *                                          it for this session only, for an A/B; DX11 only, the other
  *                                          backends always read synchronously. Emits "lateread on|off";
  *                                          trace: one "lateread trace" line a tick
- *   agenttest tickup [on|off|status]|[memo|cosm|hooks|verify <0|1>]...
- *                                          the three per-tick jobs skipped while nothing has changed (on by
+ *   agenttest tickup [on|off|status]|[memo|cosm|hooks|dlist|npc|model|verify <0|1>]...
+ *                                          the six per-tick jobs skipped while nothing has changed (on by
  *                                          default in every launch): Link's by-name lookups, the cosmetics
- *                                          sweep, the queued-hook cleanup. Session only. verify 1 looks every
- *                                          remembered answer up afresh and counts the ones that differ. Emits
- *                                          "tickup memo= cosm= hooks= verify= hits= fills= clears= stale=
- *                                          entries= buckets= sweeps= hook_passes= hook_left=", counts since
- *                                          launch; stale= must stay 0
+ *                                          sweep, the queued-hook cleanup, every other display list drawn by
+ *                                          name, an RS NPC's archive lookups, a quest-giver's search for its
+ *                                          model. Session only. verify 1 looks every remembered answer up
+ *                                          afresh and counts the ones that differ. Emits "tickup memo= cosm=
+ *                                          hooks= verify= hits= fills= clears= stale= entries= buckets=
+ *                                          sweeps= hook_passes= hook_left= dlist= npc= model= npc_hits=
+ *                                          npc_fills= npc_stale= model_hits= model_stale=", counts since
+ *                                          launch (hits= to buckets= are memo's and dlist's together); every
+ *                                          stale= must stay 0
  *   agenttest settle [status]|off|on [refresh]|verify [refresh]
  *                                          the settled floor check (RsSettle.h; on by default in every launch):
  *                                          an Rs_Npc or Rs_ItemPickup standing still skips its move and floor
@@ -938,6 +942,9 @@ extern s16 D_8015FD80;
 #include "soh/Enhancements/rs/actors/RsBoat.h"
 #include "soh/Enhancements/rs/actors/RsSettle.h"
 #include "soh/Enhancements/rs/actors/RsStandDown.h"
+extern "C" {
+#include "soh/Enhancements/rs/actors/RsNpcModel.h"
+}
 
 #ifdef _WIN32
 #include <process.h>
@@ -1571,15 +1578,16 @@ void EmitPerf() {
     // readback calls found the previous read still on the GPU and answered from an older one. A tick is 50 ms, so
     // anything above 0 means the GPU is far behind.
     line.Add(" rb_nr=%llu rb_late=%d", (unsigned long long)rbNotReady, Fast::gLateDepthReadback ? 1 : 0);
-    // The idle per-tick savings (agenttest tickup): tickup= the memo, cosmetics and hooks switches as three digits,
-    // then over the interval the lookups that missed the memo, the cosmetics sweeps and the hook cleanup passes. On and
+    // The idle per-tick savings (agenttest tickup): tickup= the memo, cosmetics, hooks, dlist, npc and model
+    // switches as six digits, then over the interval the display-list and custom-model lookups that missed their memo, the cosmetics sweeps and the hook cleanup passes. On and
     // idle, the last three read 0.
     {
         static uint64_t sFills = 0;
         static uint64_t sSweeps = 0;
         static uint64_t sPasses = 0;
-        line.Add(" tickup=%d%d%d tu_fill=%llu tu_sweep=%llu tu_hookpass=%llu", gLinkLookupMemo ? 1 : 0,
-                 gCosmeticsSkipIdleSweep ? 1 : 0, GameInteractor::skipIdleHookCleanup ? 1 : 0,
+        line.Add(" tickup=%d%d%d%d%d%d tu_fill=%llu tu_sweep=%llu tu_hookpass=%llu", gLinkLookupMemo ? 1 : 0,
+                 gCosmeticsSkipIdleSweep ? 1 : 0, GameInteractor::skipIdleHookCleanup ? 1 : 0, gDrawLookupMemo ? 1 : 0,
+                 gRsNpcHoldTables, gRsNpcHoldModel,
                  (unsigned long long)(gLinkLookupStats.fills - sFills),
                  (unsigned long long)(gCosmeticsSweeps - sSweeps),
                  (unsigned long long)(GameInteractor::hookCleanupPasses - sPasses));
@@ -2516,24 +2524,32 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
         }
         return 0;
     }
-    // Three per-tick jobs that every launch skips while nothing has changed: Player_Draw's by-name lookups, the
-    // cosmetics sweep and the queued-hook cleanup. `off` makes them run every tick for the rest of the session, never
-    // saved, so the two can be compared. `status` counts since launch; hook_left= is how many removals still
-    // sit in the queues now, which is 0 for anything queued before this tick's cleanup.
+    // Six per-tick jobs that every launch skips while nothing has changed: Player_Draw's by-name lookups, the
+    // cosmetics sweep, the queued-hook cleanup, the display lists other actors draw by name (gSPDisplayList), an RS NPC's
+    // archive lookups (RsNpcModel.h, THE HELD ANSWERS) and a quest-giver's search for its model (RsNpc.c). `off`
+    // makes them run every tick for the rest of the session, never saved, so the two can be compared. `status` counts
+    // since launch; hook_left= is how many removals still sit in the queues now, which is 0 for anything queued before
+    // this tick's cleanup.
     if (args.size() >= 2 && args[1] == "tickup") {
         bool memo = gLinkLookupMemo;
         bool cosm = gCosmeticsSkipIdleSweep;
         bool hooks = GameInteractor::skipIdleHookCleanup;
+        bool dlist = gDrawLookupMemo;
+        bool npc = gRsNpcHoldTables != 0;
+        bool model = gRsNpcHoldModel != 0;
         bool verify = gLinkLookupVerify;
         bool ok = true;
         if (args.size() == 3 && (args[2] == "on" || args[2] == "off")) {
-            memo = cosm = hooks = args[2] == "on";
+            memo = cosm = hooks = dlist = npc = model = args[2] == "on";
         } else if (!(args.size() == 3 && args[2] == "status")) {
             ok = args.size() % 2 == 0;
             for (size_t i = 2; ok && i < args.size(); i += 2) {
                 bool* target = args[i] == "memo"     ? &memo
                                : args[i] == "cosm"   ? &cosm
                                : args[i] == "hooks"  ? &hooks
+                               : args[i] == "dlist"  ? &dlist
+                               : args[i] == "npc"    ? &npc
+                               : args[i] == "model"  ? &model
                                : args[i] == "verify" ? &verify
                                                      : nullptr;
                 ok = target != nullptr && (args[i + 1] == "0" || args[i + 1] == "1");
@@ -2544,13 +2560,16 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
         }
         if (!ok) {
             if (output) {
-                *output += "tickup [on|off|status]|[memo|cosm|hooks|verify <0|1>]...";
+                *output += "tickup [on|off|status]|[memo|cosm|hooks|dlist|npc|model|verify <0|1>]...";
             }
             return 1;
         }
         gLinkLookupMemo = memo;
         gCosmeticsSkipIdleSweep = cosm;
         GameInteractor::skipIdleHookCleanup = hooks;
+        gDrawLookupMemo = dlist;
+        gRsNpcHoldTables = npc ? 1 : 0;
+        gRsNpcHoldModel = model ? 1 : 0;
         gLinkLookupVerify = verify;
         size_t hookLeft = 0;
         // The hook table is a list of DEFINE_HOOK lines; including it with our own DEFINE_HOOK pastes one line of code
@@ -2562,15 +2581,18 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
                 GameInteractor::HooksToUnregister<GameInteractor::name>::hooksForFilter.size()
 #include "soh/Enhancements/game-interactor/GameInteractor_HookTable.h"
 #undef DEFINE_HOOK
-        char buf[400];
+        char buf[640];
         std::snprintf(buf, sizeof(buf),
                       "tickup memo=%d cosm=%d hooks=%d verify=%d hits=%llu fills=%llu clears=%llu stale=%llu entries=%u "
-                      "buckets=%u sweeps=%llu hook_passes=%llu hook_left=%zu",
+                      "buckets=%u sweeps=%llu hook_passes=%llu hook_left=%zu dlist=%d npc=%d model=%d npc_hits=%llu "
+                      "npc_fills=%llu npc_stale=%llu model_hits=%llu model_stale=%llu",
                       memo, cosm, hooks, verify, (unsigned long long)gLinkLookupStats.hits,
                       (unsigned long long)gLinkLookupStats.fills, (unsigned long long)gLinkLookupStats.clears,
                       (unsigned long long)gLinkLookupStats.stale, gLinkLookupStats.entries, gLinkLookupStats.buckets,
                       (unsigned long long)gCosmeticsSweeps, (unsigned long long)GameInteractor::hookCleanupPasses,
-                      hookLeft);
+                      hookLeft, dlist, npc, model, (unsigned long long)gRsNpcHeldStats.tableHits,
+                      (unsigned long long)gRsNpcHeldStats.tableFills, (unsigned long long)gRsNpcHeldStats.tableStale,
+                      (unsigned long long)gRsNpcHeldStats.modelHits, (unsigned long long)gRsNpcHeldStats.modelStale);
         WriteMarker(buf);
         if (output) {
             *output += buf;
@@ -4066,7 +4088,7 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
               "rooms | time <dawn|day|dusk|night|value> | eventflag <flag> [on|off] | sunssong | display | "
             "trace <ticks> | octrace <ticks> | ocstall <ms> <tick>|off | "
             "cutscene <index>|off | fog <near> <far> [r g b] [max=<m>]|world <start> <end> [r g b] [clip=<c>]|haze <H> <F>|status|off | tiers <near> <mid> <n> [mitb] [drawcull]|off | "
-            "roomdist [hysteresis]|off | uncull | kill <actor> | framedetail [on|off] | lateread [on|off|status|trace <ticks>] | tickup [on|off|status]|[memo|cosm|hooks|verify <0|1>]... | settle [status]|off|on [refresh]|verify [refresh] | standdown [status]|off|on [<collider> <update> <band>] | firec [status]|off|on|verify | "
+            "roomdist [hysteresis]|off | uncull | kill <actor> | framedetail [on|off] | lateread [on|off|status|trace <ticks>] | tickup [on|off|status]|[memo|cosm|hooks|dlist|npc|model|verify <0|1>]... | settle [status]|off|on [refresh]|verify [refresh] | standdown [status]|off|on [<collider> <update> <band>] | firec [status]|off|on|verify | "
               "benchspawn <actor> <n> [params] [dist] [cols] [spacing] [rotx] | benchcheck <actor> | benchnudge <actor> <dx> <dy> <dz> [vy] | sceneflag <sceneId> [value] | "
             "worldflag count|<n> [0|1] | "
             "queststore count|<id> [status mask] | questpred <kind> <a> <b> <negate> | "
@@ -4193,13 +4215,16 @@ lateread                 the late depth readback, for this session
   off                    wait for the GPU's answer each tick
   status                 report which is in force
   trace <ticks>          sun depth, flare and glows each tick, 0 stops
-tickup                   the three idle per-tick savings, for this session
-  on                     all three (the default)
+tickup                   the six idle per-tick savings, for this session
+  on                     all six (the default)
   off                    look up, sweep and clean up every tick
   status                 the switches, and what each has done so far
   memo <0|1>             remember Link's display-list lookups
   cosm <0|1>             skip the cosmetics sweep with no rainbow on
   hooks <0|1>            skip the hook cleanup with nothing queued
+  dlist <0|1>            remember every other display list drawn by name
+  npc <0|1>              hold what each RS NPC's archive has
+  model <0|1>            hold a quest-giver's pointer to its model
   verify <0|1>           check every remembered lookup against a fresh one
 settle                   actors standing still skip their floor check, this session
   status                 the mode, the last tick's counts, what woke actors
@@ -4298,7 +4323,7 @@ void RegisterAgentTest() {
               "rooms | time <dawn|day|dusk|night|value> | eventflag <flag> [on|off] | sunssong | display | "
               "trace <ticks> | octrace <ticks> | ocstall <ms> <tick>|off | "
               "cutscene <index>|off | fog <near> <far> [r g b] [max=<m>]|world <start> <end> [r g b] [clip=<c>]|haze <H> <F>|status|off | tiers <near> <mid> <n> [mitb] [drawcull]|off | "
-              "roomdist [hysteresis]|off | uncull | kill <actor> | framedetail [on|off] | lateread [on|off|status|trace <ticks>] | tickup [on|off|status]|[memo|cosm|hooks|verify <0|1>]... | settle [status]|off|on [refresh]|verify [refresh] | standdown [status]|off|on [<collider> <update> <band>] | firec [status]|off|on|verify | "
+              "roomdist [hysteresis]|off | uncull | kill <actor> | framedetail [on|off] | lateread [on|off|status|trace <ticks>] | tickup [on|off|status]|[memo|cosm|hooks|dlist|npc|model|verify <0|1>]... | settle [status]|off|on [refresh]|verify [refresh] | standdown [status]|off|on [<collider> <update> <band>] | firec [status]|off|on|verify | "
               "benchspawn <actor> <n> [params] [dist] [cols] [spacing] [rotx] | benchcheck <actor> | benchnudge <actor> <dx> <dy> <dz> [vy] | sceneflag <sceneId> [value] | "
               "worldflag count|<n> [0|1] | "
               "queststore count|<id> [status mask] | questpred <kind> <a> <b> <negate> | "
