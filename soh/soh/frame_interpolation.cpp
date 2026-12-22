@@ -3,6 +3,7 @@
 #include <map>
 #include <unordered_map>
 #include <math.h>
+#include <string.h>
 #include <chrono>
 
 #include "frame_interpolation.h"
@@ -35,6 +36,10 @@ at leaves. Every node is built from OPEN_DISPS/CLOSE_DISPS and manually
 inserted FrameInterpolation_OpenChild/FrameInterpolation_Close child calls.
 These nodes contain information that should suffice to identify the matrix,
 so we can find it in an adjacent frame.
+
+A tick's recording is held in flat arrays that are cleared and refilled, not
+freed (FlatRecording below). The tree of maps it replaced is still here, off,
+as the control for `agenttest firec`.
 
 We can interpolate an arbitrary amount of frames between two original frames,
 given a specific interpolation factor (0=old frame, 0.5=average of frames,
@@ -194,7 +199,7 @@ union Data {
     struct {
         Mtx* dest;
         u32 count;
-        size_t offset; // of its count * 12 floats in its Path's floats
+        size_t offset; // of its count * 12 floats in its FlatRecording's floats (in the tree, its Path's)
         MtxF base;     // the matrix the run was built under: relative to the actor's when has_adjusted
         bool has_adjusted;
     } palette;
@@ -215,6 +220,195 @@ struct Path {
 struct Recording {
     Path root_path;
 };
+
+// #region SOH [sturdy-bassoon#347] The same recording in flat arrays. Whichever holds it, the walk pairs the same
+// things: a child with the child that had its key, and its index among the children of that key, under its parent's
+// pair; an op with the op that had its type, and its index among the ops of that type, in its node's pair. A child with
+// no pair is walked against itself, so it draws as this tick recorded it.
+
+constexpr size_t OP_COUNT = (size_t)Op::Palette + 1;
+constexpr uint32_t NO_INDEX = 0xFFFFFFFFu;
+
+// Finds a child node from (parent node, key, index among the parent's children of that key). An open-addressed hash
+// table: the entries sit in one array, and one whose place is taken goes in the next free one after it. An entry
+// belongs to the table only while its `gen` is the table's, so clearing the table is one increment.
+struct ChildTable {
+    struct Entry {
+        uint32_t gen;
+        uint32_t parent;
+        uint32_t index; // NO_INDEX in the entry that counts the parent's children of this key
+        int b;
+        const void* a;
+        uint32_t value;
+    };
+    vector<Entry> entries; // always a power of two long, and at most half full, so a search always ends
+    uint32_t gen = 1;
+    uint32_t used = 0;
+
+    static size_t hash(uint32_t parent, const label& key, uint32_t index) {
+        uint64_t h = (uint64_t)(uintptr_t)key.first;
+        h ^= ((uint64_t)parent << 32) ^ ((uint64_t)(uint32_t)key.second * 0x9E3779B97F4A7C15ull) ^
+             ((uint64_t)index << 17);
+        // The mixing steps of MurmurHash3's 64-bit finalizer: every input bit reaches the low bits used as the place.
+        h ^= h >> 33;
+        h *= 0xFF51AFD7ED558CCDull;
+        h ^= h >> 33;
+        h *= 0xC4CEB9FE1A85EC53ull;
+        h ^= h >> 33;
+        return (size_t)h;
+    }
+
+    // The entry holding this key, or the free one it would go in.
+    Entry& place(uint32_t parent, const label& key, uint32_t index) {
+        const size_t mask = entries.size() - 1;
+        size_t i = hash(parent, key, index) & mask;
+        while (entries[i].gen == gen && !(entries[i].parent == parent && entries[i].a == key.first &&
+                                          entries[i].b == key.second && entries[i].index == index)) {
+            i = (i + 1) & mask;
+        }
+        return entries[i];
+    }
+
+    void clear() {
+        used = 0;
+        if (++gen == 0) { // wrapped: an old entry could look current
+            entries.assign(entries.size(), Entry{});
+            gen = 1;
+        }
+    }
+
+    void grow() {
+        vector<Entry> old(entries.empty() ? 1024 : entries.size() * 2, Entry{});
+        old.swap(entries);
+        for (const Entry& e : old) {
+            if (e.gen == gen) {
+                place(e.parent, { e.a, e.b }, e.index) = e;
+            }
+        }
+    }
+
+    // The value at the key, 0 when it was not there. The reference is good until the next call.
+    uint32_t& at(uint32_t parent, const label& key, uint32_t index) {
+        if ((size_t)(used + 1) * 2 > entries.size()) {
+            grow();
+        }
+        Entry& e = place(parent, key, index);
+        if (e.gen != gen) {
+            e = { gen, parent, index, key.second, key.first, 0 };
+            used++;
+        }
+        return e.value;
+    }
+
+    uint32_t find(uint32_t parent, const label& key, uint32_t index) {
+        if (used == 0) {
+            return NO_INDEX;
+        }
+        const Entry& e = place(parent, key, index);
+        return e.gen == gen ? e.value : NO_INDEX;
+    }
+};
+
+struct FlatItem {
+    Op op;
+    uint32_t node;  // the node it was recorded in
+    uint32_t index; // among its node's ops of this type; for an OpenChild, the node it opened
+};
+
+struct FlatNode {
+    uint32_t count[OP_COUNT]; // its ops of each type (OpenChild is not counted: the child table finds those)
+    uint32_t first[OP_COUNT]; // where they start in FlatRecording::by_type, once build_index has run
+};
+
+// One tick. The items are in recording order, which is the order the walk needs: a child's items come right after its
+// OpenChild. begin() empties the arrays but keeps their memory, so they stay as large as the largest tick so far.
+struct FlatRecording {
+    vector<FlatNode> nodes; // 0 is the root
+    vector<FlatItem> items;
+    vector<Data> data;    // each item's, by the same index
+    vector<float> floats; // every palette's, 12 a slot
+    vector<uint32_t> by_type;
+    ChildTable children;
+
+    FlatRecording() {
+        begin(); // a frame can be walked before anything was ever recorded, and the walk needs a root
+    }
+
+    void begin() {
+        nodes.clear();
+        items.clear();
+        data.clear();
+        floats.clear();
+        by_type.clear();
+        children.clear();
+        nodes.push_back({});
+    }
+
+    Data& append(Op op, uint32_t node) {
+        items.push_back({ op, node, nodes[node].count[(size_t)op]++ });
+        return data.emplace_back();
+    }
+
+    uint32_t open_child(const label& key, uint32_t parent) {
+        const uint32_t child = (uint32_t)nodes.size();
+        const uint32_t index = children.at(parent, key, NO_INDEX)++;
+        children.at(parent, key, index) = child;
+        items.push_back({ Op::OpenChild, parent, child });
+        data.emplace_back().open_child = { key, index };
+        nodes.push_back({});
+        return child;
+    }
+
+    // Once the tick is complete: lays the items out by (node, type, index), so the next tick finds an op without a
+    // search.
+    void build_index() {
+        uint32_t total = 0;
+        for (FlatNode& n : nodes) {
+            for (size_t t = 0; t < OP_COUNT; t++) {
+                n.first[t] = total;
+                total += n.count[t];
+            }
+        }
+        by_type.resize(total);
+        for (size_t i = 0; i < items.size(); i++) {
+            const FlatItem& it = items[i];
+            if (it.op != Op::OpenChild) {
+                by_type[nodes[it.node].first[(size_t)it.op] + it.index] = (uint32_t)i;
+            }
+        }
+    }
+
+    size_t bytes() const {
+        return nodes.capacity() * sizeof(FlatNode) + items.capacity() * sizeof(FlatItem) +
+               data.capacity() * sizeof(Data) + floats.capacity() * sizeof(float) +
+               by_type.capacity() * sizeof(uint32_t) + children.entries.capacity() * sizeof(ChildTable::Entry);
+    }
+};
+
+FlatRecording flat_recordings[2];
+int flat_current;           // the one this tick records into; the other holds the tick before
+vector<uint32_t> flat_path; // the open nodes, the innermost last
+
+// Which old item each of the tick's items pairs with. Neither recording changes between a tick's frames, so it is
+// worked out on the first of them and read by the rest.
+constexpr uint32_t PAIR_ITSELF = NO_INDEX;   // in a node with no pair
+constexpr uint32_t PAIR_NONE = NO_INDEX - 1; // its node's pair has no such op, or it is an OpenChild: nothing to do
+vector<uint32_t> flat_pairs;
+vector<uint32_t> flat_old_nodes; // each new node's pair, or NO_INDEX; used only while pairing
+bool flat_paired;                // flat_pairs is this tick's
+
+// What records the tick, as asked for (FrameInterpolation_SetRecording) and as in force since the last StartRecord. The
+// flat arrays in every launch; the tree alone or, to check the arrays, both.
+bool want_flat = true;
+bool want_tree = false;
+bool use_flat = true;
+bool use_tree = false;
+bool mirror_pending; // the flat recording's last item is not in the tree yet (mirror_last)
+size_t open_depth;   // nodes open, the root included, whatever records them
+uint32_t tick_ops;   // recorded so far this tick
+uint32_t tick_children;
+FrameInterpolationRecordStats record_stats;
+// #endregion
 
 bool is_recording;
 vector<Path*> current_path;
@@ -308,11 +502,44 @@ void probe_measure(const MtxF* interp, const ProbeMtx& p, const Vec3f* at) {
 }
 // #endregion
 
-Data& append(Op op) {
+Data& tree_append(Op op) {
     auto& m = current_path.back()->ops[op];
     current_path.back()->items.emplace_back(op, m.size());
     return m.emplace_back();
 }
+
+// #region SOH [sturdy-bassoon#347]
+// With both holders recording, copies the op recorded last into the tree. Run before the next thing is recorded, by
+// when the FrameInterpolation_Record* call that appended it has filled it in.
+void mirror_last() {
+    if (!mirror_pending) {
+        return;
+    }
+    mirror_pending = false;
+    const FlatRecording& flat = flat_recordings[flat_current];
+    const Op op = flat.items.back().op;
+    Data& d = tree_append(op);
+    memcpy((void*)&d, &flat.data.back(), sizeof(Data)); // a union holding a pair has no assignment of its own
+    if (op == Op::Palette) {
+        // Its floats too: the tree keeps them in the node.
+        vector<float>& floats = current_path.back()->floats;
+        const float* src = flat.floats.data() + d.palette.offset;
+        d.palette.offset = floats.size();
+        floats.insert(floats.end(), src, src + (size_t)d.palette.count * 12);
+    }
+}
+
+// The op's data, for the caller to fill in before anything else is recorded.
+Data& append(Op op) {
+    tick_ops++;
+    if (!use_flat) {
+        return tree_append(op);
+    }
+    mirror_last();
+    mirror_pending = use_tree;
+    return flat_recordings[flat_current].append(op, flat_path.back());
+}
+// #endregion
 
 struct InterpolateCtx {
     float step;
@@ -321,7 +548,7 @@ struct InterpolateCtx {
     MtxF tmp_mtxf, tmp_mtxf2;
     Vec3f tmp_vec3f;
     Vec3s tmp_vec3s;
-    MtxF actor_mtx;
+    MtxF actor_mtx = {}; // set by the open actor's pos/rot matrix; zero, not garbage, if that had no pair to blend
     unordered_map<Mtx*, Vec3f> probe_actor_at; // sturdy-bassoon#254: where each probed matrix's frame drew its actor
     vector<Fast::MtxPalette>* palettes; // sturdy-bassoon#331: this frame's, one a matched Palette op
 
@@ -431,6 +658,51 @@ struct InterpolateCtx {
             }
         }
     }
+
+    // #region SOH [sturdy-bassoon#347] The same walk over the flat recordings, in item order.
+    static void pair_flat(FlatRecording& o, FlatRecording& n) {
+        flat_pairs.resize(n.items.size());
+        flat_old_nodes.resize(n.nodes.size());
+        flat_old_nodes[0] = 0;
+        size_t paired_nodes = 1;
+        for (size_t i = 0; i < n.items.size(); i++) {
+            const FlatItem& it = n.items[i];
+            const uint32_t old_node = flat_old_nodes[it.node];
+            flat_pairs[i] = PAIR_NONE;
+            if (it.op == Op::OpenChild) {
+                const auto& c = n.data[i].open_child;
+                // Under a node with no pair, nothing has one.
+                const uint32_t old_child =
+                    old_node == NO_INDEX ? NO_INDEX : o.children.find(old_node, c.key, (uint32_t)c.idx);
+                flat_old_nodes[it.index] = old_child;
+                paired_nodes += old_child != NO_INDEX ? 1 : 0;
+            } else if (old_node == NO_INDEX) {
+                flat_pairs[i] = PAIR_ITSELF;
+            } else if (it.index < o.nodes[old_node].count[(size_t)it.op]) {
+                flat_pairs[i] = o.by_type[o.nodes[old_node].first[(size_t)it.op] + it.index];
+            } else {
+                record_stats.opsUnpaired++;
+            }
+        }
+        record_stats.childrenNew += n.nodes.size() - paired_nodes;
+        record_stats.childrenGone += o.nodes.size() - paired_nodes;
+    }
+
+    void interpolate_flat(FlatRecording& o, FlatRecording& n) {
+        if (!flat_paired) {
+            pair_flat(o, n);
+            flat_paired = true;
+        }
+        for (size_t i = 0; i < n.items.size(); i++) {
+            const uint32_t pair = flat_pairs[i];
+            if (pair == PAIR_ITSELF) {
+                apply(n.items[i].op, n.data[i], n.data[i], n.floats.data(), n.floats.data());
+            } else if (pair != PAIR_NONE) {
+                apply(n.items[i].op, o.data[pair], n.data[i], o.floats.data(), n.floats.data());
+            }
+        }
+    }
+    // #endregion
 
     // One recorded op and the op it pairs with in the older tick (itself, when its node is new): the same matrix call
     // on the blend of the two. The floats are the arrays the two ticks' palettes index.
@@ -632,8 +904,8 @@ static vector<Fast::MtxPalette> sPalettes;
 
 // #region SOH [sturdy-bassoon#335] The tick's own palettes, for its last rendered frame. That frame draws the tick's
 // matrices and needs no interpolation, but a skinned NPC draws from a palette, so each RecordPalette also keeps the
-// run as drawn: its 12 floats a slot (copied, because a Path's floats move while the tick records) and the matrix it
-// was built under, unadjusted. Built into MtxPalettes (prev = now, t = 1) once a tick, on the first ask.
+// run as drawn: its 12 floats a slot (copied, because a recording's floats move while the tick records) and the matrix
+// it was built under, unadjusted. Built into MtxPalettes (prev = now, t = 1) once a tick, on the first ask.
 struct TickRun {
     Mtx* dest;
     u32 count;
@@ -697,6 +969,61 @@ void FrameInterpolation_PerfGet(double* totalMs, uint64_t* calls) {
     *calls = sInterpolateCalls;
 }
 
+// #region SOH [sturdy-bassoon#347] The recording's switch, its counts, and the check of the arrays against the tree.
+void FrameInterpolation_SetRecording(bool flat, bool verify) {
+    want_flat = flat;
+    want_tree = !flat || verify;
+    record_stats = {};
+}
+
+void FrameInterpolation_GetRecordStats(FrameInterpolationRecordStats* out) {
+    *out = record_stats;
+    out->flat = use_flat;
+    out->verify = use_flat && use_tree;
+    out->bytes = flat_recordings[0].bytes() + flat_recordings[1].bytes() +
+                 (flat_pairs.capacity() + flat_old_nodes.capacity()) * sizeof(uint32_t);
+}
+
+// Walks the tree over the frame the arrays have just drawn, from the same matrix, and counts the frame as bad unless
+// every bit agrees: the replacement matrices, the palettes and the floats they point at, and the matrix the walk ends
+// on. The tree's results go nowhere.
+static void verify_against_tree(const InterpolateCtx& flat, MtxF* start, const MtxF& start_mtx) {
+    MtxF* const flat_end = Matrix_GetCurrent();
+    const MtxF flat_end_mtx = *flat_end;
+    vector<Fast::MtxPalette> palettes;
+    InterpolateCtx tree;
+    tree.palettes = &palettes;
+    tree.step = flat.step;
+    tree.w = flat.w;
+    bool ok = flat_end == start;
+    if (ok) { // else the walk was unbalanced, and there is no way back to where it started
+        *start = start_mtx;
+        tree.interpolate_branch(&previous_recording.root_path, &current_recording.root_path);
+        ok = Matrix_GetCurrent() == flat_end && memcmp(flat_end, &flat_end_mtx, sizeof(MtxF)) == 0;
+        *flat_end = flat_end_mtx;
+    }
+    ok = ok && tree.mtx_replacements.size() == flat.mtx_replacements.size() && palettes.size() == flat.palettes->size();
+    if (ok) {
+        for (const auto& [dest, mtx] : tree.mtx_replacements) {
+            const auto it = flat.mtx_replacements.find(dest);
+            ok = ok && it != flat.mtx_replacements.end() && memcmp(&it->second, &mtx, sizeof(MtxF)) == 0;
+        }
+        for (size_t i = 0; i < palettes.size(); i++) {
+            const Fast::MtxPalette& a = palettes[i];
+            const Fast::MtxPalette& b = (*flat.palettes)[i];
+            const size_t size = (size_t)a.count * 12 * sizeof(float);
+            ok = ok && a.dest == b.dest && a.count == b.count && a.t == b.t &&
+                 memcmp(a.base, b.base, sizeof(a.base)) == 0 && memcmp(a.now, b.now, size) == 0 &&
+                 memcmp(a.prev, b.prev, size) == 0;
+        }
+    }
+    record_stats.verifyFrames++;
+    record_stats.verifyMatrices += tree.mtx_replacements.size();
+    record_stats.verifyPalettes += palettes.size();
+    record_stats.verifyBad += ok ? 0 : 1;
+}
+// #endregion
+
 unordered_map<Mtx*, MtxF> FrameInterpolation_Interpolate(float step) {
     // sturdy-bassoon#330: a guard, so the time runs past the return value's construction and ctx's destruction.
     struct PerfScope {
@@ -713,7 +1040,16 @@ unordered_map<Mtx*, MtxF> FrameInterpolation_Interpolate(float step) {
     ctx.palettes = &sPalettes;
     ctx.step = step;
     ctx.w = 1.0f - step;
-    ctx.interpolate_branch(&previous_recording.root_path, &current_recording.root_path);
+    if (use_flat) {
+        MtxF* const start = Matrix_GetCurrent();
+        const MtxF start_mtx = use_tree ? *start : MtxF{};
+        ctx.interpolate_flat(flat_recordings[flat_current ^ 1], flat_recordings[flat_current]);
+        if (use_tree) {
+            verify_against_tree(ctx, start, start_mtx);
+        }
+    } else {
+        ctx.interpolate_branch(&previous_recording.root_path, &current_recording.root_path);
+    }
     // #region SOH [sturdy-bassoon#254] The probe: this frame's replacements for the probed matrices.
     if (probe_has_tick) {
         probe_tick.frames++;
@@ -750,16 +1086,44 @@ void FrameInterpolation_StartRecord(void) {
     sTickGeneration++;                        // sturdy-bassoon#335: a new tick, a new palette set
     sTickRuns.clear();
     sTickFloats.clear();
-    previous_recording = std::move(current_recording);
-    current_recording = {};
-    current_path.clear();
-    current_path.push_back(&current_recording.root_path);
+    // #region SOH [sturdy-bassoon#347]
+    if (use_flat != want_flat || use_tree != want_tree) {
+        // Start both holders from nothing, so they agree from here on: this tick's frames draw what it records,
+        // unlerped.
+        use_flat = want_flat;
+        use_tree = want_tree;
+        current_recording = {};
+        previous_recording = {};
+        flat_recordings[flat_current].begin();
+    }
+    if (use_flat) {
+        // The tick recorded last becomes the one before, and the arrays of the one before that are filled again.
+        // Whatever still pointed into those (a palette's floats) belonged to a tick whose frames are all drawn.
+        flat_recordings[flat_current].build_index();
+        flat_current ^= 1;
+        flat_recordings[flat_current].begin();
+        flat_path.assign(1, 0);
+        flat_paired = false;
+    }
+    if (use_tree) {
+        previous_recording = std::move(current_recording);
+        current_recording = {};
+        current_path.clear();
+        current_path.push_back(&current_recording.root_path);
+    }
+    mirror_pending = false;
+    open_depth = 1;
+    tick_ops = tick_children = 0;
+    // #endregion
     if (OTRGlobals::Instance->GetInterpolationFPS() != 20) {
         is_recording = true;
     }
 }
 
 void FrameInterpolation_StopRecord(void) {
+    mirror_last();
+    record_stats.ops = tick_ops;
+    record_stats.children = tick_children;
     previous_camera_epoch = camera_epoch;
     is_recording = false;
 }
@@ -768,19 +1132,34 @@ void FrameInterpolation_RecordOpenChild(const void* a, int b) {
     if (!is_recording)
         return;
     label key = { a, b };
-    auto& m = current_path.back()->children[key];
-    append(Op::OpenChild).open_child = { key, m.size() };
-    current_path.push_back(&m.emplace_back());
+    mirror_last();
+    if (use_flat) {
+        flat_path.push_back(flat_recordings[flat_current].open_child(key, flat_path.back()));
+    }
+    if (use_tree) {
+        auto& m = current_path.back()->children[key];
+        tree_append(Op::OpenChild).open_child = { key, m.size() };
+        current_path.push_back(&m.emplace_back());
+    }
+    open_depth++;
+    tick_children++;
 }
 
 void FrameInterpolation_RecordCloseChild(void) {
     if (!is_recording)
         return;
     // append(Op::CloseChild);
-    if (has_inv_actor_mtx && current_path.size() == inv_actor_mtx_path_index) {
+    mirror_last();
+    if (has_inv_actor_mtx && open_depth == inv_actor_mtx_path_index) {
         has_inv_actor_mtx = false;
     }
-    current_path.pop_back();
+    if (use_flat) {
+        flat_path.pop_back();
+    }
+    if (use_tree) {
+        current_path.pop_back();
+    }
+    open_depth--;
 }
 
 void FrameInterpolation_DontInterpolateCamera(void) {
@@ -869,7 +1248,7 @@ void FrameInterpolation_RecordMatrixSetTranslateRotateYXZ(f32 translateX, f32 tr
         invert_matrix((const float*)Matrix_GetCurrent()->mf, (float*)inv_actor_mtx.mf);
         next_is_actor_pos_rot_matrix = false;
         has_inv_actor_mtx = true;
-        inv_actor_mtx_path_index = current_path.size();
+        inv_actor_mtx_path_index = open_depth;
     }
 }
 
@@ -886,12 +1265,12 @@ void FrameInterpolation_RecordMatrixMtxFToMtx(MtxF* src, Mtx* dest) {
 void FrameInterpolation_RecordPalette(Mtx* dest, const f32* local, s32 slots) {
     if (!is_recording)
         return;
-    Path* path = current_path.back();
     auto& d = append(Op::Palette).palette;
+    vector<float>& floats = use_flat ? flat_recordings[flat_current].floats : current_path.back()->floats;
     d.dest = dest;
     d.count = (u32)slots;
-    d.offset = path->floats.size();
-    path->floats.insert(path->floats.end(), local, local + (size_t)slots * 12);
+    d.offset = floats.size();
+    floats.insert(floats.end(), local, local + (size_t)slots * 12);
     d.has_adjusted = has_inv_actor_mtx;
     if (has_inv_actor_mtx) {
         SkinMatrix_MtxFMtxFMult(&inv_actor_mtx, Matrix_GetCurrent(), &d.base);

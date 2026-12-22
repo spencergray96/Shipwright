@@ -53,6 +53,31 @@ int FrameInterpolation_GetProbeRecord(FrameInterpolationProbeTick* out, int max)
 void FrameInterpolation_ClearProbeRecord(void);
 // #endregion
 
+// #region SOH [sturdy-bassoon#347] How a tick's recording is held (`agenttest firec`). Every launch records into flat
+// arrays that are reused from tick to tick, and works out once a tick which old op each new one pairs with. flat = false
+// goes back to the tree of maps they replaced, as a control; verify records both, draws from the arrays, and compares
+// every interpolated frame of theirs with the tree's. From the next tick, for the session; also zeroes the counts.
+void FrameInterpolation_SetRecording(bool flat, bool verify);
+
+struct FrameInterpolationRecordStats {
+    bool flat;   // in force since the last tick began
+    bool verify;
+    uint32_t ops;      // recorded by the last tick, opened children not counted
+    uint32_t children; // opened by it
+    size_t bytes;      // the arrays' memory: they keep the size of the largest tick so far
+    // The rest count from the last SetRecording. The pairing ones are the arrays', once a tick that drew an in-between
+    // frame: 0 while the tree draws.
+    uint64_t childrenNew;  // children the tick before did not have: drawn as recorded, not blended
+    uint64_t childrenGone; // children only the tick before had
+    uint64_t opsUnpaired;  // ops of a paired child with nothing to pair with there: skipped
+    uint64_t verifyFrames; // interpolated frames compared
+    uint64_t verifyBad;    // of them, those that differed in any bit; must stay 0
+    uint64_t verifyMatrices;
+    uint64_t verifyPalettes;
+};
+void FrameInterpolation_GetRecordStats(FrameInterpolationRecordStats* out);
+// #endregion
+
 extern "C" {
 
 #endif
