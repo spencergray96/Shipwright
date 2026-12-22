@@ -9,12 +9,13 @@
 #include "global.h"
 
 // How many quiet checks make an actor settled. One is too few: bgCheckFlags carries flags that last a tick, and an
-// actor spawned into a wall is walked out of it over several, so one froze a few up to 18 units short of where the full
-// check leaves them. With four, 600 actors in two crowds ended where they do without the skip, to the bit.
+// actor spawned into a wall is walked out of it over several, so one can stop it short.
 #define RS_SETTLE_CHECKS 4
 
 // BgCheck casts for the floor from this far over the feet (func_8002E2AC).
 #define RS_SETTLE_FLOOR_RAY 50.0f
+// More than a standing actor's gravity takes it down before its walls are checked.
+#define RS_SETTLE_DIP 10.0f
 
 s32 gRsSettleMode = RS_SETTLE_ON;
 // A second. It is the longest a change nothing announces can go unseen, and costs a settled actor a twentieth of a
@@ -22,13 +23,15 @@ s32 gRsSettleMode = RS_SETTLE_ON;
 s32 gRsSettleRefresh = 20;
 
 static RsSettleStats sStats;
-static u32 sTickSkips;
-static u32 sTickFull;
-static u32 sTick;
+static u32 sTick; // the tick sStats.skips and .full count
 static u16 sNextPhase;
 
-void RsSettle_GetStats(RsSettleStats* out) {
+void RsSettle_GetStats(PlayState* play, RsSettleStats* out) {
     *out = sStats;
+    if (sTick != play->gameplayFrames) { // no actor that uses this updated on the tick just run
+        out->skips = 0;
+        out->full = 0;
+    }
 }
 
 void RsSettle_ResetStats(void) {
@@ -36,17 +39,15 @@ void RsSettle_ResetStats(void) {
 }
 
 static void RsSettle_Count(u32 tick, s32 skipped) {
-    if (tick != sTick) { // the first of a new tick: the last one's counts are whole
-        sStats.skips = sTickSkips;
-        sStats.full = sTickFull;
-        sTickSkips = 0;
-        sTickFull = 0;
+    if (tick != sTick) {
+        sStats.skips = 0;
+        sStats.full = 0;
         sTick = tick;
     }
     if (skipped) {
-        sTickSkips++;
+        sStats.skips++;
     } else {
-        sTickFull++;
+        sStats.full++;
     }
 }
 
@@ -63,10 +64,13 @@ static RsSettleWake RsSettle_Wake(const RsSettle* settle, const Actor* actor, u3
     if (push->x != 0.0f || push->y != 0.0f || push->z != 0.0f) {
         return RS_SETTLE_WAKE_PUSHED;
     }
-    // Everything the check can touch: the floor ray over the feet, and the wall sphere, whose centre is on that ray.
+    if (tick != settle->lastTick + 1) {
+        return RS_SETTLE_WAKE_RESUMED;
+    }
+    // Everything the check can touch: the floor ray over the feet, and the wall sphere, centred on it or just under.
     middle = actor->world.pos;
     middle.y += RS_SETTLE_FLOOR_RAY * 0.5f;
-    if (DynaPoly_RebuiltNear(&middle, RS_SETTLE_FLOOR_RAY * 0.5f + wallCheckRadius)) {
+    if (DynaPoly_ChangedNear(&middle, RS_SETTLE_FLOOR_RAY * 0.5f + RS_SETTLE_DIP + wallCheckRadius)) {
         return RS_SETTLE_WAKE_DYNA;
     }
     if ((tick + settle->phase) % (u32)gRsSettleRefresh == 0) {
@@ -77,7 +81,7 @@ static RsSettleWake RsSettle_Wake(const RsSettle* settle, const Actor* actor, u3
 
 void RsSettle_MoveAndCheck(RsSettle* settle, PlayState* play, Actor* actor, f32 wallCheckHeight, f32 wallCheckRadius,
                            f32 ceilingCheckHeight, s32 flags) {
-    const u32 tick = play->state.frames;
+    const u32 tick = play->gameplayFrames; // counts only ticks that update actors, so a pause is not a gap
     const s32 wasSettled = settle->quiet >= RS_SETTLE_CHECKS;
     s32 skip = 0;
     s32 changed;
@@ -92,6 +96,7 @@ void RsSettle_MoveAndCheck(RsSettle* settle, PlayState* play, Actor* actor, f32 
             sStats.wakes[wake]++;
         }
     }
+    settle->lastTick = tick;
     RsSettle_Count(tick, skip);
     if (skip && gRsSettleMode == RS_SETTLE_ON) {
         return;
@@ -115,8 +120,8 @@ void RsSettle_MoveAndCheck(RsSettle* settle, PlayState* play, Actor* actor, f32 
     if (!wasSettled && ++settle->quiet >= RS_SETTLE_CHECKS) {
         settle->phase = sNextPhase++;
     }
-    // Remembered after every quiet check, not only the one that settles it: an actor put down exactly on another floor
-    // is still settled, and must not be compared with where it stood before.
+    // Remembered after every quiet check, not only the one that settles it: an actor put down at the same height
+    // elsewhere on its floor is still settled, and must not be compared with where it stood before.
     settle->pos = actor->world.pos;
     settle->velocityY = actor->velocity.y;
     settle->gravity = actor->gravity;

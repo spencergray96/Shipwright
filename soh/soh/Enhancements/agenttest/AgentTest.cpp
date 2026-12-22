@@ -619,11 +619,11 @@
  *                                          only; off/on/verify zero the counts. verify runs the check anyway
  *                                          and counts the ones that changed the actor. Emits "settle mode=
  *                                          refresh= skips= full= wake_moved= wake_pushed= wake_dyna=
- *                                          wake_refresh= mismatches=": skips= and full= over the last tick,
- *                                          the rest since the last switch; mismatches= must stay 0
+ *                                          wake_resumed= wake_refresh= mismatches=": skips= and full= over the
+ *                                          tick just run, the rest since the last switch; mismatches= must stay 0
  *   agenttest benchcheck <actor>           every live copy of an actor (ActorDB name): emits "benchcheck
  *                                          actor= n= grounded= on_dyna= ymin= ymax= poshash=", poshash= a hash
- *                                          of every position's bits in spawn order
+ *                                          of every position's bits, newest copy first
  *   agenttest benchnudge <actor> <dx> <dy> <dz> [vy]
  *                                          moves every live copy and adds vy to its upward speed, as a
  *                                          teleport or a throw; emits "benchnudge n=", rc=1 when n=0
@@ -1124,6 +1124,19 @@ std::string SingleLine(std::string text) {
     return text;
 }
 
+// Every live copy of one actor in the scene, newest first within its category. Call only with a scene loaded.
+std::vector<Actor*> LiveCopies(int32_t actorId) {
+    std::vector<Actor*> copies;
+    for (const ActorListEntry& list : gPlayState->actorCtx.actorLists) {
+        for (Actor* actor = list.head; actor != nullptr; actor = actor->next) {
+            if (actor->id == actorId && actor->update != nullptr) {
+                copies.push_back(actor);
+            }
+        }
+    }
+    return copies;
+}
+
 bool InNormalPlay() {
     return gPlayState != nullptr && gSaveContext.gameMode == GAMEMODE_NORMAL;
 }
@@ -1551,11 +1564,11 @@ void EmitPerf() {
         sSweeps = gCosmeticsSweeps;
         sPasses = GameInteractor::hookCleanupPasses;
     }
-    // The settled floor check (agenttest settle): its mode, 1 on, and the last tick's updates that skipped it and that
-    // ran it.
+    // The settled floor check (agenttest settle): its mode, 1 on, and the updates of the tick just run that skipped it
+    // and that ran it.
     {
         RsSettleStats settle;
-        RsSettle_GetStats(&settle);
+        RsSettle_GetStats(gPlayState, &settle);
         line.Add(" settle=%d settle_skip=%u settle_full=%u", gRsSettleMode, settle.skips, settle.full);
     }
     WriteMarker(line.buf);
@@ -2552,18 +2565,20 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
         if (takesRefresh) {
             gRsSettleRefresh = refresh;
         }
-        RsSettleStats stats;
-        RsSettle_GetStats(&stats);
+        RsSettleStats stats = {};
+        if (gPlayState != nullptr) {
+            RsSettle_GetStats(gPlayState, &stats);
+        }
         char buf[240];
         std::snprintf(buf, sizeof(buf),
                       "settle mode=%s refresh=%d skips=%u full=%u wake_moved=%u wake_pushed=%u wake_dyna=%u "
-                      "wake_refresh=%u mismatches=%u",
+                      "wake_resumed=%u wake_refresh=%u mismatches=%u",
                       gRsSettleMode == RS_SETTLE_OFF  ? "off"
                       : gRsSettleMode == RS_SETTLE_ON ? "on"
                                                       : "verify",
                       gRsSettleRefresh, stats.skips, stats.full, stats.wakes[RS_SETTLE_WAKE_MOVED],
                       stats.wakes[RS_SETTLE_WAKE_PUSHED], stats.wakes[RS_SETTLE_WAKE_DYNA],
-                      stats.wakes[RS_SETTLE_WAKE_REFRESH], stats.mismatches);
+                      stats.wakes[RS_SETTLE_WAKE_RESUMED], stats.wakes[RS_SETTLE_WAKE_REFRESH], stats.mismatches);
         WriteMarker(buf);
         if (output) {
             *output += buf;
@@ -2571,8 +2586,8 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
         return 0;
     }
     // Every live copy of one actor: how many, how many on the ground, how many of those on a dynapoly floor, their
-    // height range, and a hash of every position's bits in list order. The list keeps spawn order, so equal hashes from
-    // two runs of one grid mean every copy stands in exactly the same place.
+    // height range, and a hash of every position's bits in list order, newest first. Equal hashes from two runs of one
+    // grid mean every copy stands in exactly the same place.
     //   benchcheck <actor>
     if (args.size() >= 2 && args[1] == "benchcheck") {
         const int32_t actorId = args.size() == 3 ? ActorDB::Instance->RetrieveId(args[2]) : -1;
@@ -2588,25 +2603,20 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
         float yMin = 0.0f;
         float yMax = 0.0f;
         uint64_t hash = 14695981039346656037ULL; // FNV-1a's start value and, below, its multiplier
-        for (const ActorListEntry& list : gPlayState->actorCtx.actorLists) {
-            for (const Actor* actor = list.head; actor != nullptr; actor = actor->next) {
-                if (actor->id != actorId || actor->update == nullptr) {
-                    continue;
-                }
-                const Vec3f& pos = actor->world.pos;
-                if (actor->bgCheckFlags & BGCHECKFLAG_GROUND) {
-                    grounded++;
-                    onDyna += actor->floorBgId != BGCHECK_SCENE ? 1 : 0;
-                }
-                yMin = n == 0 ? pos.y : std::min(yMin, pos.y);
-                yMax = n == 0 ? pos.y : std::max(yMax, pos.y);
-                n++;
-                uint32_t bits[3];
-                static_assert(sizeof(bits) == sizeof(pos), "a Vec3f is three floats");
-                std::memcpy(bits, &pos, sizeof(bits));
-                for (const uint32_t b : bits) {
-                    hash = (hash ^ b) * 1099511628211ULL;
-                }
+        for (const Actor* actor : LiveCopies(actorId)) {
+            const Vec3f& pos = actor->world.pos;
+            if (actor->bgCheckFlags & BGCHECKFLAG_GROUND) {
+                grounded++;
+                onDyna += actor->floorBgId != BGCHECK_SCENE ? 1 : 0;
+            }
+            yMin = n == 0 ? pos.y : std::min(yMin, pos.y);
+            yMax = n == 0 ? pos.y : std::max(yMax, pos.y);
+            n++;
+            uint32_t bits[3];
+            static_assert(sizeof(bits) == sizeof(pos), "a Vec3f is three floats");
+            std::memcpy(bits, &pos, sizeof(bits));
+            for (const uint32_t b : bits) {
+                hash = (hash ^ b) * 1099511628211ULL;
             }
         }
         char buf[240];
@@ -2632,25 +2642,20 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
             }
             return 1;
         }
-        uint32_t n = 0;
-        for (const ActorListEntry& list : gPlayState->actorCtx.actorLists) {
-            for (Actor* actor = list.head; actor != nullptr; actor = actor->next) {
-                if (actor->id == actorId && actor->update != nullptr) {
-                    actor->world.pos.x += d.x;
-                    actor->world.pos.y += d.y;
-                    actor->world.pos.z += d.z;
-                    actor->velocity.y += vy;
-                    n++;
-                }
-            }
+        const std::vector<Actor*> copies = LiveCopies(actorId);
+        for (Actor* actor : copies) {
+            actor->world.pos.x += d.x;
+            actor->world.pos.y += d.y;
+            actor->world.pos.z += d.z;
+            actor->velocity.y += vy;
         }
         char buf[64];
-        std::snprintf(buf, sizeof(buf), "benchnudge n=%u", n);
+        std::snprintf(buf, sizeof(buf), "benchnudge n=%zu", copies.size());
         WriteMarker(buf);
         if (output) {
             *output += buf;
         }
-        return n > 0 ? 0 : 1;
+        return copies.empty() ? 1 : 0;
     }
     // A grid of world-resident actors BEHIND Link, for measuring what an actor costs a tick:
     //   benchspawn <actor> <n> [params] [dist] [cols] [spacing] [rotx]

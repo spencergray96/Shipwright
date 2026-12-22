@@ -21,15 +21,17 @@ extern "C" {
 //
 // IT WAKES, on the same tick, when something other than this pair moved it or changed what the pair would do
 // (RsSettleWake). Nothing announces a change of the scene's own collision or of a water surface; no actor here reads
-// the water fields, and the refresh picks either up within gRsSettleRefresh ticks.
+// the water fields, and the refresh picks either up within gRsSettleRefresh ticks. Rising water is the one thing a
+// skipped tick can hold back that is seen: the three ripples of water first covering an actor.
 //
 // For an actor whose update calls the pair once, with the same arguments every time.
 
 // Why a settled actor ran the full check, counted by RsSettleStats.
 typedef enum RsSettleWake {
-    RS_SETTLE_WAKE_MOVED,   // its position, speed, velocity, gravity or bgCheckFlags are not as the last check left them
+    RS_SETTLE_WAKE_MOVED,   // its position, speed, fall speed, gravity or bgCheckFlags changed since the last check
     RS_SETTLE_WAKE_PUSHED,  // another collider pushed it (colChkInfo.displacement)
-    RS_SETTLE_WAKE_DYNA,    // a dynapoly body beside it moved, appeared or was switched on (DynaPoly_RebuiltNear)
+    RS_SETTLE_WAKE_DYNA,    // a dynapoly body beside it moved, appeared or went away (DynaPoly_ChangedNear)
+    RS_SETTLE_WAKE_RESUMED, // it did not update last tick (an ocarina freezes it), so a wake may have been missed
     RS_SETTLE_WAKE_REFRESH, // its turn: one full check every gRsSettleRefresh ticks
     RS_SETTLE_WAKE_COUNT
 } RsSettleWake;
@@ -39,6 +41,7 @@ typedef struct RsSettle {
     Vec3f pos; // the actor as the last full check left it
     f32 velocityY;
     f32 gravity;
+    u32 lastTick; // the tick it last updated on, skipped or not
     u16 bgCheckFlags;
     u16 phase; // which tick of the refresh interval is its own, handed out in turn as actors settle
     u8 quiet;  // full checks in a row that changed nothing, up to RS_SETTLE_CHECKS, which is settled
@@ -55,13 +58,14 @@ extern s32 gRsSettleMode;
 extern s32 gRsSettleRefresh; // ticks between a settled actor's full checks, at least 1
 
 typedef struct RsSettleStats {
-    u32 skips; // over the last whole tick: updates that skipped, or in verify mode would have
-    u32 full;  // over the last whole tick: updates that ran the full check for any other reason
+    u32 skips;                       // over the tick just run: updates that skipped, or in verify mode would have
+    u32 full;                        // over the tick just run: updates that ran the full check for any other reason
     u32 wakes[RS_SETTLE_WAKE_COUNT]; // the rest since RsSettle_ResetStats
-    u32 mismatches;                  // verify mode only: must stay 0
+    u32 mismatches;                  // verify mode only: must stay 0, but for a water surface that moves
 } RsSettleStats;
 
-void RsSettle_GetStats(RsSettleStats* out);
+// Between ticks: during one, skips and full are only as far as it has got.
+void RsSettle_GetStats(PlayState* play, RsSettleStats* out);
 void RsSettle_ResetStats(void);
 
 void RsSettle_MoveAndCheck(RsSettle* settle, PlayState* play, Actor* actor, f32 wallCheckHeight, f32 wallCheckRadius,

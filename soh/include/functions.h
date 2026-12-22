@@ -659,7 +659,7 @@ void DynaPoly_DeleteBgActor(PlayState* play, DynaCollisionContext* dyna, s32 bgI
 void func_8003EE6C(PlayState* play, DynaCollisionContext* dyna);
 void func_8003F8EC(PlayState* play, DynaCollisionContext* dyna, Actor* actor);
 void DynaPoly_Setup(PlayState* play, DynaCollisionContext* dyna);
-s32 DynaPoly_RebuiltNear(Vec3f* pos, f32 radius);
+s32 DynaPoly_ChangedNear(Vec3f* pos, f32 radius);
 void DynaPoly_UpdateBgActorTransforms(PlayState* play, DynaCollisionContext* dyna);
 f32 BgCheck_RaycastFloorDyna(DynaRaycast* dynaRaycast);
 s32 BgCheck_SphVsDynaWall(CollisionContext* colCtx, u16 xpFlags, f32* outX, f32* outZ, Vec3f* pos, f32 radius,
