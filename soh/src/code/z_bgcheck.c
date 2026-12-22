@@ -3115,6 +3115,34 @@ void func_8003EE6C(PlayState* play, DynaCollisionContext* dyna) {
     dyna->bitFlag |= DYNAPOLY_INVALIDATE_LOOKUP;
 }
 
+// #region SOH [sturdy-bassoon#344] Which bodies' polys the last DynaPoly_Setup placed afresh, for an actor that skips
+// its floor check while nothing beside it can have changed (RsSettle.h).
+static Sphere16 sDynaRebuilt[BG_ACTOR_MAX];
+static s32 sDynaRebuiltCount;
+
+/**
+ * True if a body whose polys the last DynaPoly_Setup placed afresh reaches within `radius` of `pos`: one that moved,
+ * was registered, or was switched on. Registering, deleting or switching any body marks the whole pool stale, and then
+ * every body counts for that tick. A body that went away is not reported: only an actor that touched it can tell.
+ */
+s32 DynaPoly_RebuiltNear(Vec3f* pos, f32 radius) {
+    s32 i;
+
+    for (i = 0; i < sDynaRebuiltCount; i++) {
+        const Sphere16* body = &sDynaRebuilt[i];
+        const f32 dx = pos->x - body->center.x;
+        const f32 dy = pos->y - body->center.y;
+        const f32 dz = pos->z - body->center.z;
+        const f32 reach = radius + body->radius + 2.0f; // the sphere's centre and radius are truncated to whole units
+
+        if (SQ(dx) + SQ(dy) + SQ(dz) <= SQ(reach)) {
+            return true;
+        }
+    }
+    return false;
+}
+// #endregion
+
 /**
  * original name: DynaPolyInfo_expandSRT
  */
@@ -3248,6 +3276,7 @@ void DynaPoly_ExpandSRT(PlayState* play, DynaCollisionContext* dyna, s32 bgId, s
         }
 
         sphere->radius = sqrtf(newRadiusSq) * 1.1f;
+        sDynaRebuilt[sDynaRebuiltCount++] = *sphere; // SOH [sturdy-bassoon#344]
 
         for (i = 0; i < (s32)pbgdata->numPolygons; i++) {
             CollisionPoly* newPoly = &dyna->polyList[*polyStartIndex + i];
@@ -3325,6 +3354,7 @@ void DynaPoly_Setup(PlayState* play, DynaCollisionContext* dyna) {
     s32 polyStartIndex;
     s32 i;
 
+    sDynaRebuiltCount = 0; // SOH [sturdy-bassoon#344]
     DynaSSNodeList_ResetCount(&dyna->polyNodes);
 
     for (i = 0; i < BG_ACTOR_MAX; i++) {

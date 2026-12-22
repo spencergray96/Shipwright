@@ -607,8 +607,7 @@ void RsNpc_Update(Actor* thisx, PlayState* play) {
 
     this->actionFunc(this, play);
 
-    Actor_MoveXZGravity(thisx);
-    Actor_UpdateBgCheckInfo(play, thisx, 5.0f, 40.0f, 0.0f, 0x1D);
+    RsSettle_MoveAndCheck(&this->settle, play, thisx, 5.0f, 40.0f, 0.0f, 0x1D);
 
     Actor_SetFocus(thisx, RsNpc_FocusHeight(this));
     {

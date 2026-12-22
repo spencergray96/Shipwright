@@ -320,8 +320,7 @@ void RsItemPickup_Update(Actor* thisx, PlayState* play) {
     if (this->actionFunc == RsItemPickup_Float || this->actor.update == NULL) {
         return;
     }
-    Actor_MoveXZGravity(thisx);
-    Actor_UpdateBgCheckInfo(play, thisx, 5.0f, 20.0f, 0.0f, 0x1D);
+    RsSettle_MoveAndCheck(&this->settle, play, thisx, 5.0f, 20.0f, 0.0f, 0x1D);
     Collider_UpdateCylinder(thisx, &this->collider);
     CollisionCheck_SetOC(play, &play->colChkCtx, &this->collider.base);
 }
