@@ -347,6 +347,12 @@ extern "C" const RsNpcLimbs* RsBoat_Limbs(const char* listPath, const char* name
     return found->second != nullptr ? &found->second->c : nullptr;
 }
 
+// A std::map never moves what it holds, so the address stays good.
+extern "C" RsNpcTables* RsBoat_NpcTables(const char* listPath) {
+    static std::map<std::string, RsNpcTables> sNpcTables;
+    return &sNpcTables[listPath];
+}
+
 extern "C" const char* RsBoat_AnimRestPath(const char* listPath, s32 copy) {
     return RsBoat_AnimCopy(listPath, copy) != nullptr ? sAnims[listPath][copy]->rest.c_str() : nullptr;
 }

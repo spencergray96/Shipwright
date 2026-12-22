@@ -7,12 +7,14 @@
 #include "RsAnimProp.h"
 #include "global.h"
 #include "soh/frame_interpolation.h"
+#include "soh/ResourceManagerHelpers.h" // gLinkLookupVerify
 
 Gfx* RsBoat_ModelList(const char* listPath); // RsBoatModel.cpp: any archive list by exact path, held once
 Gfx* RsBoat_TranslucentList(const char* listPath); // and its `.xlu` beside it, the translucent faces (#216 T2)
 const ArchivePropsAnimCopy* RsBoat_AnimCopy(const char* listPath, s32 copy); // and its flipbook copies (#291)
 const RsNpcLimbs* RsBoat_Limbs(const char* listPath, const char* name);      // and its limb tables (THE LIMBS)
 const char* RsBoat_AnimRestPath(const char* listPath, s32 copy);             // a flipbook copy's rest-pose list
+RsNpcTables* RsBoat_NpcTables(const char* listPath); // THE HELD ANSWERS for a list, empty at first; never freed or moved
 f32 RsVehicleDeck_ArchiveReach(const char* listPath); // RsVehicleDeck.cpp: a list's farthest vertex, read once
 
 void RsNpcModel_Init(Actor* thisx, PlayState* play);
@@ -23,12 +25,16 @@ void RsNpcModel_Draw(Actor* thisx, PlayState* play);
 s32 gRsNpcLimbBlendOverride = -1;
 f32 gRsNpcCrossFade = RS_NPC_MODEL_CROSS_FADE_DEFAULT;
 s32 gRsNpcPalette = 1;
+s32 gRsNpcHoldTables = 1;
+s32 gRsNpcHoldModel = 1;
+RsNpcHeldStats gRsNpcHeldStats;
 
 // THE OTHER SEQUENCES: every name a copy may have, in the showcase's order. A monster's sequences whose role is not
 // known are extra1..extra4 in its limb list, so the showcase still finds them.
-static const char* const kSeqNames[] = { "stand",  "walk",   "attack", "defend", "death",
-                                         "emerge", "extra1", "extra2", "extra3", "extra4" };
-#define RS_NPC_SEQ_COUNT (s32)(sizeof(kSeqNames) / sizeof(kSeqNames[0]))
+static const char* const kSeqNames[RS_NPC_SEQ_COUNT] = { "stand",  "walk",   "attack", "defend", "death",
+                                                         "emerge", "extra1", "extra2", "extra3", "extra4" };
+#define RS_NPC_SEQ_STAND 0
+#define RS_NPC_SEQ_WALK 1
 
 // How a sequence plays: 0 loops (stand, walk), 1 once and back to the base, 2 once and holds its last frame (death).
 static s32 RsNpcModel_SeqMode(const char* name) {
@@ -47,23 +53,99 @@ static void RsNpcModel_FlipList(const RsNpcModel* this, const char* name, char* 
     }
 }
 
-s32 RsNpcModel_Has(const RsNpcModel* npc, const char* name) {
-    char path[96];
-    if (npc->limbs) {
-        return RsBoat_Limbs(npc->list, name) != NULL;
+static s16 RsNpcModel_SeqIndex(const char* name) {
+    for (s16 i = 0; i < RS_NPC_SEQ_COUNT; i++) {
+        if (strcmp(kSeqNames[i], name) == 0) {
+            return i;
+        }
     }
+    return -1;
+}
+
+// What the archives hold for one sequence, looked up by name. A missing one is logged once, then remembered as none.
+static RsNpcSeqTables RsNpcModel_FindSeq(const RsNpcModel* this, const char* name) {
+    RsNpcSeqTables found = { 1, NULL, NULL, NULL };
+    if (this->limbs) {
+        found.limbs = RsBoat_Limbs(this->list, name);
+    } else {
+        char path[96];
+        RsNpcModel_FlipList(this, name, path, sizeof(path));
+        found.flip = RsBoat_ModelList(path);
+        found.poses = RsBoat_AnimCopy(path, 0);
+    }
+    return found;
+}
+
+// The same from THE HELD ANSWERS. index: the name's place in kSeqNames; -1, not there, is always looked up by name.
+static RsNpcSeqTables RsNpcModel_Seq(const RsNpcModel* this, s32 index, const char* name) {
+    RsNpcSeqTables* held;
+    if (!gRsNpcHoldTables || index < 0) {
+        return RsNpcModel_FindSeq(this, name);
+    }
+    held = &this->tables->seqs[index];
+    if (!held->known) {
+        *held = RsNpcModel_FindSeq(this, name);
+        gRsNpcHeldStats.tableFills++;
+        return *held;
+    }
+    gRsNpcHeldStats.tableHits++;
+    if (gLinkLookupVerify) {
+        const RsNpcSeqTables fresh = RsNpcModel_FindSeq(this, name);
+        if (fresh.limbs != held->limbs || fresh.flip != held->flip || fresh.poses != held->poses) {
+            gRsNpcHeldStats.tableStale++;
+        }
+        return fresh;
+    }
+    return *held;
+}
+
+static const RsNpcLimbs* RsNpcModel_StandLimbs(const RsNpcModel* this) {
+    return RsNpcModel_Seq(this, RS_NPC_SEQ_STAND, "stand").limbs;
+}
+
+// The limb route's mesh, and its translucent faces in *xlu.
+static Gfx* RsNpcModel_LimbMesh(const RsNpcModel* this, Gfx** xlu) {
+    RsNpcTables* held = this->tables;
+    if (gRsNpcHoldTables && held->known && !gLinkLookupVerify) {
+        gRsNpcHeldStats.tableHits++;
+        *xlu = held->xlu;
+        return held->model;
+    } else {
+        Gfx* model = RsBoat_ModelList(this->list);
+        *xlu = RsBoat_TranslucentList(this->list);
+        if (gRsNpcHoldTables) {
+            if (!held->known) {
+                held->model = model;
+                held->xlu = *xlu;
+                held->known = 1;
+                gRsNpcHeldStats.tableFills++;
+            } else {
+                gRsNpcHeldStats.tableHits++;
+                gRsNpcHeldStats.tableStale += held->model != model || held->xlu != *xlu;
+            }
+        }
+        return model;
+    }
+}
+
+static s32 RsNpcModel_HasAt(const RsNpcModel* npc, s32 index, const char* name) {
+    RsNpcSeqTables t;
     if (npc->trial) {
         return strcmp(name, "stand") == 0;
     }
-    RsNpcModel_FlipList(npc, name, path, sizeof(path));
-    return RsBoat_ModelList(path) != NULL; // a missing archive is logged once, then cached
+    t = RsNpcModel_Seq(npc, index, name);
+    return npc->limbs ? t.limbs != NULL : t.flip != NULL;
+}
+
+s32 RsNpcModel_Has(const RsNpcModel* npc, const char* name) {
+    return RsNpcModel_HasAt(npc, RsNpcModel_SeqIndex(name), name);
 }
 
 void RsNpcModel_ListSeqs(const RsNpcModel* npc, char* out, size_t size) {
     size_t n = 0;
     out[0] = '\0';
     for (s32 i = 0; i < RS_NPC_SEQ_COUNT && n + 1 < size; i++) {
-        if (RsNpcModel_Has(npc, kSeqNames[i])) {
+        if (RsNpcModel_HasAt(npc, i, kSeqNames[i])) {
             n += snprintf(out + n, size - n, "%s%s", n ? "," : "", kSeqNames[i]);
         }
     }
@@ -71,7 +153,7 @@ void RsNpcModel_ListSeqs(const RsNpcModel* npc, char* out, size_t size) {
 
 // WHETHER IT BLENDS (RsNpcModel.h): a rot.z 2 copy draws RS's steps whatever its list says.
 s32 RsNpcModel_OwnBlends(const RsNpcModel* npc) {
-    const RsNpcLimbs* rest = npc->limbs ? RsBoat_Limbs(npc->list, "stand") : NULL;
+    const RsNpcLimbs* rest = npc->limbs ? RsNpcModel_StandLimbs(npc) : NULL;
     if (rest == NULL) {
         return 0;
     }
@@ -79,10 +161,15 @@ s32 RsNpcModel_OwnBlends(const RsNpcModel* npc) {
 }
 
 s32 RsNpcModel_Blends(const RsNpcModel* npc) {
-    if (!npc->limbs || RsBoat_Limbs(npc->list, "stand") == NULL) {
+    if (!npc->limbs || RsNpcModel_StandLimbs(npc) == NULL) {
         return 0;
     }
     return gRsNpcLimbBlendOverride >= 0 ? gRsNpcLimbBlendOverride : RsNpcModel_OwnBlends(npc);
+}
+
+static void RsNpcModel_SetSeq(RsNpcModel* this, const char* name) {
+    snprintf(this->seq, sizeof(this->seq), "%s", name);
+    this->seqIndex = RsNpcModel_SeqIndex(name);
 }
 
 // Switch to `name` from now. The old one is kept to fade from (THE CROSS-FADE) unless it is the same sequence.
@@ -93,9 +180,10 @@ static void RsNpcModel_Start(RsNpcModel* this, const char* name) {
     }
     if (strcmp(this->seq, name) != 0) {
         snprintf(this->prevSeq, sizeof(this->prevSeq), "%s", this->seq);
+        this->prevSeqIndex = this->seqIndex;
         this->prevStart = this->seqStart;
     }
-    snprintf(this->seq, sizeof(this->seq), "%s", name);
+    RsNpcModel_SetSeq(this, name);
     this->seqStart = now;
 }
 
@@ -120,7 +208,7 @@ static void RsNpcModel_SizeCull(RsNpcModel* this) {
         char path[96];
         for (s32 i = 0; i < RS_NPC_SEQ_COUNT; i++) {
             const char* rest;
-            if (!RsNpcModel_Has(this, kSeqNames[i])) {
+            if (!RsNpcModel_HasAt(this, i, kSeqNames[i])) {
                 continue;
             }
             RsNpcModel_FlipList(this, kSeqNames[i], path, sizeof(path));
@@ -155,6 +243,7 @@ void RsNpcModel_Init(Actor* thisx, PlayState* play) {
     } else {
         snprintf(this->list, sizeof(this->list), "objects/rs_props/rs_npc_%u/props", (u16)thisx->params);
     }
+    this->tables = RsBoat_NpcTables(this->list);
     thisx->world.rot.z = 0;
     // A patrol (THE WALK, RsNpcModel.h): rot.x tiles. Cleared too, for the same reason.
     this->tiles = thisx->home.rot.x;
@@ -167,26 +256,34 @@ void RsNpcModel_Init(Actor* thisx, PlayState* play) {
     this->leg = 1; // as if it had just walked back: its first stand ends in the walk out
     this->targetYaw = thisx->world.rot.y;
     this->travelled = 0.0f;
-    snprintf(this->seq, sizeof(this->seq), "stand");
+    RsNpcModel_SetSeq(this, "stand");
     this->prevSeq[0] = '\0';
+    this->prevSeqIndex = -1;
     this->seqStart = RsAnimProp_ClockSeconds();
     this->prevStart = this->seqStart;
     RsNpcModel_SizeCull(this);
     if (strcmp(RsNpcModel_Base(this), "stand") != 0) {
-        snprintf(this->seq, sizeof(this->seq), "%s", RsNpcModel_Base(this)); // THE LOOP, from the start
+        RsNpcModel_SetSeq(this, RsNpcModel_Base(this)); // THE LOOP, from the start
     }
 }
 
 void RsNpcModel_Destroy(Actor* thisx, PlayState* play) {
+    RsNpcModel* this = (RsNpcModel*)thisx;
+
+    if (this->heldBy != NULL) {
+        *this->heldBy = NULL; // its memory is about to be freed: the Rs_Npc it stood in for must not keep the pointer
+        this->heldBy = NULL;
+    }
 }
 
 // The base it goes back to after a one-shot: THE LOOP's sequence when the placement names one; walking, the walk;
 // else the stand.
 static const char* RsNpcModel_Base(const RsNpcModel* this) {
-    if (this->loopSeq > 0 && this->loopSeq < RS_NPC_SEQ_COUNT && RsNpcModel_Has(this, kSeqNames[this->loopSeq])) {
+    if (this->loopSeq > 0 && this->loopSeq < RS_NPC_SEQ_COUNT &&
+        RsNpcModel_HasAt(this, this->loopSeq, kSeqNames[this->loopSeq])) {
         return kSeqNames[this->loopSeq];
     }
-    return this->walking && RsNpcModel_Has(this, "walk") ? "walk" : "stand";
+    return this->walking && RsNpcModel_HasAt(this, RS_NPC_SEQ_WALK, "walk") ? "walk" : "stand";
 }
 
 static void RsNpcModel_Switch(RsNpcModel* this, s16 walking) {
@@ -194,17 +291,14 @@ static void RsNpcModel_Switch(RsNpcModel* this, s16 walking) {
     RsNpcModel_Start(this, RsNpcModel_Base(this));
 }
 
-// A sequence's length in seconds, for a one-shot's end: a limb table's cycles, or a flipbook copy's.
-static f64 RsNpcModel_SeqSeconds(const RsNpcModel* this, const char* name) {
+// The playing sequence's length in seconds, for a one-shot's end: a limb table's cycles, or a flipbook copy's.
+static f64 RsNpcModel_SeqSeconds(const RsNpcModel* this) {
+    const RsNpcSeqTables seq = RsNpcModel_Seq(this, this->seqIndex, this->seq);
     if (this->limbs) {
-        const RsNpcLimbs* t = RsBoat_Limbs(this->list, name);
-        return t != NULL ? t->totalCycles / 50.0 : 0.0;
+        return seq.limbs != NULL ? seq.limbs->totalCycles / 50.0 : 0.0;
     } else {
-        char path[96];
-        const ArchivePropsAnimCopy* c;
+        const ArchivePropsAnimCopy* c = seq.poses;
         u32 total = 0;
-        RsNpcModel_FlipList(this, name, path, sizeof(path));
-        c = RsBoat_AnimCopy(path, 0);
         for (s32 k = 0; c != NULL && k < c->poseCount; k++) {
             total += c->cycles[k];
         }
@@ -219,7 +313,7 @@ static void RsNpcModel_Showcase(RsNpcModel* this) {
     s32 n = 0, step;
     for (s32 i = 0; i < RS_NPC_SEQ_COUNT; i++) {
         const char* name = kSeqNames[i];
-        if (strcmp(name, "stand") == 0 || strcmp(name, "walk") == 0 || !RsNpcModel_Has(this, name)) {
+        if (strcmp(name, "stand") == 0 || strcmp(name, "walk") == 0 || !RsNpcModel_HasAt(this, i, name)) {
             continue;
         }
         list[n++] = "stand";
@@ -243,7 +337,7 @@ void RsNpcModel_Update(Actor* thisx, PlayState* play) {
     // A one-shot ends; so does THE LOOP's sequence, even a death that would hold, so it starts over.
     if ((RsNpcModel_SeqMode(this->seq) == 1 || strcmp(this->seq, RsNpcModel_Base(this)) == 0) &&
         RsNpcModel_SeqMode(this->seq) != 0 &&
-        RsAnimProp_ClockSeconds() - this->seqStart >= RsNpcModel_SeqSeconds(this, this->seq)) {
+        RsAnimProp_ClockSeconds() - this->seqStart >= RsNpcModel_SeqSeconds(this)) {
         RsNpcModel_Start(this, RsNpcModel_Base(this));
     }
     if (this->showcase && this->tiles <= 0) {
@@ -397,7 +491,7 @@ static void RsNpcModel_LimbMatrices(RsNpcModel* this, const RsNpcLimbs* t, s32 b
                            sMatNow);
     if (blend && gRsNpcCrossFade > 0.0f && this->prevSeq[0] != '\0' && RsAnimProp_ForcedPose() < 0) {
         const f64 into = now - this->seqStart;
-        const RsNpcLimbs* p = RsBoat_Limbs(this->list, this->prevSeq);
+        const RsNpcLimbs* p = RsNpcModel_Seq(this, this->prevSeqIndex, this->prevSeq).limbs;
         if (into < gRsNpcCrossFade && p != NULL && p->slots == t->slots) {
             const f32 x = (f32)(into > 0.0 ? into / gRsNpcCrossFade : 0.0);
             w = x * x * (3.0f - 2.0f * x); // eased in and out
@@ -436,10 +530,10 @@ static void RsNpcModel_LimbMatrices(RsNpcModel* this, const RsNpcLimbs* t, s32 b
 }
 
 static void RsNpcModel_DrawLimbs(RsNpcModel* this, PlayState* play) {
-    Gfx* model = RsBoat_ModelList(this->list);
-    Gfx* xlu = RsBoat_TranslucentList(this->list); // NULL for a list with no translucent faces
-    const RsNpcLimbs* t = RsBoat_Limbs(this->list, this->seq);
-    const RsNpcLimbs* rest = RsBoat_Limbs(this->list, "stand");
+    Gfx* xlu; // NULL for a list with no translucent faces
+    Gfx* model = RsNpcModel_LimbMesh(this, &xlu);
+    const RsNpcLimbs* t = RsNpcModel_Seq(this, this->seqIndex, this->seq).limbs;
+    const RsNpcLimbs* rest = RsNpcModel_StandLimbs(this);
     Mtx* mtx;
 
     if (model == NULL || rest == NULL) {
@@ -474,7 +568,7 @@ static void RsNpcModel_DrawLimbs(RsNpcModel* this, PlayState* play) {
 
 void RsNpcModel_Draw(Actor* thisx, PlayState* play) {
     RsNpcModel* this = (RsNpcModel*)thisx;
-    char path[96];
+    RsNpcSeqTables seq;
     Gfx* model;
     const ArchivePropsAnimCopy* copy;
 
@@ -483,13 +577,12 @@ void RsNpcModel_Draw(Actor* thisx, PlayState* play) {
         return;
     }
     // The drawn sequence's own archive (THE OTHER SEQUENCES); the stand's when it has none.
-    RsNpcModel_FlipList(this, this->seq, path, sizeof(path));
-    model = RsBoat_ModelList(path);
-    if (model == NULL) {
-        snprintf(path, sizeof(path), "%s", this->list);
-        model = RsBoat_ModelList(path);
+    seq = RsNpcModel_Seq(this, this->seqIndex, this->seq);
+    if (seq.flip == NULL) {
+        seq = RsNpcModel_Seq(this, RS_NPC_SEQ_STAND, "stand");
     }
-    copy = RsBoat_AnimCopy(path, 0);
+    model = seq.flip;
+    copy = seq.poses;
     if (model == NULL) {
         return; // RsBoat_ModelList has logged the missing path, once
     }
