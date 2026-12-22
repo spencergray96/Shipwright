@@ -425,194 +425,195 @@ struct InterpolateCtx {
 
             if (auto it = old_path->ops.find(item.first); it != old_path->ops.end()) {
                 if (item.second < it->second.size()) {
-                    Data& old_op = it->second[item.second];
-                    switch (item.first) {
-                        case Op::OpenChild:
-                            break;
-                        case Op::CloseChild:
-                            break;
-
-                        case Op::MatrixPush:
-                            Matrix_Push();
-                            break;
-
-                        case Op::MatrixPop:
-                            Matrix_Pop();
-                            break;
-
-                        case Op::MatrixPut:
-                            interpolate_mtxf(&tmp_mtxf, &old_op.matrix_put.src, &new_op.matrix_put.src);
-                            Matrix_Put(&tmp_mtxf);
-                            break;
-
-                        case Op::MatrixMult:
-                            interpolate_mtxf(&tmp_mtxf, &old_op.matrix_mult.mf, &new_op.matrix_mult.mf);
-                            Matrix_Mult(&tmp_mtxf, new_op.matrix_mult.mode);
-                            break;
-
-                        case Op::MatrixTranslate:
-                            Matrix_Translate(lerp(old_op.matrix_translate.x, new_op.matrix_translate.x),
-                                             lerp(old_op.matrix_translate.y, new_op.matrix_translate.y),
-                                             lerp(old_op.matrix_translate.z, new_op.matrix_translate.z),
-                                             new_op.matrix_translate.mode);
-                            break;
-
-                        case Op::MatrixScale:
-                            Matrix_Scale(lerp(old_op.matrix_scale.x, new_op.matrix_scale.x),
-                                         lerp(old_op.matrix_scale.y, new_op.matrix_scale.y),
-                                         lerp(old_op.matrix_scale.z, new_op.matrix_scale.z), new_op.matrix_scale.mode);
-                            break;
-
-                        case Op::MatrixRotate1Coord: {
-                            float v = interpolate_angle(old_op.matrix_rotate_1_coord.value,
-                                                        new_op.matrix_rotate_1_coord.value);
-                            u8 mode = new_op.matrix_rotate_1_coord.mode;
-                            switch (new_op.matrix_rotate_1_coord.coord) {
-                                case 0:
-                                    Matrix_RotateX(v, mode);
-                                    break;
-
-                                case 1:
-                                    Matrix_RotateY(v, mode);
-                                    break;
-
-                                case 2:
-                                    Matrix_RotateZ(v, mode);
-                                    break;
-                            }
-                            break;
-                        }
-
-                        case Op::MatrixRotateZYX:
-                            Matrix_RotateZYX(interpolate_angle(old_op.matrix_rotate_zyx.x, new_op.matrix_rotate_zyx.x),
-                                             interpolate_angle(old_op.matrix_rotate_zyx.y, new_op.matrix_rotate_zyx.y),
-                                             interpolate_angle(old_op.matrix_rotate_zyx.z, new_op.matrix_rotate_zyx.z),
-                                             new_op.matrix_rotate_zyx.mode);
-                            break;
-
-                        case Op::MatrixTranslateRotateZYX:
-                            lerp_vec3f(&tmp_vec3f, &old_op.matrix_translate_rotate_zyx.translation,
-                                       &new_op.matrix_translate_rotate_zyx.translation);
-                            interpolate_angles(&tmp_vec3s, &old_op.matrix_translate_rotate_zyx.rotation,
-                                               &new_op.matrix_translate_rotate_zyx.rotation);
-                            Matrix_TranslateRotateZYX(&tmp_vec3f, &tmp_vec3s);
-                            break;
-
-                        case Op::MatrixSetTranslateRotateYXZ:
-                            interpolate_angles(&tmp_vec3s, &old_op.matrix_set_translate_rotate_yxz.rot,
-                                               &new_op.matrix_set_translate_rotate_yxz.rot);
-                            Matrix_SetTranslateRotateYXZ(lerp(old_op.matrix_set_translate_rotate_yxz.translateX,
-                                                              new_op.matrix_set_translate_rotate_yxz.translateX),
-                                                         lerp(old_op.matrix_set_translate_rotate_yxz.translateY,
-                                                              new_op.matrix_set_translate_rotate_yxz.translateY),
-                                                         lerp(old_op.matrix_set_translate_rotate_yxz.translateZ,
-                                                              new_op.matrix_set_translate_rotate_yxz.translateZ),
-                                                         &tmp_vec3s);
-                            if (new_op.matrix_set_translate_rotate_yxz.has_mtx &&
-                                old_op.matrix_set_translate_rotate_yxz.has_mtx) {
-                                actor_mtx = *Matrix_GetCurrent();
-                            }
-                            break;
-
-                        case Op::MatrixMtxFToMtx:
-                            interpolate_mtxf(new_replacement(new_op.matrix_mtxf_to_mtx.dest),
-                                             &old_op.matrix_mtxf_to_mtx.src, &new_op.matrix_mtxf_to_mtx.src);
-                            break;
-
-                        case Op::MatrixToMtx: {
-                            //*new_replacement(new_op.matrix_to_mtx.dest) = *Matrix_GetCurrent();
-                            if (old_op.matrix_to_mtx.has_adjusted && new_op.matrix_to_mtx.has_adjusted) {
-                                interpolate_mtxf(&tmp_mtxf, &old_op.matrix_to_mtx.src, &new_op.matrix_to_mtx.src);
-                                SkinMatrix_MtxFMtxFMult(&actor_mtx, &tmp_mtxf,
-                                                        new_replacement(new_op.matrix_to_mtx.dest));
-                            } else if (old_op.matrix_to_mtx.has_anchored && new_op.matrix_to_mtx.has_anchored) {
-                                // #region SOH [sturdy-bassoon#254] Lerped unturned, then put back on the actor.
-                                MtxF* res = new_replacement(new_op.matrix_to_mtx.dest);
-                                interpolate_mtxf(res, &old_op.matrix_to_mtx.src, &new_op.matrix_to_mtx.src);
-                                res->mf[3][0] += actor_mtx.mf[3][0];
-                                res->mf[3][1] += actor_mtx.mf[3][1];
-                                res->mf[3][2] += actor_mtx.mf[3][2];
-                                // #endregion
-                            } else if (old_op.matrix_to_mtx.has_anchored != new_op.matrix_to_mtx.has_anchored) {
-                                // #region SOH [sturdy-bassoon#254] One tick recorded each way (the switch flipped
-                                // between them): the two cannot be lerped, so draw the new tick's, unlerped.
-                                MtxF* res = new_replacement(new_op.matrix_to_mtx.dest);
-                                if (new_op.matrix_to_mtx.has_anchored) {
-                                    *res = new_op.matrix_to_mtx.src;
-                                    res->mf[3][0] += actor_mtx.mf[3][0];
-                                    res->mf[3][1] += actor_mtx.mf[3][1];
-                                    res->mf[3][2] += actor_mtx.mf[3][2];
-                                } else if (new_op.matrix_to_mtx.has_adjusted) {
-                                    SkinMatrix_MtxFMtxFMult(&actor_mtx, &new_op.matrix_to_mtx.src, res);
-                                } else {
-                                    *res = new_op.matrix_to_mtx.src;
-                                }
-                                // #endregion
-                            } else {
-                                interpolate_mtxf(new_replacement(new_op.matrix_to_mtx.dest), &old_op.matrix_to_mtx.src,
-                                                 &new_op.matrix_to_mtx.src);
-                            }
-                            // #region SOH [sturdy-bassoon#306] This frame's own translation, on the grid it asked for.
-                            if (new_op.matrix_to_mtx.snap_gx > 0.0f || new_op.matrix_to_mtx.snap_gy > 0.0f) {
-                                snap_translation(&mtx_replacements[new_op.matrix_to_mtx.dest],
-                                                 new_op.matrix_to_mtx.snap_gx, new_op.matrix_to_mtx.snap_gy);
-                            }
-                            // #endregion
-                            // #region SOH [sturdy-bassoon#254] Where this frame drew the probed actor.
-                            if (new_op.matrix_to_mtx.probe) {
-                                probe_actor_at[new_op.matrix_to_mtx.dest] = { actor_mtx.mf[3][0], actor_mtx.mf[3][1],
-                                                                              actor_mtx.mf[3][2] };
-                            }
-                            // #endregion
-                            break;
-                        }
-
-                        case Op::MatrixReplaceRotation:
-                            interpolate_mtxf(&tmp_mtxf, &old_op.matrix_replace_rotation.mf,
-                                             &new_op.matrix_replace_rotation.mf);
-                            Matrix_ReplaceRotation(&tmp_mtxf);
-                            break;
-
-                        case Op::MatrixRotateAxis:
-                            lerp_vec3f(&tmp_vec3f, &old_op.matrix_rotate_axis.axis, &new_op.matrix_rotate_axis.axis);
-                            Matrix_RotateAxis(
-                                interpolate_angle(old_op.matrix_rotate_axis.angle, new_op.matrix_rotate_axis.angle),
-                                &tmp_vec3f, new_op.matrix_rotate_axis.mode);
-                            break;
-
-                        case Op::SkinMatrixMtxFToMtx:
-                            break;
-
-                        case Op::Palette: {
-                            // #region SOH [sturdy-bassoon#331] One item a run: the two ticks' palettes, as recorded,
-                            // and this frame's base. The interpreter blends a slot when the display list loads it.
-                            const auto& o = old_op.palette;
-                            const auto& n = new_op.palette;
-                            if (o.has_adjusted != n.has_adjusted) {
-                                break; // recorded each way: no palette, so the tick's own matrices draw
-                            }
-                            Fast::MtxPalette& p = palettes->emplace_back();
-                            p.dest = n.dest;
-                            p.count = n.count;
-                            p.now = new_path->floats.data() + n.offset;
-                            // A run of another length is another mesh: nothing to blend from.
-                            p.prev = o.count == n.count ? old_path->floats.data() + o.offset : p.now;
-                            // sturdy-bassoon#335, the pose-blend test: the two poses swap every tick (the later one is
-                            // drawn on odd ticks), so an even tick blends from the later to the earlier and takes 1 - t:
-                            // every frame then shows the same blend, from the earlier pose to the later.
-                            p.t = sBlendTestT < 0.0f ? step : BlendTestLaterTick() ? sBlendTestT : 1.0f - sBlendTestT;
-                            interpolate_mtxf(&tmp_mtxf, const_cast<MtxF*>(&o.base), const_cast<MtxF*>(&n.base));
-                            if (n.has_adjusted) {
-                                SkinMatrix_MtxFMtxFMult(&actor_mtx, &tmp_mtxf, &tmp_mtxf2);
-                                memcpy(p.base, tmp_mtxf2.mf, sizeof(p.base));
-                            } else {
-                                memcpy(p.base, tmp_mtxf.mf, sizeof(p.base));
-                            }
-                            // #endregion
-                            break;
-                        }
-                    }
+                    apply(item.first, it->second[item.second], new_op, old_path->floats.data(),
+                          new_path->floats.data());
                 }
+            }
+        }
+    }
+
+    // One recorded op and the op it pairs with in the older tick (itself, when its node is new): the same matrix call
+    // on the blend of the two. The floats are the arrays the two ticks' palettes index.
+    void apply(Op op, Data& old_op, Data& new_op, const float* old_floats, const float* new_floats) {
+        switch (op) {
+            case Op::OpenChild:
+                break;
+            case Op::CloseChild:
+                break;
+
+            case Op::MatrixPush:
+                Matrix_Push();
+                break;
+
+            case Op::MatrixPop:
+                Matrix_Pop();
+                break;
+
+            case Op::MatrixPut:
+                interpolate_mtxf(&tmp_mtxf, &old_op.matrix_put.src, &new_op.matrix_put.src);
+                Matrix_Put(&tmp_mtxf);
+                break;
+
+            case Op::MatrixMult:
+                interpolate_mtxf(&tmp_mtxf, &old_op.matrix_mult.mf, &new_op.matrix_mult.mf);
+                Matrix_Mult(&tmp_mtxf, new_op.matrix_mult.mode);
+                break;
+
+            case Op::MatrixTranslate:
+                Matrix_Translate(lerp(old_op.matrix_translate.x, new_op.matrix_translate.x),
+                                 lerp(old_op.matrix_translate.y, new_op.matrix_translate.y),
+                                 lerp(old_op.matrix_translate.z, new_op.matrix_translate.z),
+                                 new_op.matrix_translate.mode);
+                break;
+
+            case Op::MatrixScale:
+                Matrix_Scale(lerp(old_op.matrix_scale.x, new_op.matrix_scale.x),
+                             lerp(old_op.matrix_scale.y, new_op.matrix_scale.y),
+                             lerp(old_op.matrix_scale.z, new_op.matrix_scale.z), new_op.matrix_scale.mode);
+                break;
+
+            case Op::MatrixRotate1Coord: {
+                float v = interpolate_angle(old_op.matrix_rotate_1_coord.value, new_op.matrix_rotate_1_coord.value);
+                u8 mode = new_op.matrix_rotate_1_coord.mode;
+                switch (new_op.matrix_rotate_1_coord.coord) {
+                    case 0:
+                        Matrix_RotateX(v, mode);
+                        break;
+
+                    case 1:
+                        Matrix_RotateY(v, mode);
+                        break;
+
+                    case 2:
+                        Matrix_RotateZ(v, mode);
+                        break;
+                }
+                break;
+            }
+
+            case Op::MatrixRotateZYX:
+                Matrix_RotateZYX(interpolate_angle(old_op.matrix_rotate_zyx.x, new_op.matrix_rotate_zyx.x),
+                                 interpolate_angle(old_op.matrix_rotate_zyx.y, new_op.matrix_rotate_zyx.y),
+                                 interpolate_angle(old_op.matrix_rotate_zyx.z, new_op.matrix_rotate_zyx.z),
+                                 new_op.matrix_rotate_zyx.mode);
+                break;
+
+            case Op::MatrixTranslateRotateZYX:
+                lerp_vec3f(&tmp_vec3f, &old_op.matrix_translate_rotate_zyx.translation,
+                           &new_op.matrix_translate_rotate_zyx.translation);
+                interpolate_angles(&tmp_vec3s, &old_op.matrix_translate_rotate_zyx.rotation,
+                                   &new_op.matrix_translate_rotate_zyx.rotation);
+                Matrix_TranslateRotateZYX(&tmp_vec3f, &tmp_vec3s);
+                break;
+
+            case Op::MatrixSetTranslateRotateYXZ:
+                interpolate_angles(&tmp_vec3s, &old_op.matrix_set_translate_rotate_yxz.rot,
+                                   &new_op.matrix_set_translate_rotate_yxz.rot);
+                Matrix_SetTranslateRotateYXZ(lerp(old_op.matrix_set_translate_rotate_yxz.translateX,
+                                                  new_op.matrix_set_translate_rotate_yxz.translateX),
+                                             lerp(old_op.matrix_set_translate_rotate_yxz.translateY,
+                                                  new_op.matrix_set_translate_rotate_yxz.translateY),
+                                             lerp(old_op.matrix_set_translate_rotate_yxz.translateZ,
+                                                  new_op.matrix_set_translate_rotate_yxz.translateZ),
+                                             &tmp_vec3s);
+                if (new_op.matrix_set_translate_rotate_yxz.has_mtx && old_op.matrix_set_translate_rotate_yxz.has_mtx) {
+                    actor_mtx = *Matrix_GetCurrent();
+                }
+                break;
+
+            case Op::MatrixMtxFToMtx:
+                interpolate_mtxf(new_replacement(new_op.matrix_mtxf_to_mtx.dest), &old_op.matrix_mtxf_to_mtx.src,
+                                 &new_op.matrix_mtxf_to_mtx.src);
+                break;
+
+            case Op::MatrixToMtx: {
+                //*new_replacement(new_op.matrix_to_mtx.dest) = *Matrix_GetCurrent();
+                if (old_op.matrix_to_mtx.has_adjusted && new_op.matrix_to_mtx.has_adjusted) {
+                    interpolate_mtxf(&tmp_mtxf, &old_op.matrix_to_mtx.src, &new_op.matrix_to_mtx.src);
+                    SkinMatrix_MtxFMtxFMult(&actor_mtx, &tmp_mtxf, new_replacement(new_op.matrix_to_mtx.dest));
+                } else if (old_op.matrix_to_mtx.has_anchored && new_op.matrix_to_mtx.has_anchored) {
+                    // #region SOH [sturdy-bassoon#254] Lerped unturned, then put back on the actor.
+                    MtxF* res = new_replacement(new_op.matrix_to_mtx.dest);
+                    interpolate_mtxf(res, &old_op.matrix_to_mtx.src, &new_op.matrix_to_mtx.src);
+                    res->mf[3][0] += actor_mtx.mf[3][0];
+                    res->mf[3][1] += actor_mtx.mf[3][1];
+                    res->mf[3][2] += actor_mtx.mf[3][2];
+                    // #endregion
+                } else if (old_op.matrix_to_mtx.has_anchored != new_op.matrix_to_mtx.has_anchored) {
+                    // #region SOH [sturdy-bassoon#254] One tick recorded each way (the switch flipped
+                    // between them): the two cannot be lerped, so draw the new tick's, unlerped.
+                    MtxF* res = new_replacement(new_op.matrix_to_mtx.dest);
+                    if (new_op.matrix_to_mtx.has_anchored) {
+                        *res = new_op.matrix_to_mtx.src;
+                        res->mf[3][0] += actor_mtx.mf[3][0];
+                        res->mf[3][1] += actor_mtx.mf[3][1];
+                        res->mf[3][2] += actor_mtx.mf[3][2];
+                    } else if (new_op.matrix_to_mtx.has_adjusted) {
+                        SkinMatrix_MtxFMtxFMult(&actor_mtx, &new_op.matrix_to_mtx.src, res);
+                    } else {
+                        *res = new_op.matrix_to_mtx.src;
+                    }
+                    // #endregion
+                } else {
+                    interpolate_mtxf(new_replacement(new_op.matrix_to_mtx.dest), &old_op.matrix_to_mtx.src,
+                                     &new_op.matrix_to_mtx.src);
+                }
+                // #region SOH [sturdy-bassoon#306] This frame's own translation, on the grid it asked for.
+                if (new_op.matrix_to_mtx.snap_gx > 0.0f || new_op.matrix_to_mtx.snap_gy > 0.0f) {
+                    snap_translation(&mtx_replacements[new_op.matrix_to_mtx.dest], new_op.matrix_to_mtx.snap_gx,
+                                     new_op.matrix_to_mtx.snap_gy);
+                }
+                // #endregion
+                // #region SOH [sturdy-bassoon#254] Where this frame drew the probed actor.
+                if (new_op.matrix_to_mtx.probe) {
+                    probe_actor_at[new_op.matrix_to_mtx.dest] = { actor_mtx.mf[3][0], actor_mtx.mf[3][1],
+                                                                  actor_mtx.mf[3][2] };
+                }
+                // #endregion
+                break;
+            }
+
+            case Op::MatrixReplaceRotation:
+                interpolate_mtxf(&tmp_mtxf, &old_op.matrix_replace_rotation.mf, &new_op.matrix_replace_rotation.mf);
+                Matrix_ReplaceRotation(&tmp_mtxf);
+                break;
+
+            case Op::MatrixRotateAxis:
+                lerp_vec3f(&tmp_vec3f, &old_op.matrix_rotate_axis.axis, &new_op.matrix_rotate_axis.axis);
+                Matrix_RotateAxis(interpolate_angle(old_op.matrix_rotate_axis.angle, new_op.matrix_rotate_axis.angle),
+                                  &tmp_vec3f, new_op.matrix_rotate_axis.mode);
+                break;
+
+            case Op::SkinMatrixMtxFToMtx:
+                break;
+
+            case Op::Palette: {
+                // #region SOH [sturdy-bassoon#331] One item a run: the two ticks' palettes, as recorded,
+                // and this frame's base. The interpreter blends a slot when the display list loads it.
+                const auto& o = old_op.palette;
+                const auto& n = new_op.palette;
+                if (o.has_adjusted != n.has_adjusted) {
+                    break; // recorded each way: no palette, so the tick's own matrices draw
+                }
+                Fast::MtxPalette& p = palettes->emplace_back();
+                p.dest = n.dest;
+                p.count = n.count;
+                p.now = new_floats + n.offset;
+                // A run of another length is another mesh: nothing to blend from.
+                p.prev = o.count == n.count ? old_floats + o.offset : p.now;
+                // sturdy-bassoon#335, the pose-blend test: the two poses swap every tick (the later one is
+                // drawn on odd ticks), so an even tick blends from the later to the earlier and takes 1 - t:
+                // every frame then shows the same blend, from the earlier pose to the later.
+                p.t = sBlendTestT < 0.0f ? step : BlendTestLaterTick() ? sBlendTestT : 1.0f - sBlendTestT;
+                interpolate_mtxf(&tmp_mtxf, const_cast<MtxF*>(&o.base), const_cast<MtxF*>(&n.base));
+                if (n.has_adjusted) {
+                    SkinMatrix_MtxFMtxFMult(&actor_mtx, &tmp_mtxf, &tmp_mtxf2);
+                    memcpy(p.base, tmp_mtxf2.mf, sizeof(p.base));
+                } else {
+                    memcpy(p.base, tmp_mtxf.mf, sizeof(p.base));
+                }
+                // #endregion
+                break;
             }
         }
     }
