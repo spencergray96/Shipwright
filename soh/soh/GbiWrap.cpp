@@ -25,6 +25,7 @@ char* ResourceMgr_LoadPlayerAnimByName(char* animPath);
 char* ResourceMgr_GetNameByCRC(uint64_t crc, char* alloc);
 Gfx* ResourceMgr_LoadGfxByCRC(uint64_t crc);
 Gfx* ResourceMgr_LoadGfxByName(char* path);
+Gfx* DrawLookup_LoadGfx(const char* path);
 Vtx* ResourceMgr_LoadVtxByCRC(uint64_t crc);
 Vtx* ResourceMgr_LoadVtxByName(char* path);
 CollisionHeader* ResourceMgr_LoadColByName(char* path);
@@ -73,7 +74,7 @@ extern "C" void gSPDisplayList(Gfx* pkt, Gfx* dl) {
 
         // ResourceMgr_PushCurrentDirectory(imgData);
         // gsSPPushCD(pkt++, imgData);
-        dl = ResourceMgr_LoadGfxByName(imgData);
+        dl = DrawLookup_LoadGfx(imgData);
     }
 
     __gSPDisplayList(pkt, dl);
@@ -102,7 +103,7 @@ extern "C" void gSPDisplayListOffset(Gfx* pkt, Gfx* dl, int offset) {
     char* imgData = (char*)dl;
 
     if (ResourceMgr_OTRSigCheck(imgData) == 1)
-        dl = ResourceMgr_LoadGfxByName(imgData);
+        dl = DrawLookup_LoadGfx(imgData);
 
     __gSPDisplayList(pkt, dl + offset);
 }

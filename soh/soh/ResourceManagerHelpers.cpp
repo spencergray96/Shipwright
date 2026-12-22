@@ -385,31 +385,40 @@ extern "C" Gfx* ResourceMgr_LoadGfxByName(const char* path) {
     return (Gfx*)&res->Instructions[0];
 }
 
-// Link's draw-time lookups.
+// The lookups by name made while drawing.
 //
-// Drawing Link asks for about ten display lists and custom-model checks by name every tick, and each one builds
-// strings, walks the resource cache and, for a custom model that does not exist, waits on the thread pool to fail to
-// find it again. The answers only change when one of these does:
-// - the name, and for a display list the tunic (ResourceMgr_ResolveLinkTunicDListPath): both are in the key. Age,
+// Drawing Link asks for about ten display lists and custom-model checks by name every tick, and any actor that hands
+// gSPDisplayList an asset's name (a skeleton's limbs, a shadow) asks for one more. Each builds strings, walks the
+// resource cache and, for a custom model that does not exist, waits on the thread pool to fail to find it again. The
+// answers only change when one of these does:
+// - the name, and for a display list the tunic (ResourceMgr_ResolveLinkTunicDListPath). The key holds the tunic and the
+//   name's ADDRESS, which is quick to hash; the name itself is kept beside the answer and compared, because a limb's or
+//   a room's name lives in its resource, and another name can turn up at the same address once that is freed. Age,
 //   sword, shield and boots choose which name is asked for, so they need nothing here;
 // - which resource a path loads: ResourceManager::GetCacheGeneration moves on an unload, a dirtied or replaced
 //   resource and an alt-asset switch, and everything remembered is then dropped. While it stands still the cache
 //   keeps every resource it handed out, so a remembered pointer cannot dangle;
 // - Master Quest, for the /nonmq/ names it rewrites: those are never remembered.
 bool gLinkLookupMemo = true;
+bool gDrawLookupMemo = true;
 bool gLinkLookupVerify = false;
 LinkLookupStats gLinkLookupStats = {};
 
 namespace {
 enum LinkLookupKind : uint64_t { LINK_LOOKUP_GFX, LINK_LOOKUP_IS_CUSTOM, LINK_LOOKUP_HAS_REPLACEMENT };
 
+struct RememberedLookup {
+    std::string name;
+    uintptr_t answer;
+};
+// Out here, not inside the template: a template's static is a separate one for every lambda it is given.
+std::unordered_map<uint64_t, RememberedLookup> sAnswers;
+uint64_t sGeneration = 0;
+
 // `resolve` is the real lookup, passed as a lambda; a template parameter lets the compiler inline each one.
 template <typename Resolve>
-uintptr_t LinkLookup(LinkLookupKind kind, const char* path, uint64_t tunic, Resolve resolve) {
-    static std::unordered_map<uint64_t, uintptr_t> sAnswers;
-    static uint64_t sGeneration = 0;
-
-    if (!gLinkLookupMemo) {
+uintptr_t LinkLookup(bool remember, LinkLookupKind kind, const char* path, uint64_t tunic, Resolve resolve) {
+    if (!remember) {
         return resolve();
     }
     const uint64_t generation = Ship::Context::GetRawInstance()->GetResourceManager()->GetCacheGeneration();
@@ -422,39 +431,47 @@ uintptr_t LinkLookup(LinkLookupKind kind, const char* path, uint64_t tunic, Reso
     }
     // An address uses at most 48 bits, which leaves the low byte free for the kind and the tunic (0-3).
     const uint64_t key = (static_cast<uint64_t>(reinterpret_cast<uintptr_t>(path)) << 8) | (kind << 4) | tunic;
-    if (auto it = sAnswers.find(key); it != sAnswers.end()) {
+    if (auto it = sAnswers.find(key); it != sAnswers.end() && it->second.name == path) {
         gLinkLookupStats.hits++;
         if (gLinkLookupVerify) {
             const uintptr_t fresh = resolve();
-            gLinkLookupStats.stale += fresh != it->second;
+            gLinkLookupStats.stale += fresh != it->second.answer;
             return fresh;
         }
-        return it->second;
+        return it->second.answer;
     }
     const uintptr_t answer = resolve();
     if (std::string_view(path).find("/nonmq/") == std::string_view::npos) {
-        sAnswers.emplace(key, answer);
+        sAnswers.insert_or_assign(key, RememberedLookup{ path, answer });
         gLinkLookupStats.fills++;
         gLinkLookupStats.entries = static_cast<uint32_t>(sAnswers.size());
         gLinkLookupStats.buckets = static_cast<uint32_t>(sAnswers.bucket_count());
     }
     return answer;
 }
-} // namespace
 
-extern "C" Gfx* LinkLookup_LoadGfx(const char* path) {
-    return reinterpret_cast<Gfx*>(LinkLookup(LINK_LOOKUP_GFX, path, CUR_EQUIP_VALUE(EQUIP_TYPE_TUNIC), [path] {
+Gfx* LoadGfx(bool remember, const char* path) {
+    return reinterpret_cast<Gfx*>(LinkLookup(remember, LINK_LOOKUP_GFX, path, CUR_EQUIP_VALUE(EQUIP_TYPE_TUNIC), [path] {
         return reinterpret_cast<uintptr_t>(ResourceMgr_LoadGfxByName(path));
     }));
 }
+} // namespace
+
+extern "C" Gfx* LinkLookup_LoadGfx(const char* path) {
+    return LoadGfx(gLinkLookupMemo, path);
+}
+
+extern "C" Gfx* DrawLookup_LoadGfx(const char* path) {
+    return LoadGfx(gDrawLookupMemo, path);
+}
 
 extern "C" uint8_t LinkLookup_IsCustom(const char* path) {
-    return static_cast<uint8_t>(LinkLookup(LINK_LOOKUP_IS_CUSTOM, path, 0,
+    return static_cast<uint8_t>(LinkLookup(gLinkLookupMemo, LINK_LOOKUP_IS_CUSTOM, path, 0,
                                            [path] { return static_cast<uintptr_t>(ResourceGetIsCustomByName(path)); }));
 }
 
 extern "C" uint8_t LinkLookup_HasReplacement(const char* path) {
-    return static_cast<uint8_t>(LinkLookup(LINK_LOOKUP_HAS_REPLACEMENT, path, 0, [path] {
+    return static_cast<uint8_t>(LinkLookup(gLinkLookupMemo, LINK_LOOKUP_HAS_REPLACEMENT, path, 0, [path] {
         return static_cast<uintptr_t>(ResourceMgr_FileAltExists(path) || ResourceGetIsCustomByName(path));
     }));
 }

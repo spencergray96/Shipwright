@@ -51,11 +51,12 @@ char* ResourceMgr_GetNameByCRC(uint64_t crc, char* alloc);
 Gfx* ResourceMgr_LoadGfxByCRC(uint64_t crc);
 Gfx* ResourceMgr_LoadGfxByName(const char* path);
 
-// The by-name lookups Player_Draw makes every tick, remembered (ResourceManagerHelpers.cpp). `path` is remembered by
-// its address, so it must be a string that is never freed or rewritten: an asset header's name, not a built one.
+// The by-name lookups made every tick while drawing, remembered (ResourceManagerHelpers.cpp). `path` may be any string.
 Gfx* LinkLookup_LoadGfx(const char* path);           // ResourceMgr_LoadGfxByName
 uint8_t LinkLookup_IsCustom(const char* path);       // ResourceGetIsCustomByName
 uint8_t LinkLookup_HasReplacement(const char* path); // ResourceGetIsCustomByName || ResourceMgr_FileAltExists
+// LinkLookup_LoadGfx for everything else drawn by name: gSPDisplayList and gSPDisplayListOffset (GbiWrap.cpp) come here.
+Gfx* DrawLookup_LoadGfx(const char* path);
 
 typedef struct {
     uint64_t hits;    // answered from memory
@@ -66,7 +67,8 @@ typedef struct {
     uint32_t buckets; // hash buckets behind them
 } LinkLookupStats;
 extern LinkLookupStats gLinkLookupStats;
-extern bool gLinkLookupMemo;   // on in every launch; `agenttest tickup memo` switches it for a session
+extern bool gLinkLookupMemo;   // Link's: on in every launch; `agenttest tickup memo` switches it for a session
+extern bool gDrawLookupMemo;   // everything else's: likewise, `agenttest tickup dlist`
 extern bool gLinkLookupVerify; // look every answer up afresh too, count disagreements and use the fresh one
 uint8_t ResourceMgr_FileIsCustomByName(const char* path);
 void ResourceMgr_PatchGfxByName(const char* path, const char* patchName, int index, Gfx instruction);
