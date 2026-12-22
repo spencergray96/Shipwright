@@ -49,7 +49,7 @@ typedef struct RsSettle {
 } RsSettle;
 
 typedef enum RsSettleMode {
-    RS_SETTLE_OFF,   // the full check every tick
+    RS_SETTLE_OFF,   // the full check every tick, by every actor that updates (RsStandDown.h: a far one may not)
     RS_SETTLE_ON,    // the default: a settled actor skips it
     RS_SETTLE_VERIFY // run it on the ticks a skip would have taken, and count the ones that changed the actor
 } RsSettleMode;

@@ -627,7 +627,8 @@
  *                                          Rs_ItemPickup keeps its collider off the OC list, past <update>
  *                                          (1200) an idle, still one skips its update, and a gate opens again
  *                                          <band> units (100) nearer than it closed. Session only; off/on zero
- *                                          the counts. Emits "standdown mode= collider= update= band= updates=
+ *                                          the counts, and a bare on restores the distances. `settle off` and
+ *                                          `verify` do not reach a stood-down actor: switch this off too. Emits "standdown mode= collider= update= band= updates=
  *                                          stood= offlist= closes= opens= downs= wake_near= wake_moved=
  *                                          kept_busy=": the first three counts over the tick just run, the
  *                                          rest since the last switch
@@ -2611,12 +2612,14 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
         // static: read once, the first time, before anything here has changed them.
         static const float sDefaults[] = { gRsStandDownColliderDist, gRsStandDownUpdateDist, gRsStandDownBand };
         const std::string sub = args.size() > 2 ? args[2] : "status";
-        float dist[] = { sDefaults[0], sDefaults[1], sDefaults[2] };
+        float collider = sDefaults[0];
+        float update = sDefaults[1];
+        float band = sDefaults[2];
         const bool given = sub == "on" && args.size() == 6;
         const bool parsed =
-            !given || (ParseFloat(args[3], &dist[0]) && ParseFloat(args[4], &dist[1]) && ParseFloat(args[5], &dist[2]));
+            !given || (ParseFloat(args[3], &collider) && ParseFloat(args[4], &update) && ParseFloat(args[5], &band));
         if ((sub != "status" && sub != "off" && sub != "on") || (args.size() > 3 && !given) || !parsed ||
-            !(dist[2] >= 0.0f && dist[2] <= dist[0] && dist[0] <= dist[1])) {
+            !(band >= 0.0f && band <= collider && collider <= update)) {
             if (output) {
                 *output += "standdown [status]|off|on [<collider> <update> <band>], band <= collider <= update";
             }
@@ -2627,9 +2630,9 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
             RsStandDown_ResetStats();
         }
         if (sub == "on") {
-            gRsStandDownColliderDist = dist[0];
-            gRsStandDownUpdateDist = dist[1];
-            gRsStandDownBand = dist[2];
+            gRsStandDownColliderDist = collider;
+            gRsStandDownUpdateDist = update;
+            gRsStandDownBand = band;
         }
         RsStandDownStats stats = {};
         if (gPlayState != nullptr) {
@@ -4151,7 +4154,7 @@ tickup                   the three idle per-tick savings, for this session
   verify <0|1>           check every remembered lookup against a fresh one
 settle                   actors standing still skip their floor check, this session
   status                 the mode, the last tick's counts, what woke actors
-  off                    every actor checks its floor every tick
+  off                    every one checks every tick, but the far ones: standdown off too
   on [refresh]           skip it (the default), with a check every [refresh] ticks
   verify [refresh]       check anyway, and count what a skip would have missed
 standdown                far RS actors leave the collider list and stand down, this session
