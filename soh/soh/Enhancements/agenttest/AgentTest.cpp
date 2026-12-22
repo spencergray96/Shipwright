@@ -44,7 +44,7 @@
  *        dynapoly=<peak>/<max> dynapoly_rej=<n> fog=<near>/<far> wfog=<start>/<end>|off cap=<n>
  *        scene=0x<hex> frame=<n> ... frame_max_ms=<f> frame_late=<n> frame_gaps=<n> fi_ms=<f>
  *        tickf_ms=<f> ... tick3_ms=<f> rb_nr=<n> rb_late=0|1 tickup=<ddd> tu_fill=<n> tu_sweep=<n> tu_hookpass=<n>
- *        settle=<0-2> settle_skip=<n> settle_full=<n>
+ *        settle=<0-2> settle_skip=<n> settle_full=<n> standdown=0|1 sd_stood=<n> sd_offlist=<n>
  *                                        (the frame account, appended: the tick-carrying frame against
  *                                        the rest, the ImGui layer, EndFrame, the limiter, Present, the
  *                                        depth readback, GPU time, then the late readback's not-ready
@@ -621,6 +621,16 @@
  *                                          refresh= skips= full= wake_moved= wake_pushed= wake_dyna=
  *                                          wake_resumed= wake_refresh= mismatches=": skips= and full= over the
  *                                          tick just run, the rest since the last switch; mismatches= must stay 0
+ *   agenttest standdown [status]|off|on [<collider> <update> <band>]
+ *                                          the far-actor stand-down (RsStandDown.h; on by default in every
+ *                                          launch): past <collider> units from Link (1000) an Rs_Npc or
+ *                                          Rs_ItemPickup keeps its collider off the OC list, past <update>
+ *                                          (1200) an idle, still one skips its update, and a gate opens again
+ *                                          <band> units (100) nearer than it closed. Session only; off/on zero
+ *                                          the counts. Emits "standdown mode= collider= update= band= updates=
+ *                                          stood= offlist= closes= opens= downs= wake_near= wake_moved=
+ *                                          kept_busy=": the first three counts over the tick just run, the
+ *                                          rest since the last switch
  *   agenttest benchcheck <actor>           every live copy of an actor (ActorDB name): emits "benchcheck
  *                                          actor= n= grounded= on_dyna= ymin= ymax= poshash=", poshash= a hash
  *                                          of every position's bits, newest copy first
@@ -915,6 +925,7 @@ extern s16 D_8015FD80;
 // The boat's push count, for the trace's climbing fields (sturdy-bassoon#262).
 #include "soh/Enhancements/rs/actors/RsBoat.h"
 #include "soh/Enhancements/rs/actors/RsSettle.h"
+#include "soh/Enhancements/rs/actors/RsStandDown.h"
 
 #ifdef _WIN32
 #include <process.h>
@@ -1570,6 +1581,13 @@ void EmitPerf() {
         RsSettleStats settle;
         RsSettle_GetStats(gPlayState, &settle);
         line.Add(" settle=%d settle_skip=%u settle_full=%u", gRsSettleMode, settle.skips, settle.full);
+    }
+    // The far-actor stand-down (agenttest standdown): 1 on, and of the tick just run the updates that returned at once
+    // and the colliders kept off the OC list.
+    {
+        RsStandDownStats standDown;
+        RsStandDown_GetStats(gPlayState, &standDown);
+        line.Add(" standdown=%d sd_stood=%u sd_offlist=%u", gRsStandDown, standDown.stood, standDown.offList);
     }
     WriteMarker(line.buf);
     sTickf = {};
@@ -2579,6 +2597,51 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
                       gRsSettleRefresh, stats.skips, stats.full, stats.wakes[RS_SETTLE_WAKE_MOVED],
                       stats.wakes[RS_SETTLE_WAKE_PUSHED], stats.wakes[RS_SETTLE_WAKE_DYNA],
                       stats.wakes[RS_SETTLE_WAKE_RESUMED], stats.wakes[RS_SETTLE_WAKE_REFRESH], stats.mismatches);
+        WriteMarker(buf);
+        if (output) {
+            *output += buf;
+        }
+        return 0;
+    }
+    // The far-actor stand-down (RsStandDown.h): an Rs_Npc or Rs_ItemPickup far from Link keeps its collider off the OC
+    // list and, farther still, skips its update, in every launch. off/on last for the session and zero the counts; `on`
+    // without distances goes back to the defaults. Distances under Link's talk range (110) stop him talking to anyone:
+    // for tests only.
+    if (args.size() >= 2 && args[1] == "standdown") {
+        // static: read once, the first time, before anything here has changed them.
+        static const float sDefaults[] = { gRsStandDownColliderDist, gRsStandDownUpdateDist, gRsStandDownBand };
+        const std::string sub = args.size() > 2 ? args[2] : "status";
+        float dist[] = { sDefaults[0], sDefaults[1], sDefaults[2] };
+        const bool given = sub == "on" && args.size() == 6;
+        const bool parsed =
+            !given || (ParseFloat(args[3], &dist[0]) && ParseFloat(args[4], &dist[1]) && ParseFloat(args[5], &dist[2]));
+        if ((sub != "status" && sub != "off" && sub != "on") || (args.size() > 3 && !given) || !parsed ||
+            !(dist[2] >= 0.0f && dist[2] <= dist[0] && dist[0] <= dist[1])) {
+            if (output) {
+                *output += "standdown [status]|off|on [<collider> <update> <band>], band <= collider <= update";
+            }
+            return 1;
+        }
+        if (sub != "status") {
+            gRsStandDown = sub == "on" ? 1 : 0;
+            RsStandDown_ResetStats();
+        }
+        if (sub == "on") {
+            gRsStandDownColliderDist = dist[0];
+            gRsStandDownUpdateDist = dist[1];
+            gRsStandDownBand = dist[2];
+        }
+        RsStandDownStats stats = {};
+        if (gPlayState != nullptr) {
+            RsStandDown_GetStats(gPlayState, &stats);
+        }
+        char buf[300];
+        std::snprintf(buf, sizeof(buf),
+                      "standdown mode=%s collider=%.0f update=%.0f band=%.0f updates=%u stood=%u offlist=%u closes=%u "
+                      "opens=%u downs=%u wake_near=%u wake_moved=%u kept_busy=%u",
+                      gRsStandDown ? "on" : "off", gRsStandDownColliderDist, gRsStandDownUpdateDist, gRsStandDownBand,
+                      stats.updates, stats.stood, stats.offList, stats.closes, stats.opens, stats.downs, stats.wakeNear,
+                      stats.wakeMoved, stats.keptBusy);
         WriteMarker(buf);
         if (output) {
             *output += buf;
@@ -3951,7 +4014,7 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
               "rooms | time <dawn|day|dusk|night|value> | eventflag <flag> [on|off] | sunssong | display | "
             "trace <ticks> | octrace <ticks> | ocstall <ms> <tick>|off | "
             "cutscene <index>|off | fog <near> <far> [r g b] [max=<m>]|world <start> <end> [r g b] [clip=<c>]|haze <H> <F>|status|off | tiers <near> <mid> <n> [mitb] [drawcull]|off | "
-            "roomdist [hysteresis]|off | uncull | kill <actor> | framedetail [on|off] | lateread [on|off|status|trace <ticks>] | tickup [on|off|status]|[memo|cosm|hooks|verify <0|1>]... | settle [status]|off|on [refresh]|verify [refresh] | "
+            "roomdist [hysteresis]|off | uncull | kill <actor> | framedetail [on|off] | lateread [on|off|status|trace <ticks>] | tickup [on|off|status]|[memo|cosm|hooks|verify <0|1>]... | settle [status]|off|on [refresh]|verify [refresh] | standdown [status]|off|on [<collider> <update> <band>] | "
               "benchspawn <actor> <n> [params] [dist] [cols] [spacing] [rotx] | benchcheck <actor> | benchnudge <actor> <dx> <dy> <dz> [vy] | sceneflag <sceneId> [value] | "
             "worldflag count|<n> [0|1] | "
             "queststore count|<id> [status mask] | questpred <kind> <a> <b> <negate> | "
@@ -4091,6 +4154,10 @@ settle                   actors standing still skip their floor check, this sess
   off                    every actor checks its floor every tick
   on [refresh]           skip it (the default), with a check every [refresh] ticks
   verify [refresh]       check anyway, and count what a skip would have missed
+standdown                far RS actors leave the collider list and stand down, this session
+  status                 the distances, the last tick's counts, what woke actors
+  off                    every actor updates and registers wherever Link is
+  on [collider] [update] [band]   units from Link, all three or none (1000 1200 100)
 benchspawn <actor> <n> [params] [dist] [cols] [spacing] [rotx]   a grid of n actors behind Link
 benchcheck <actor>       how many stand, on what, and a hash of where
 benchnudge <actor> <dx> <dy> <dz> [vy]   move every copy, thrown upward by vy
@@ -4174,7 +4241,7 @@ void RegisterAgentTest() {
               "rooms | time <dawn|day|dusk|night|value> | eventflag <flag> [on|off] | sunssong | display | "
               "trace <ticks> | octrace <ticks> | ocstall <ms> <tick>|off | "
               "cutscene <index>|off | fog <near> <far> [r g b] [max=<m>]|world <start> <end> [r g b] [clip=<c>]|haze <H> <F>|status|off | tiers <near> <mid> <n> [mitb] [drawcull]|off | "
-              "roomdist [hysteresis]|off | uncull | kill <actor> | framedetail [on|off] | lateread [on|off|status|trace <ticks>] | tickup [on|off|status]|[memo|cosm|hooks|verify <0|1>]... | settle [status]|off|on [refresh]|verify [refresh] | "
+              "roomdist [hysteresis]|off | uncull | kill <actor> | framedetail [on|off] | lateread [on|off|status|trace <ticks>] | tickup [on|off|status]|[memo|cosm|hooks|verify <0|1>]... | settle [status]|off|on [refresh]|verify [refresh] | standdown [status]|off|on [<collider> <update> <band>] | "
               "benchspawn <actor> <n> [params] [dist] [cols] [spacing] [rotx] | benchcheck <actor> | benchnudge <actor> <dx> <dy> <dz> [vy] | sceneflag <sceneId> [value] | "
               "worldflag count|<n> [0|1] | "
               "queststore count|<id> [status mask] | questpred <kind> <a> <b> <negate> | "
