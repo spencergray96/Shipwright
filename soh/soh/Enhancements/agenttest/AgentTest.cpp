@@ -45,6 +45,7 @@
  *        scene=0x<hex> frame=<n> ... frame_max_ms=<f> frame_late=<n> frame_gaps=<n> fi_ms=<f>
  *        tickf_ms=<f> ... tick3_ms=<f> rb_nr=<n> rb_late=0|1 tickup=<ddd> tu_fill=<n> tu_sweep=<n> tu_hookpass=<n>
  *        settle=<0-2> settle_skip=<n> settle_full=<n> standdown=0|1 sd_stood=<n> sd_offlist=<n>
+ *        firec=<0-2> fr_ops=<n> fr_ch=<n>
  *                                        (the frame account, appended: the tick-carrying frame against
  *                                        the rest, the ImGui layer, EndFrame, the limiter, Present, the
  *                                        depth readback, GPU time, then the late readback's not-ready
@@ -632,6 +633,16 @@
  *                                          stood= offlist= closes= opens= downs= wake_near= wake_moved=
  *                                          kept_busy=": the first three counts over the tick just run, the
  *                                          rest since the last switch
+ *   agenttest firec [status]|off|on|verify
+ *                                          how a tick's matrix operations are recorded for the in-between
+ *                                          frames (frame_interpolation.h): on, the default in every launch,
+ *                                          in flat arrays; off, in the tree of maps they replaced; verify, in
+ *                                          both, comparing every in-between frame. From the next tick, session
+ *                                          only; a switch zeroes the counts. Emits "firec mode= ops= children=
+ *                                          kb= new= gone= unpaired= verify_frames= verify_mtx= verify_pal=
+ *                                          bad=": ops= and children= are the last tick's, kb= what the arrays
+ *                                          hold, new= and gone= the children only one of two ticks had; bad=
+ *                                          must stay 0
  *   agenttest benchcheck <actor>           every live copy of an actor (ActorDB name): emits "benchcheck
  *                                          actor= n= grounded= on_dyna= ymin= ymax= poshash=", poshash= a hash
  *                                          of every position's bits, newest copy first
@@ -1589,6 +1600,13 @@ void EmitPerf() {
         RsStandDownStats standDown;
         RsStandDown_GetStats(gPlayState, &standDown);
         line.Add(" standdown=%d sd_stood=%u sd_offlist=%u", gRsStandDown, standDown.stood, standDown.offList);
+    }
+    // The interpolation recording (agenttest firec): 1 the flat arrays, 2 checked against the tree, 0 the tree, and
+    // what the last tick recorded.
+    {
+        FrameInterpolationRecordStats record;
+        FrameInterpolation_GetRecordStats(&record);
+        line.Add(" firec=%d fr_ops=%u fr_ch=%u", !record.flat ? 0 : record.verify ? 2 : 1, record.ops, record.children);
     }
     WriteMarker(line.buf);
     sTickf = {};
@@ -2645,6 +2663,35 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
                       gRsStandDown ? "on" : "off", gRsStandDownColliderDist, gRsStandDownUpdateDist, gRsStandDownBand,
                       stats.updates, stats.stood, stats.offList, stats.closes, stats.opens, stats.downs, stats.wakeNear,
                       stats.wakeMoved, stats.keptBusy);
+        WriteMarker(buf);
+        if (output) {
+            *output += buf;
+        }
+        return 0;
+    }
+    // How a tick's matrix operations are recorded for the in-between frames (FrameInterpolation_SetRecording).
+    if (args.size() >= 2 && args[1] == "firec") {
+        const std::string sub = args.size() > 2 ? args[2] : "status";
+        if ((sub != "status" && sub != "off" && sub != "on" && sub != "verify") || args.size() > 3) {
+            if (output) {
+                *output += "firec [status]|off|on|verify";
+            }
+            return 1;
+        }
+        if (sub != "status") {
+            FrameInterpolation_SetRecording(sub != "off", sub == "verify");
+        }
+        FrameInterpolationRecordStats stats;
+        FrameInterpolation_GetRecordStats(&stats);
+        char buf[300];
+        std::snprintf(buf, sizeof(buf),
+                      "firec mode=%s ops=%u children=%u kb=%zu new=%llu gone=%llu unpaired=%llu verify_frames=%llu "
+                      "verify_mtx=%llu verify_pal=%llu bad=%llu",
+                      !stats.flat ? "off" : stats.verify ? "verify" : "on", stats.ops, stats.children,
+                      stats.bytes / 1024, (unsigned long long)stats.childrenNew, (unsigned long long)stats.childrenGone,
+                      (unsigned long long)stats.opsUnpaired, (unsigned long long)stats.verifyFrames,
+                      (unsigned long long)stats.verifyMatrices, (unsigned long long)stats.verifyPalettes,
+                      (unsigned long long)stats.verifyBad);
         WriteMarker(buf);
         if (output) {
             *output += buf;
@@ -4017,7 +4064,7 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
               "rooms | time <dawn|day|dusk|night|value> | eventflag <flag> [on|off] | sunssong | display | "
             "trace <ticks> | octrace <ticks> | ocstall <ms> <tick>|off | "
             "cutscene <index>|off | fog <near> <far> [r g b] [max=<m>]|world <start> <end> [r g b] [clip=<c>]|haze <H> <F>|status|off | tiers <near> <mid> <n> [mitb] [drawcull]|off | "
-            "roomdist [hysteresis]|off | uncull | kill <actor> | framedetail [on|off] | lateread [on|off|status|trace <ticks>] | tickup [on|off|status]|[memo|cosm|hooks|verify <0|1>]... | settle [status]|off|on [refresh]|verify [refresh] | standdown [status]|off|on [<collider> <update> <band>] | "
+            "roomdist [hysteresis]|off | uncull | kill <actor> | framedetail [on|off] | lateread [on|off|status|trace <ticks>] | tickup [on|off|status]|[memo|cosm|hooks|verify <0|1>]... | settle [status]|off|on [refresh]|verify [refresh] | standdown [status]|off|on [<collider> <update> <band>] | firec [status]|off|on|verify | "
               "benchspawn <actor> <n> [params] [dist] [cols] [spacing] [rotx] | benchcheck <actor> | benchnudge <actor> <dx> <dy> <dz> [vy] | sceneflag <sceneId> [value] | "
             "worldflag count|<n> [0|1] | "
             "queststore count|<id> [status mask] | questpred <kind> <a> <b> <negate> | "
@@ -4161,6 +4208,11 @@ standdown                far RS actors leave the collider list and stand down, t
   status                 the distances, the last tick's counts, what woke actors
   off                    every actor updates and registers wherever Link is
   on [collider] [update] [band]   units from Link, all three or none (1000 1200 100)
+firec                    how matrices are recorded for in-between frames, this session
+  status                 the mode, the last tick's size, how it paired
+  off                    the old tree, rebuilt every tick
+  on                     flat arrays, reused (the default)
+  verify                 both, and count in-between frames that differ
 benchspawn <actor> <n> [params] [dist] [cols] [spacing] [rotx]   a grid of n actors behind Link
 benchcheck <actor>       how many stand, on what, and a hash of where
 benchnudge <actor> <dx> <dy> <dz> [vy]   move every copy, thrown upward by vy
@@ -4244,7 +4296,7 @@ void RegisterAgentTest() {
               "rooms | time <dawn|day|dusk|night|value> | eventflag <flag> [on|off] | sunssong | display | "
               "trace <ticks> | octrace <ticks> | ocstall <ms> <tick>|off | "
               "cutscene <index>|off | fog <near> <far> [r g b] [max=<m>]|world <start> <end> [r g b] [clip=<c>]|haze <H> <F>|status|off | tiers <near> <mid> <n> [mitb] [drawcull]|off | "
-              "roomdist [hysteresis]|off | uncull | kill <actor> | framedetail [on|off] | lateread [on|off|status|trace <ticks>] | tickup [on|off|status]|[memo|cosm|hooks|verify <0|1>]... | settle [status]|off|on [refresh]|verify [refresh] | standdown [status]|off|on [<collider> <update> <band>] | "
+              "roomdist [hysteresis]|off | uncull | kill <actor> | framedetail [on|off] | lateread [on|off|status|trace <ticks>] | tickup [on|off|status]|[memo|cosm|hooks|verify <0|1>]... | settle [status]|off|on [refresh]|verify [refresh] | standdown [status]|off|on [<collider> <update> <band>] | firec [status]|off|on|verify | "
               "benchspawn <actor> <n> [params] [dist] [cols] [spacing] [rotx] | benchcheck <actor> | benchnudge <actor> <dx> <dy> <dz> [vy] | sceneflag <sceneId> [value] | "
               "worldflag count|<n> [0|1] | "
               "queststore count|<id> [status mask] | questpred <kind> <a> <b> <negate> | "

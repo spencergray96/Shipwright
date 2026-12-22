@@ -60,7 +60,7 @@ void FrameInterpolation_ClearProbeRecord(void);
 void FrameInterpolation_SetRecording(bool flat, bool verify);
 
 struct FrameInterpolationRecordStats {
-    bool flat;   // in force since the last tick began
+    bool flat; // as asked for: in force from the tick after
     bool verify;
     uint32_t ops;      // recorded by the last tick, opened children not counted
     uint32_t children; // opened by it

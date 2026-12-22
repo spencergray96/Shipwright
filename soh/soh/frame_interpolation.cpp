@@ -978,8 +978,8 @@ void FrameInterpolation_SetRecording(bool flat, bool verify) {
 
 void FrameInterpolation_GetRecordStats(FrameInterpolationRecordStats* out) {
     *out = record_stats;
-    out->flat = use_flat;
-    out->verify = use_flat && use_tree;
+    out->flat = want_flat;
+    out->verify = want_flat && want_tree;
     out->bytes = flat_recordings[0].bytes() + flat_recordings[1].bytes() +
                  (flat_pairs.capacity() + flat_old_nodes.capacity()) * sizeof(uint32_t);
 }
