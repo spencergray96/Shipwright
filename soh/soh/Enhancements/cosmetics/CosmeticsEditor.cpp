@@ -547,8 +547,9 @@ static void AdvanceHue(float rainbowSpeed) {
 void CosmeticsUpdateTick() {
     int index = 0;
     float rainbowSpeed = CVarGetFloat(CVAR_COSMETIC("RainbowSpeed"), 0.6f);
-    // With no rainbow on, the sweep writes nothing but the hue: the editor applies its other changes itself, as they are
-    // made. A mod's own cosmetics are the exception, re-applied every tick because their display lists can be reloaded.
+    // With no rainbow on, the sweep writes nothing but the hue: the editor applies its other changes itself, as they
+    // are made. A mod's own cosmetics are the exception, re-applied every tick because their display lists can be
+    // reloaded.
     if (gCosmeticsSkipIdleSweep && !HasCustomCosmetics() && !AnyRainbowOn()) {
         AdvanceHue(rainbowSpeed);
         return;

@@ -404,7 +404,8 @@ namespace {
 enum LinkLookupKind : uint64_t { LINK_LOOKUP_GFX, LINK_LOOKUP_IS_CUSTOM, LINK_LOOKUP_HAS_REPLACEMENT };
 
 // `resolve` is the real lookup, passed as a lambda; a template parameter lets the compiler inline each one.
-template <typename Resolve> uintptr_t LinkLookup(LinkLookupKind kind, const char* path, uint64_t tunic, Resolve resolve) {
+template <typename Resolve>
+uintptr_t LinkLookup(LinkLookupKind kind, const char* path, uint64_t tunic, Resolve resolve) {
     static std::unordered_map<uint64_t, uintptr_t> sAnswers;
     static uint64_t sGeneration = 0;
 
@@ -442,15 +443,14 @@ template <typename Resolve> uintptr_t LinkLookup(LinkLookupKind kind, const char
 } // namespace
 
 extern "C" Gfx* LinkLookup_LoadGfx(const char* path) {
-    return reinterpret_cast<Gfx*>(
-        LinkLookup(LINK_LOOKUP_GFX, path, CUR_EQUIP_VALUE(EQUIP_TYPE_TUNIC),
-                   [path] { return reinterpret_cast<uintptr_t>(ResourceMgr_LoadGfxByName(path)); }));
+    return reinterpret_cast<Gfx*>(LinkLookup(LINK_LOOKUP_GFX, path, CUR_EQUIP_VALUE(EQUIP_TYPE_TUNIC), [path] {
+        return reinterpret_cast<uintptr_t>(ResourceMgr_LoadGfxByName(path));
+    }));
 }
 
 extern "C" uint8_t LinkLookup_IsCustom(const char* path) {
-    return static_cast<uint8_t>(LinkLookup(LINK_LOOKUP_IS_CUSTOM, path, 0, [path] {
-        return static_cast<uintptr_t>(ResourceGetIsCustomByName(path));
-    }));
+    return static_cast<uint8_t>(LinkLookup(LINK_LOOKUP_IS_CUSTOM, path, 0,
+                                           [path] { return static_cast<uintptr_t>(ResourceGetIsCustomByName(path)); }));
 }
 
 extern "C" uint8_t LinkLookup_HasReplacement(const char* path) {

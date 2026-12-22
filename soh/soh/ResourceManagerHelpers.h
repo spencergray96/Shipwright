@@ -53,8 +53,8 @@ Gfx* ResourceMgr_LoadGfxByName(const char* path);
 
 // The by-name lookups Player_Draw makes every tick, remembered (ResourceManagerHelpers.cpp). `path` is remembered by
 // its address, so it must be a string that is never freed or rewritten: an asset header's name, not a built one.
-Gfx* LinkLookup_LoadGfx(const char* path);          // ResourceMgr_LoadGfxByName
-uint8_t LinkLookup_IsCustom(const char* path);      // ResourceGetIsCustomByName
+Gfx* LinkLookup_LoadGfx(const char* path);           // ResourceMgr_LoadGfxByName
+uint8_t LinkLookup_IsCustom(const char* path);       // ResourceGetIsCustomByName
 uint8_t LinkLookup_HasReplacement(const char* path); // ResourceGetIsCustomByName || ResourceMgr_FileAltExists
 
 typedef struct {
