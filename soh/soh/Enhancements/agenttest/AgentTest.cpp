@@ -44,6 +44,7 @@
  *        dynapoly=<peak>/<max> dynapoly_rej=<n> fog=<near>/<far> wfog=<start>/<end>|off cap=<n>
  *        scene=0x<hex> frame=<n> ... frame_max_ms=<f> frame_late=<n> frame_gaps=<n> fi_ms=<f>
  *        tickf_ms=<f> ... tick3_ms=<f> rb_nr=<n> rb_late=0|1 tickup=<ddd> tu_fill=<n> tu_sweep=<n> tu_hookpass=<n>
+ *        settle=<0-2> settle_skip=<n> settle_full=<n>
  *                                        (the frame account, appended: the tick-carrying frame against
  *                                        the rest, the ImGui layer, EndFrame, the limiter, Present, the
  *                                        depth readback, GPU time, then the late readback's not-ready
@@ -611,6 +612,21 @@
  *                                          "tickup memo= cosm= hooks= verify= hits= fills= clears= stale=
  *                                          entries= buckets= sweeps= hook_passes= hook_left=", counts since
  *                                          launch; stale= must stay 0
+ *   agenttest settle [status]|off|on [refresh]|verify [refresh]
+ *                                          the settled floor check (RsSettle.h; on by default in every launch):
+ *                                          an Rs_Npc or Rs_ItemPickup standing still skips its move and floor
+ *                                          check, but for one full check every refresh ticks (20). Session
+ *                                          only; off/on/verify zero the counts. verify runs the check anyway
+ *                                          and counts the ones that changed the actor. Emits "settle mode=
+ *                                          refresh= skips= full= wake_moved= wake_pushed= wake_dyna=
+ *                                          wake_refresh= mismatches=": skips= and full= over the last tick,
+ *                                          the rest since the last switch; mismatches= must stay 0
+ *   agenttest benchcheck <actor>           every live copy of an actor (ActorDB name): emits "benchcheck
+ *                                          actor= n= grounded= on_dyna= ymin= ymax= poshash=", poshash= a hash
+ *                                          of every position's bits in spawn order
+ *   agenttest benchnudge <actor> <dx> <dy> <dz> [vy]
+ *                                          moves every live copy and adds vy to its upward speed, as a
+ *                                          teleport or a throw; emits "benchnudge n=", rc=1 when n=0
  *   agenttest music [status|where|zones|scenes|bags|firstvisit|players|on|off|dwell <s>|fadeout <s>|
  *                    fadein <s>|baseline|tracks|testplay <track> <placeholder> [fade_in_s]|teststop [s]|
  *                    combat [status|add <actor>|remove <actor>|clear|policy opt_in|vanilla]]
@@ -898,6 +914,7 @@ extern s16 D_8015FD80;
 }
 // The boat's push count, for the trace's climbing fields (sturdy-bassoon#262).
 #include "soh/Enhancements/rs/actors/RsBoat.h"
+#include "soh/Enhancements/rs/actors/RsSettle.h"
 
 #ifdef _WIN32
 #include <process.h>
@@ -1533,6 +1550,13 @@ void EmitPerf() {
         sFills = gLinkLookupStats.fills;
         sSweeps = gCosmeticsSweeps;
         sPasses = GameInteractor::hookCleanupPasses;
+    }
+    // The settled floor check (agenttest settle): its mode, 1 on, and the last tick's updates that skipped it and that
+    // ran it.
+    {
+        RsSettleStats settle;
+        RsSettle_GetStats(&settle);
+        line.Add(" settle=%d settle_skip=%u settle_full=%u", gRsSettleMode, settle.skips, settle.full);
     }
     WriteMarker(line.buf);
     sTickf = {};
@@ -2330,7 +2354,8 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
          args[1] == "rooms" || args[1] == "camclear" || args[1] == "ray" ||
          args[1] == "time" || args[1] == "trace" || args[1] == "octrace" || args[1] == "ocstall" ||
          args[1] == "fog" || args[1] == "uncull" || args[1] == "env" ||
-         args[1] == "kill" || args[1] == "benchspawn" || args[1] == "ocarina" || args[1] == "song") &&
+         args[1] == "kill" || args[1] == "benchspawn" || args[1] == "benchcheck" || args[1] == "benchnudge" ||
+         args[1] == "ocarina" || args[1] == "song") &&
         !InNormalPlay()) {
         if (output) {
             *output += "no scene loaded";
@@ -2501,6 +2526,131 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
             *output += buf;
         }
         return 0;
+    }
+    // The settled floor check (RsSettle.h): an Rs_Npc or Rs_ItemPickup standing still skips its move and floor check,
+    // in every launch. off/on/verify last for the session and zero the counts; `refresh` is the ticks between a settled
+    // actor's full checks, 20 when not given.
+    if (args.size() >= 2 && args[1] == "settle") {
+        const std::string sub = args.size() > 2 ? args[2] : "status";
+        const int32_t mode = sub == "off"      ? RS_SETTLE_OFF
+                             : sub == "on"     ? RS_SETTLE_ON
+                             : sub == "verify" ? RS_SETTLE_VERIFY
+                                               : -1;
+        const bool takesRefresh = mode == RS_SETTLE_ON || mode == RS_SETTLE_VERIFY;
+        int32_t refresh = 0;
+        if ((mode < 0 && sub != "status") || args.size() > (takesRefresh ? 4u : 3u) ||
+            !ParseIntArg(args, 3, 20, &refresh) || refresh < 1) {
+            if (output) {
+                *output += "settle [status]|off|on [refresh]|verify [refresh]";
+            }
+            return 1;
+        }
+        if (mode >= 0) {
+            gRsSettleMode = mode;
+            RsSettle_ResetStats();
+        }
+        if (takesRefresh) {
+            gRsSettleRefresh = refresh;
+        }
+        RsSettleStats stats;
+        RsSettle_GetStats(&stats);
+        char buf[240];
+        std::snprintf(buf, sizeof(buf),
+                      "settle mode=%s refresh=%d skips=%u full=%u wake_moved=%u wake_pushed=%u wake_dyna=%u "
+                      "wake_refresh=%u mismatches=%u",
+                      gRsSettleMode == RS_SETTLE_OFF  ? "off"
+                      : gRsSettleMode == RS_SETTLE_ON ? "on"
+                                                      : "verify",
+                      gRsSettleRefresh, stats.skips, stats.full, stats.wakes[RS_SETTLE_WAKE_MOVED],
+                      stats.wakes[RS_SETTLE_WAKE_PUSHED], stats.wakes[RS_SETTLE_WAKE_DYNA],
+                      stats.wakes[RS_SETTLE_WAKE_REFRESH], stats.mismatches);
+        WriteMarker(buf);
+        if (output) {
+            *output += buf;
+        }
+        return 0;
+    }
+    // Every live copy of one actor: how many, how many on the ground, how many of those on a dynapoly floor, their
+    // height range, and a hash of every position's bits in list order. The list keeps spawn order, so equal hashes from
+    // two runs of one grid mean every copy stands in exactly the same place.
+    //   benchcheck <actor>
+    if (args.size() >= 2 && args[1] == "benchcheck") {
+        const int32_t actorId = args.size() == 3 ? ActorDB::Instance->RetrieveId(args[2]) : -1;
+        if (actorId < 0) {
+            if (output) {
+                *output += "benchcheck <ActorDB name>";
+            }
+            return 1;
+        }
+        uint32_t n = 0;
+        uint32_t grounded = 0;
+        uint32_t onDyna = 0;
+        float yMin = 0.0f;
+        float yMax = 0.0f;
+        uint64_t hash = 14695981039346656037ULL; // FNV-1a's start value and, below, its multiplier
+        for (const ActorListEntry& list : gPlayState->actorCtx.actorLists) {
+            for (const Actor* actor = list.head; actor != nullptr; actor = actor->next) {
+                if (actor->id != actorId || actor->update == nullptr) {
+                    continue;
+                }
+                const Vec3f& pos = actor->world.pos;
+                if (actor->bgCheckFlags & BGCHECKFLAG_GROUND) {
+                    grounded++;
+                    onDyna += actor->floorBgId != BGCHECK_SCENE ? 1 : 0;
+                }
+                yMin = n == 0 ? pos.y : std::min(yMin, pos.y);
+                yMax = n == 0 ? pos.y : std::max(yMax, pos.y);
+                n++;
+                uint32_t bits[3];
+                static_assert(sizeof(bits) == sizeof(pos), "a Vec3f is three floats");
+                std::memcpy(bits, &pos, sizeof(bits));
+                for (const uint32_t b : bits) {
+                    hash = (hash ^ b) * 1099511628211ULL;
+                }
+            }
+        }
+        char buf[240];
+        std::snprintf(buf, sizeof(buf),
+                      "benchcheck actor=%s n=%u grounded=%u on_dyna=%u ymin=%.4f ymax=%.4f poshash=%016llx",
+                      args[2].c_str(), n, grounded, onDyna, yMin, yMax, static_cast<unsigned long long>(hash));
+        WriteMarker(buf);
+        if (output) {
+            *output += buf;
+        }
+        return 0;
+    }
+    // Moves every live copy of one actor by dx dy dz and adds vy to its upward speed: a teleport, or a throw.
+    //   benchnudge <actor> <dx> <dy> <dz> [vy]
+    if (args.size() >= 2 && args[1] == "benchnudge") {
+        const int32_t actorId = args.size() == 6 || args.size() == 7 ? ActorDB::Instance->RetrieveId(args[2]) : -1;
+        Vec3f d;
+        float vy = 0.0f;
+        if (actorId < 0 || !ParseFloat(args[3], &d.x) || !ParseFloat(args[4], &d.y) || !ParseFloat(args[5], &d.z) ||
+            (args.size() == 7 && !ParseFloat(args[6], &vy))) {
+            if (output) {
+                *output += "benchnudge <ActorDB name> <dx> <dy> <dz> [vy]";
+            }
+            return 1;
+        }
+        uint32_t n = 0;
+        for (const ActorListEntry& list : gPlayState->actorCtx.actorLists) {
+            for (Actor* actor = list.head; actor != nullptr; actor = actor->next) {
+                if (actor->id == actorId && actor->update != nullptr) {
+                    actor->world.pos.x += d.x;
+                    actor->world.pos.y += d.y;
+                    actor->world.pos.z += d.z;
+                    actor->velocity.y += vy;
+                    n++;
+                }
+            }
+        }
+        char buf[64];
+        std::snprintf(buf, sizeof(buf), "benchnudge n=%u", n);
+        WriteMarker(buf);
+        if (output) {
+            *output += buf;
+        }
+        return n > 0 ? 0 : 1;
     }
     // A grid of world-resident actors BEHIND Link, for measuring what an actor costs a tick:
     //   benchspawn <actor> <n> [params] [dist] [cols] [spacing] [rotx]
@@ -3796,8 +3946,8 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
               "rooms | time <dawn|day|dusk|night|value> | eventflag <flag> [on|off] | sunssong | display | "
             "trace <ticks> | octrace <ticks> | ocstall <ms> <tick>|off | "
             "cutscene <index>|off | fog <near> <far> [r g b] [max=<m>]|world <start> <end> [r g b] [clip=<c>]|haze <H> <F>|status|off | tiers <near> <mid> <n> [mitb] [drawcull]|off | "
-            "roomdist [hysteresis]|off | uncull | kill <actor> | framedetail [on|off] | lateread [on|off|status|trace <ticks>] | tickup [on|off|status]|[memo|cosm|hooks|verify <0|1>]... | "
-              "benchspawn <actor> <n> [params] [dist] [cols] [spacing] [rotx] | sceneflag <sceneId> [value] | "
+            "roomdist [hysteresis]|off | uncull | kill <actor> | framedetail [on|off] | lateread [on|off|status|trace <ticks>] | tickup [on|off|status]|[memo|cosm|hooks|verify <0|1>]... | settle [status]|off|on [refresh]|verify [refresh] | "
+              "benchspawn <actor> <n> [params] [dist] [cols] [spacing] [rotx] | benchcheck <actor> | benchnudge <actor> <dx> <dy> <dz> [vy] | sceneflag <sceneId> [value] | "
             "worldflag count|<n> [0|1] | "
             "queststore count|<id> [status mask] | questpred <kind> <a> <b> <negate> | "
               "quest list|dump <id>|start <id>|setstep <id> <n>|clearstep <id> <n>|check <id> <n>|complete <id>|"
@@ -3931,7 +4081,14 @@ tickup                   the three idle per-tick savings, for this session
   cosm <0|1>             skip the cosmetics sweep with no rainbow on
   hooks <0|1>            skip the hook cleanup with nothing queued
   verify <0|1>           check every remembered lookup against a fresh one
+settle                   actors standing still skip their floor check, this session
+  status                 the mode, the last tick's counts, what woke actors
+  off                    every actor checks its floor every tick
+  on [refresh]           skip it (the default), with a check every [refresh] ticks
+  verify [refresh]       check anyway, and count what a skip would have missed
 benchspawn <actor> <n> [params] [dist] [cols] [spacing] [rotx]   a grid of n actors behind Link
+benchcheck <actor>       how many stand, on what, and a hash of where
+benchnudge <actor> <dx> <dy> <dz> [vy]   move every copy, thrown upward by vy
 sceneflag <scene> [value]   read or set a scene's chest and switch flags
 worldflag                read or set a project world flag
   count                  how many flags are set
@@ -4012,8 +4169,8 @@ void RegisterAgentTest() {
               "rooms | time <dawn|day|dusk|night|value> | eventflag <flag> [on|off] | sunssong | display | "
               "trace <ticks> | octrace <ticks> | ocstall <ms> <tick>|off | "
               "cutscene <index>|off | fog <near> <far> [r g b] [max=<m>]|world <start> <end> [r g b] [clip=<c>]|haze <H> <F>|status|off | tiers <near> <mid> <n> [mitb] [drawcull]|off | "
-              "roomdist [hysteresis]|off | uncull | kill <actor> | framedetail [on|off] | lateread [on|off|status|trace <ticks>] | tickup [on|off|status]|[memo|cosm|hooks|verify <0|1>]... | "
-              "benchspawn <actor> <n> [params] [dist] [cols] [spacing] [rotx] | sceneflag <sceneId> [value] | "
+              "roomdist [hysteresis]|off | uncull | kill <actor> | framedetail [on|off] | lateread [on|off|status|trace <ticks>] | tickup [on|off|status]|[memo|cosm|hooks|verify <0|1>]... | settle [status]|off|on [refresh]|verify [refresh] | "
+              "benchspawn <actor> <n> [params] [dist] [cols] [spacing] [rotx] | benchcheck <actor> | benchnudge <actor> <dx> <dy> <dz> [vy] | sceneflag <sceneId> [value] | "
               "worldflag count|<n> [0|1] | "
               "queststore count|<id> [status mask] | questpred <kind> <a> <b> <negate> | "
               "quest list|dump <id>|start <id>|setstep <id> <n>|clearstep <id> <n>|check <id> <n>|complete <id>|"
