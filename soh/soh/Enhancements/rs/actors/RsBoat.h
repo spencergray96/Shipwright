@@ -478,6 +478,32 @@ s32 RsBoat_WallLean(PlayState* play, const Player* player, s32 vanilla);
 
 // `boat still`: every boat level at its float height, no bob and no rock (a test aid, not saved; #262).
 extern s32 gRsBoatStill;
+// `boat smoothfloat`: on (the default), each boat floats at one constant height over its bob, high enough that its
+// rocking floor never reaches the water, so the bob and rock stay smooth waves; off, the older lift that pushes the
+// hull up only while its floor is near the water, which stops the hull dead at the bottom of a bob (a comparison,
+// not saved; 2026-12-21).
+extern s32 gRsBoatSmoothFloat;
+// `boat smoothrock`: on (the default), a boat is drawn turned by exact sines; off, by the engine's sine table, whose 4096
+// angles a turn leave a gently rocking hull a couple of dozen tilts to snap between (a comparison, not saved;
+// 2026-12-24). Link's body and feet follow it (RsBoat_ExactFloorY); the collision itself keeps the table.
+extern s32 gRsBoatSmoothRock;
+
+// `boat footing`: Link's place in the space of the hull as drawn, each tick he stands on a boat, lowest and highest.
+typedef enum RsBoatFootingAxis {
+    RS_BOAT_FOOTING_X,
+    RS_BOAT_FOOTING_Y,
+    RS_BOAT_FOOTING_Z,
+    RS_BOAT_FOOTING_TABLE_Y, // the height the engine's sine table would have stood him at
+    RS_BOAT_FOOTING_AXES,
+} RsBoatFootingAxis;
+
+typedef struct RsBoatFooting {
+    s32 on; // from the first `boat footing reset`
+    s32 ticks;
+    f32 lo[RS_BOAT_FOOTING_AXES];
+    f32 hi[RS_BOAT_FOOTING_AXES];
+} RsBoatFooting;
+extern RsBoatFooting gRsBoatFooting;
 
 // `boat fade`: every boat drawn faded by `amount` (0 off, to 255), with both passes or one alone, as a sinking hull is
 // (#284; a test aid for the fade's look, not saved).
