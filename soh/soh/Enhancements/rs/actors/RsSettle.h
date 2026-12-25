@@ -16,8 +16,9 @@ extern "C" {
 // it back out.
 //
 // SETTLED: RS_SETTLE_CHECKS full checks in a row left every byte of the Actor as they found it, with the actor on the
-// scene's own floor and touching no dynapoly wall. So a skipped tick writes nothing the full one would have written.
-// An actor on a lift, a boat or any other dynapoly floor never settles: it is carried, and its floor can go away.
+// scene's own floor, touching no dynapoly wall and pushed by nothing. So a skipped tick writes nothing the full one
+// would have written. An actor on a lift, a boat or any other dynapoly floor never settles: it is carried, and its
+// floor can go away.
 //
 // IT WAKES, on the same tick, when something other than this pair moved it or changed what the pair would do
 // (RsSettleWake). Nothing announces a change of the scene's own collision or of a water surface; no actor here reads
