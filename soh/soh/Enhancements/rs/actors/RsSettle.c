@@ -51,9 +51,15 @@ static void RsSettle_Count(u32 tick, s32 skipped) {
     }
 }
 
+// Another collider pushed it since its last update.
+static s32 RsSettle_Pushed(const Actor* actor) {
+    const Vec3f* push = &actor->colChkInfo.displacement;
+
+    return push->x != 0.0f || push->y != 0.0f || push->z != 0.0f;
+}
+
 // What wakes a settled actor this tick, or RS_SETTLE_WAKE_COUNT for nothing.
 static RsSettleWake RsSettle_Wake(const RsSettle* settle, const Actor* actor, u32 tick, f32 wallCheckRadius) {
-    const Vec3f* push = &actor->colChkInfo.displacement;
     Vec3f middle;
 
     if (actor->world.pos.x != settle->pos.x || actor->world.pos.y != settle->pos.y ||
@@ -61,7 +67,7 @@ static RsSettleWake RsSettle_Wake(const RsSettle* settle, const Actor* actor, u3
         actor->gravity != settle->gravity || actor->bgCheckFlags != settle->bgCheckFlags) {
         return RS_SETTLE_WAKE_MOVED;
     }
-    if (push->x != 0.0f || push->y != 0.0f || push->z != 0.0f) {
+    if (RsSettle_Pushed(actor)) {
         return RS_SETTLE_WAKE_PUSHED;
     }
     if (tick != settle->lastTick + 1) {
@@ -112,7 +118,10 @@ void RsSettle_MoveAndCheck(RsSettle* settle, PlayState* play, Actor* actor, f32 
     if (skip && changed) {
         sStats.mismatches++;
     }
-    if (changed || !(actor->bgCheckFlags & BGCHECKFLAG_GROUND) || actor->floorBgId != BGCHECK_SCENE ||
+    // Nor while it is pushed: a push can leave it where it stands but marked as touching a wall, and the first check
+    // without the push clears the mark.
+    if (changed || RsSettle_Pushed(actor) || !(actor->bgCheckFlags & BGCHECKFLAG_GROUND) ||
+        actor->floorBgId != BGCHECK_SCENE ||
         ((actor->bgCheckFlags & BGCHECKFLAG_WALL) && actor->wallBgId != BGCHECK_SCENE)) {
         settle->quiet = 0;
         return;
