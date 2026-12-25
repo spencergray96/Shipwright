@@ -2,6 +2,10 @@
 
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
+#include <string>
+
+#include <fast/StaticMeshCache.h>
 
 #include <ship/debug/Console.h>
 
@@ -16,12 +20,14 @@ extern "C" {
 #include "RsNpcModel.h"
 extern PlayState* gPlayState;
 }
+#include "soh/frame_interpolation.h" // the pose-blend test (sturdy-bassoon#335)
 
 namespace {
 
 using ConsoleSink::Addf;
 
-#define RS_NPC_GRAMMAR "status | blend [on|off|default] | fade [<seconds>|default] | play <idx|all> <name>"
+#define RS_NPC_GRAMMAR                                                                                  \
+    "status | blend [on|off|default] | fade [<seconds>|default] | play <idx|all> <name> | palette [on|off] | "     "skin [off|all|on|<text>] | blendtest [<seconds> <t>|off]"
 
 const char* kUsage = "op=usage result=error usage=\"rsnpc " RS_NPC_GRAMMAR "\"";
 
@@ -110,6 +116,69 @@ int32_t Fade(const std::vector<std::string>& args, std::vector<std::string>& lin
     return 0;
 }
 
+int32_t Palette(const std::vector<std::string>& args, std::vector<std::string>& lines) {
+    if (args.size() == 2) {
+        if (args[1] == "on") {
+            gRsNpcPalette = 1;
+        } else if (args[1] == "off") {
+            gRsNpcPalette = 0;
+        } else {
+            Addf(lines, "op=palette result=error error=bad_value");
+            return 1;
+        }
+    } else if (args.size() != 1) {
+        lines.push_back(kUsage);
+        return 1;
+    }
+    Addf(lines, "op=palette result=ok palette=%s", gRsNpcPalette ? "on" : "off");
+    return 0;
+}
+
+// THE SKIN (sturdy-bassoon#335; #331 option 1): "" off, "all" (the default), or text a limb list's path must hold.
+std::string sSkin = "all";
+
+int32_t SkinCommand(const std::vector<std::string>& args, std::vector<std::string>& lines) {
+    if (args.size() == 2) {
+        // `on` is `all`: the word every other on/off switch here takes (sturdy-bassoon#335).
+        sSkin = args[1] == "off" ? std::string() : args[1] == "on" ? std::string("all") : args[1];
+        Fast::StaticBakeForgetSkinned(); // the next draws offer their lists again, under the new setting
+    } else if (args.size() != 1) {
+        lines.push_back(kUsage);
+        return 1;
+    }
+    const Fast::StaticBakeSkinStats st = Fast::StaticBakeGetSkinStats();
+    Addf(lines, "op=skin result=ok skin=%s bake=%s lists=%u baked=%u rejected=%u replays=%llu no_palette=%llu short=%llu lights=%llu upload_failed=%llu uploads=%llu reason=\"%s\"",
+         sSkin.empty() ? "off" : sSkin.c_str(), Fast::StaticBakeIsEnabled() ? "on" : "off", st.registered, st.baked,
+         st.rejected, (unsigned long long)st.replays, (unsigned long long)st.noPalette, (unsigned long long)st.shortPalette, (unsigned long long)st.lights,
+         (unsigned long long)st.uploadFailed, (unsigned long long)st.uploads,
+         st.rejectReason != nullptr ? st.rejectReason : "");
+    return 0;
+}
+
+// THE POSE-BLEND TEST (frame_interpolation.h, sturdy-bassoon#335): two poses <seconds> apart on alternate ticks, every
+// frame drawn at blend <t> between them.
+int32_t BlendTest(const std::vector<std::string>& args, std::vector<std::string>& lines) {
+    if (args.size() == 2 && args[1] == "off") {
+        FrameInterpolation_SetBlendTest(0.0f, -1.0f);
+    } else if (args.size() == 3) {
+        char* end1 = nullptr;
+        char* end2 = nullptr;
+        const double shift = std::strtod(args[1].c_str(), &end1);
+        const double t = std::strtod(args[2].c_str(), &end2);
+        if (*end1 != '\0' || *end2 != '\0' || !(shift > 0.0 && shift <= 10.0) || !(t >= 0.0 && t <= 1.0)) {
+            Addf(lines, "op=blendtest result=error error=bad_value");
+            return 1;
+        }
+        FrameInterpolation_SetBlendTest((f32)shift, (f32)t);
+    } else if (args.size() != 1) {
+        lines.push_back(kUsage);
+        return 1;
+    }
+    Addf(lines, "op=blendtest result=ok on=%d t=%.3f", FrameInterpolation_BlendTestOn() ? 1 : 0,
+         FrameInterpolation_BlendTestT());
+    return 0;
+}
+
 int32_t Play(const std::vector<std::string>& args, std::vector<std::string>& lines) {
     if (args.size() != 3) {
         lines.push_back(kUsage);
@@ -163,6 +232,15 @@ int32_t RsNpcModelConsole_Run(const std::vector<std::string>& args, std::vector<
     if (args[0] == "play") {
         return Play(args, lines);
     }
+    if (args[0] == "palette") {
+        return Palette(args, lines);
+    }
+    if (args[0] == "skin") {
+        return SkinCommand(args, lines);
+    }
+    if (args[0] == "blendtest") {
+        return BlendTest(args, lines);
+    }
     lines.push_back(kUsage);
     return 1;
 }
@@ -174,10 +252,13 @@ const ConsoleSink::Command rsNpcCommand(
     "RS NPCs (sturdy-bassoon#321, #314): " RS_NPC_GRAMMAR ". status lists the RS NPC models in the scene: each one's "
     "route, its own motion (its limb list's blend, or RS's frame steps), what it draws now and the sequences it has; "
     "blend overrides every limb NPC's (on: all blend, off: none does, default: each its own); fade sets the "
-    "cross-fade between sequences; play starts one. Not saved: a look, not a setting.",
-    { { "status|blend|fade|play", Ship::ArgumentType::TEXT },
-      { "on|off|default|<seconds>|<idx|all>", Ship::ArgumentType::TEXT, true },
-      { "name", Ship::ArgumentType::TEXT, true } });
+    "cross-fade between sequences; play starts one; palette picks how limb matrices reach frame interpolation "
+    "(on: one item an NPC, off: one recorded matrix a slot); skin picks which limb lists are baked once and skinned "
+    "in the vertex stage (#335: all, the default; off; or the lists whose path holds <text>; needs palette on). Not "
+    "saved: a look, not a setting.",
+    { { "status|blend|fade|play|palette|skin|blendtest", Ship::ArgumentType::TEXT },
+      { "on|off|default|<seconds>|<idx|all>|<text>", Ship::ArgumentType::TEXT, true },
+      { "name|t", Ship::ArgumentType::TEXT, true } });
 
 // The dev console's hint tree for the command (sturdy-bassoon#292).
 const ConsoleSink::Hints rsNpcHints("rsnpc", R"(
@@ -192,6 +273,30 @@ fade                    the cross-fade between sequences (not saved)
 play                    start a sequence
   all                   on every NPC that has it
   <idx>                 on one, by status's idx
+palette                 how limb matrices reach frame interpolation (not saved)
+  on                    one item an NPC, blended as it is drawn
+  off                   one recorded matrix a slot, the old route
+skin                    which limb NPCs are skinned on the GPU (#335; not saved)
+  off                   every limb NPC interpreted
+  all                   every limb list baked and skinned in the vertex stage (default)
+  on                    the same as all
+  <text>                only the lists whose path holds it
+blendtest               the pose-blend test: on or off, and its blend (#335)
+  <seconds> <t>         the poses that far apart, drawn at blend t (0..1)
+  off                   back to normal
 )");
 
 } // namespace
+
+// THE SKIN (RsNpcModel.h).
+extern "C" void RsNpcModel_SkinOffer(const char* listPath, const void* opa, const void* xlu) {
+    if (sSkin.empty() || (sSkin != "all" && strstr(listPath, sSkin.c_str()) == nullptr)) {
+        return;
+    }
+    Fast::StaticBakeRegisterSkinned(opa); // a pointer already registered costs a lookup
+    Fast::StaticBakeRegisterSkinned(xlu);
+}
+
+extern "C" s32 RsNpcModel_SkinOn(void) {
+    return sSkin.empty() ? 0 : 1;
+}

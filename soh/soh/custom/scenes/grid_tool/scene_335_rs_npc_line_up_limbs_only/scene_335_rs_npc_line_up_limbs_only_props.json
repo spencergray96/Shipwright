@@ -1,0 +1,18 @@
+{
+  "format": 2,
+  "scene": "scene_335_rs_npc_line_up_limbs_only",
+  "list": "objects/rs_props/scene_335_rs_npc_line_up_limbs_only/props",
+  "kinds": {
+    "chair-5614": "rs_5614",
+    "cooking-range-114": "rs_114",
+    "door-1535": "rs_1535",
+    "table-2333": "rs_2333"
+  },
+  "props": [
+    {"id":"chairE","kind":"chair-5614","pos":[-300,0,-60],"rot":4},
+    {"id":"chairW","kind":"chair-5614","pos":[-220,0,-60],"rot":0},
+    {"id":"door","kind":"door-1535","pos":[-140,0,100],"rot":2,"span":{"scale":1,"y":[0,75]}},
+    {"id":"range","kind":"cooking-range-114","pos":[-340,0,80],"rot":0},
+    {"id":"table","kind":"table-2333","pos":[-260,0,-60],"rot":0}
+  ]
+}

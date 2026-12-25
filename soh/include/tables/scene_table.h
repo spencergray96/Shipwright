@@ -190,4 +190,5 @@
 /* 0xAD */ DEFINE_SCENE(boat_docks_282_scene, none, SCENE_BOAT_DOCKS_282, SDC_DEFAULT, 0, 0) // project 8a0dd776-0163-40b3-b9fe-a6176850128e name boat_docks_282
 /* 0xAE */ DEFINE_SCENE(tempor_tantrum_scene, none, SCENE_TEMPOR_TANTRUM, SDC_DEFAULT, 0, 0) // world tempor_tantrum_289 name tempor_tantrum
 /* 0xAF */ DEFINE_SCENE(scene_314_rs_npc_line_up_scene, none, SCENE_SCENE_314_RS_NPC_LINE_UP, SDC_DEFAULT, 0, 0) // project a3140000-0314-4000-8000-000000000314 name scene_314_rs_npc_line_up
+/* 0xB0 */ DEFINE_SCENE(scene_335_rs_npc_line_up_limbs_only_scene, none, SCENE_SCENE_335_RS_NPC_LINE_UP_LIMBS_ONLY, SDC_DEFAULT, 0, 0) // project c03b1226-24d9-4017-8045-f9b674f6e1a7 name scene_335_rs_npc_line_up_limbs_only
 // END GRID TOOL EXPORTS

@@ -2,4 +2,5 @@
 // BEGIN GRID TOOL EXPORTS
 #include "../sounds_276/sounds_276_sounds.inc" // project 52760276-0276-4000-8000-000000000276 name sounds_276
 #include "../scene_314_rs_npc_line_up/scene_314_rs_npc_line_up_sounds.inc" // project a3140000-0314-4000-8000-000000000314 name scene_314_rs_npc_line_up
+#include "../scene_335_rs_npc_line_up_limbs_only/scene_335_rs_npc_line_up_limbs_only_sounds.inc" // project c03b1226-24d9-4017-8045-f9b674f6e1a7 name scene_335_rs_npc_line_up_limbs_only
 // END GRID TOOL EXPORTS

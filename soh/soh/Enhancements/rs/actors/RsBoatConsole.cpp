@@ -12,6 +12,7 @@
 #include "RsBoatHud.h"
 #include "RsVehicleMinimap.h"
 #include "soh/Enhancements/rs/boats/RsBoatDock.h"
+#include "soh/frame_interpolation_watch.h"
 #include "soh/Enhancements/rs/boats/RsBoatHazard.h"
 #include "soh/Enhancements/rs/boats/RsBoatHealth.h"
 #include "soh/Enhancements/rs/boats/RsBoatFitConsole.h"
@@ -43,7 +44,7 @@ using ConsoleSink::Addf;
     "lakelevel [full|drained] | cam [on|off|default] | cam height|dist|ease <n> | hud [on|off] | "             \
     "climb [hop|hands] | kind [skiff|sloop|raft] | tune [default] | tune <knob> <value> | wake [default|reset] | "  \
     "wake slots [<n>|default] | "                                                                                   \
-    "wake <knob> <value> | contact [<idx>] | still [on|off] | cull [on|off] | catcher [idle|active [<kind>]] | "      "fade <0-255>|off [both|depth|colour] | sinkfade [on|off] | "                                                     "shadow [feet|circle|draped|default|reset] | "                                                                      "shadow size <n> | shadow anchor [auto|hull|link] | shadow trace | clear | " RS_BOAT_FIT_GRAMMAR " | "             RS_BOAT_DOCK_GRAMMAR     " | " RS_BOAT_HEALTH_GRAMMAR " | " RS_BOAT_HAZARD_GRAMMAR
+    "wake <knob> <value> | contact [<idx>] | still [on|off] | smoothfloat [on|off] | smoothrock [on|off] | sway [reset] | footing [reset] | cull [on|off] | catcher [idle|active [<kind>]] | "      "fade <0-255>|off [both|depth|colour] | sinkfade [on|off] | copies [<n> [<dx> <dz>]|off] | "                                                     "shadow [feet|circle|draped|default|reset] | "                                                                      "shadow size <n> | shadow anchor [auto|hull|link] | shadow trace | clear | " RS_BOAT_FIT_GRAMMAR " | "             RS_BOAT_DOCK_GRAMMAR     " | " RS_BOAT_HEALTH_GRAMMAR " | " RS_BOAT_HAZARD_GRAMMAR
 
 const char* kUsage = "op=usage result=error usage=\"boat " RS_BOAT_GRAMMAR "\"";
 
@@ -412,6 +413,55 @@ int32_t Still(const std::vector<std::string>& args, std::vector<std::string>& li
     return OnOff("still", &gRsBoatStill, args, lines);
 }
 
+// `boat smoothfloat [on|off]`: each boat floats at one constant height, its bob and rock smooth waves (on, the
+// default), or the older lift that switches on near the water (off): RsBoat.h.
+int32_t SmoothFloat(const std::vector<std::string>& args, std::vector<std::string>& lines) {
+    return OnOff("smoothfloat", &gRsBoatSmoothFloat, args, lines);
+}
+
+// `boat smoothrock [on|off]`: a boat's drawing turned by exact sines (on, the default) or the engine's table: RsBoat.h.
+int32_t SmoothRock(const std::vector<std::string>& args, std::vector<std::string>& lines) {
+    return OnOff("smoothrock", &gRsBoatSmoothRock, args, lines);
+}
+
+// `boat sway [reset]`: how the last drawn boat's bow rose and fell with its pitch, over the frames actually drawn, the
+// in-between ones included. Lengths in thousandths of a unit.
+int32_t Sway(const std::vector<std::string>& args, std::vector<std::string>& lines) {
+    if (args.size() > 2 || (args.size() == 2 && args[1] != "reset")) {
+        lines.push_back(kUsage);
+        return 1;
+    }
+    if (args.size() == 2) {
+        FrameInterpolation_WatchReset();
+    }
+    FrameInterpolationWatch w;
+    FrameInterpolation_WatchGet(&w);
+    Addf(lines, "op=sway result=ok smoothrock=%s frames=%d still=%d levels=%d max_step=%d range=%d",
+         gRsBoatSmoothRock ? "on" : "off", (int)w.frames, (int)w.still, (int)w.levels,
+         (int)lroundf(w.maxStep * 1000.0f), (int)lroundf(w.range * 1000.0f));
+    return 0;
+}
+
+// `boat footing [reset]`: how far Link has moved against the hull as drawn while he stands on it, since `reset`, which
+// starts it. y is his height now, table_y what the engine's sine table would give. Lengths in thousandths of a unit.
+int32_t Footing(const std::vector<std::string>& args, std::vector<std::string>& lines) {
+    if (args.size() > 2 || (args.size() == 2 && args[1] != "reset")) {
+        lines.push_back(kUsage);
+        return 1;
+    }
+    if (args.size() == 2) {
+        gRsBoatFooting = {};
+        gRsBoatFooting.on = 1;
+    }
+    const RsBoatFooting& f = gRsBoatFooting;
+    auto range = [&f](int axis) { return (int)lroundf((f.hi[axis] - f.lo[axis]) * 1000.0f); };
+    Addf(lines, "op=footing result=ok smoothrock=%s ticks=%d x_range=%d y_range=%d z_range=%d table_y_range=%d at=%d/%d/%d",
+         gRsBoatSmoothRock ? "on" : "off", (int)f.ticks, range(RS_BOAT_FOOTING_X), range(RS_BOAT_FOOTING_Y),
+         range(RS_BOAT_FOOTING_Z), range(RS_BOAT_FOOTING_TABLE_Y), (int)lroundf(f.lo[RS_BOAT_FOOTING_X]),
+         (int)lroundf(f.lo[RS_BOAT_FOOTING_Y]), (int)lroundf(f.lo[RS_BOAT_FOOTING_Z]));
+    return 0;
+}
+
 // Whether a boat nobody is aboard is left out of the draw while no part of it can be on screen (#293): on, the default,
 // or off, every boat drawing every frame wherever it is, as before (an A/B for the agent loop).
 int32_t Cull(const std::vector<std::string>& args, std::vector<std::string>& lines) {
@@ -459,6 +509,39 @@ int32_t Fade(const std::vector<std::string>& args, std::vector<std::string>& lin
         gRsBoatFadeTest.passes = passes;
     }
     Addf(lines, "op=fade result=ok amount=%d passes=%s", (int)gRsBoatFadeTest.amount, kPasses[gRsBoatFadeTest.passes]);
+    return 0;
+}
+
+// `boat copies [<n> [<dx> <dz>]]` (#338): each boat drawn n more times, dx dz world units apart, with no
+// collision. A test aid for timing many boats in view, not saved; 0 or `off` takes them away.
+int32_t Copies(const std::vector<std::string>& args, std::vector<std::string>& lines) {
+    if (args.size() == 2 && args[1] == "off") {
+        gRsBoatCopiesTest.count = 0;
+    } else if (args.size() == 2 || args.size() == 4) {
+        char* end = nullptr;
+        const long n = std::strtol(args[1].c_str(), &end, 10);
+        if (end == args[1].c_str() || *end != '\0' || n < 0 || n > 64) {
+            lines.push_back(kUsage);
+            return 1;
+        }
+        float d[2] = { gRsBoatCopiesTest.dx, gRsBoatCopiesTest.dz };
+        for (size_t i = 0; args.size() == 4 && i < 2; i++) {
+            char* dEnd = nullptr;
+            d[i] = std::strtof(args[2 + i].c_str(), &dEnd);
+            if (dEnd == args[2 + i].c_str() || *dEnd != '\0' || !std::isfinite(d[i])) {
+                lines.push_back(kUsage);
+                return 1;
+            }
+        }
+        gRsBoatCopiesTest.count = (s32)n;
+        gRsBoatCopiesTest.dx = d[0];
+        gRsBoatCopiesTest.dz = d[1];
+    } else if (args.size() != 1) {
+        lines.push_back(kUsage);
+        return 1;
+    }
+    Addf(lines, "op=copies result=ok count=%d dx=%.1f dz=%.1f", (int)gRsBoatCopiesTest.count, gRsBoatCopiesTest.dx,
+         gRsBoatCopiesTest.dz);
     return 0;
 }
 
@@ -912,8 +995,23 @@ int32_t RsBoatConsole_Run(const std::vector<std::string>& args, std::vector<std:
     if (sub == "sinkfade") {
         return SinkFade(args, lines);
     }
+    if (sub == "copies") {
+        return Copies(args, lines);
+    }
     if (sub == "still") {
         return Still(args, lines);
+    }
+    if (sub == "smoothfloat") {
+        return SmoothFloat(args, lines);
+    }
+    if (sub == "smoothrock") {
+        return SmoothRock(args, lines);
+    }
+    if (sub == "sway") {
+        return Sway(args, lines);
+    }
+    if (sub == "footing") {
+        return Footing(args, lines);
     }
     if (sub == "cull") {
         return Cull(args, lines);
@@ -1017,6 +1115,11 @@ const ConsoleSink::Command rsBoatCommand(
     "speed), lines (1 or 2), bow (the bow wave), foam (share of top speed for a stern splash; 0: none), reserve "
     "(effect slots kept free for everything else); saved; it also reports the effect pool; contact lists what the "
     "hull's outline meets where it is; still holds every boat level, with no bob or rock (a test aid, not saved); "
+    "smoothfloat off brings back the lift that switches on near the water, for comparing (on, the default, floats "
+    "each boat at one constant height so its bob and rock stay smooth; not saved); "
+    "smoothrock off turns the drawn hull by the engine's sine table again, whose few angles make a gentle rock snap "
+    "(not saved); sway reports the bow's rise on each frame drawn: still counts frames that did not move; "
+    "footing reports how far Link shifts against the drawn hull while he stands on it; "
     "cull off draws every boat every frame wherever it is, as before #293, rather than only when it can be on screen "
     "(a test aid, not saved; list's cull= and drawn= say what each boat did last frame); "
     "catcher sets each kind's wind catcher idle (the default) or active, its cups and mote spinning (not saved; "
@@ -1039,8 +1142,9 @@ const ConsoleSink::Command rsBoatCommand(
     "hazard reads the hazard waters (#285) at Link's feet or a point, lists the scene's with each kind's numbers and "
     "what each boat is fitted for, puts a square of one down round Link for this visit (add, clear), and tunes a "
     "kind's slowdown and hits (saved; default puts the row back).",
-    { { "list|spawn|probe|water|board|helm|drive|lakehylia|lakelevel|cam|hud|kind|tune|wake|contact|still|cull|shadow|"
-        "clear|fade|sinkfade|fitout|upgrades|build|grant|look|own|fit|where|docks|stow|place|takeout|putaway|fetch|"
+    { { "list|spawn|probe|water|board|helm|drive|lakehylia|lakelevel|cam|hud|kind|tune|wake|contact|still|smoothfloat|smoothrock|sway|footing|cull|shadow|"
+        "clear|fade|sinkfade|copies|fitout|upgrades|build|grant|look|own|fit|where|docks|stow|place|takeout|"
+        "putaway|fetch|"
         "repair|hp|"
         "damage|capsize|heart|hazard|catcher",
         Ship::ArgumentType::TEXT },
@@ -1114,6 +1218,16 @@ contact [<idx>]                   what the hull's outline meets
 still                             hold every boat level
   on                              no bob or rock
   off                             let them bob again
+smoothfloat                       how high a boat floats as it bobs
+  on                              one constant height: a smooth sway
+  off                             the older lift, switching on near the water
+smoothrock                        how finely a drawn boat tilts
+  on                              exact sines: no steps
+  off                             the engine's sine table, which snaps
+sway                              the bow's rise on each frame drawn
+  reset                           start counting again
+footing                           how far Link shifts against the drawn hull
+  reset                           start measuring
 catcher                           each kind's wind catcher, idle or active
   idle [<kind>]                   RS's idle catcher, its mote hidden
   active [<kind>]                 its cups and stored mote spinning
@@ -1126,6 +1240,9 @@ fade                              draw every boat faded, as one sinking
     depth                         the depth pass alone
     colour                        the faded colour alone
   off                             draw them whole again
+copies                            draw each boat again, no collision (#338)
+  <n>                             how many more, then dx dz apart
+  off                             take them away
 sinkfade                          how a capsized boat goes down
   on                              a short drop that fades out
   off                             sinks through the bed (the default)

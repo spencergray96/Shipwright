@@ -379,6 +379,10 @@ s32 RsBoat_KindPolyCount(s32 kind);
 void RsBoat_KindCollisionMax(s32 kind, s32* polys, s32* vtx);
 // The kind's half beam (its widest station's outer half width) and half length, units: where a mooring puts it.
 f32 RsBoat_KindHalfBeam(s32 kind);
+// The kind's widest drawn half width, units: the largest |x| of every list it can draw (its model, its rudder, every
+// facility it can be fitted with, active or idle), read from its archive once. Wider than the half beam where a part
+// on the side overhangs the hull (the sloop's cannon). 0 with no archive. A mooring clears the wider of the two.
+f32 RsBoat_KindDrawnHalfBeam(s32 kind);
 f32 RsBoat_KindHalfLength(s32 kind);
 // Of those, its fitted facilities' boxes' (#288): 10 a box, 0 with none fitted that is solid.
 s32 RsBoat_FacilityPolyCount(s32 kind);
@@ -474,6 +478,32 @@ s32 RsBoat_WallLean(PlayState* play, const Player* player, s32 vanilla);
 
 // `boat still`: every boat level at its float height, no bob and no rock (a test aid, not saved; #262).
 extern s32 gRsBoatStill;
+// `boat smoothfloat`: on (the default), each boat floats at one constant height over its bob, high enough that its
+// rocking floor never reaches the water, so the bob and rock stay smooth waves; off, the older lift that pushes the
+// hull up only while its floor is near the water, which stops the hull dead at the bottom of a bob (a comparison,
+// not saved; 2026-12-21).
+extern s32 gRsBoatSmoothFloat;
+// `boat smoothrock`: on (the default), a boat is drawn turned by exact sines; off, by the engine's sine table, whose 4096
+// angles a turn leave a gently rocking hull a couple of dozen tilts to snap between (a comparison, not saved;
+// 2026-12-24). Link's body and feet follow it (RsBoat_ExactFloorY); the collision itself keeps the table.
+extern s32 gRsBoatSmoothRock;
+
+// `boat footing`: Link's place in the space of the hull as drawn, each tick he stands on a boat, lowest and highest.
+typedef enum RsBoatFootingAxis {
+    RS_BOAT_FOOTING_X,
+    RS_BOAT_FOOTING_Y,
+    RS_BOAT_FOOTING_Z,
+    RS_BOAT_FOOTING_TABLE_Y, // the height the engine's sine table would have stood him at
+    RS_BOAT_FOOTING_AXES,
+} RsBoatFootingAxis;
+
+typedef struct RsBoatFooting {
+    s32 on; // from the first `boat footing reset`
+    s32 ticks;
+    f32 lo[RS_BOAT_FOOTING_AXES];
+    f32 hi[RS_BOAT_FOOTING_AXES];
+} RsBoatFooting;
+extern RsBoatFooting gRsBoatFooting;
 
 // `boat fade`: every boat drawn faded by `amount` (0 off, to 255), with both passes or one alone, as a sinking hull is
 // (#284; a test aid for the fade's look, not saved).
@@ -557,6 +587,20 @@ Gfx* RsBoat_ModelList(const char* listPath);
 // The list's translucent twin, `<listPath>.xlu` (generate_props.py's THE TRANSLUCENT LIST, #216), or NULL when its
 // kinds draw nothing translucent: a facility's faded faces (#288). Not logged when absent, which is the usual case.
 Gfx* RsBoat_TranslucentList(const char* listPath);
+// A list RsBoat_ModelList or RsBoat_TranslucentList returned: its length in Gfx, its G_ENDDL included; 0 for any other
+// pointer. For the static bake's held copies (#338, RigidBake.h).
+u32 RsBoat_ListLength(const Gfx* list);
+// A sail picture's buffer is being replaced (RsBoatSail's Retire, #339): the held material that loads it is retired
+// with the bake (RigidBake_Retire), so the boat's next draw makes a new one and records it once, with the new picture.
+void RsBoat_RetirePicture(const u8* pixels);
+// A test aid (#338): each boat drawn `count` more times, each copy `dx`, `dz` world units on from the last, with
+// no collision and no actor of its own (`boat copies`). For timing many boats in view; not saved.
+typedef struct RsBoatCopiesTest {
+    s32 count;
+    f32 dx;
+    f32 dz;
+} RsBoatCopiesTest;
+extern RsBoatCopiesTest gRsBoatCopiesTest;
 // A list's flipbook copy `copy` (#291), in `<listPath>.anim`'s order, or NULL past the last or when the list has no
 // table: its poses' lists, in the list's own space, and its clock, which RsAnimProp_PoseAt reads. Read once.
 const ArchivePropsAnimCopy* RsBoat_AnimCopy(const char* listPath, s32 copy);

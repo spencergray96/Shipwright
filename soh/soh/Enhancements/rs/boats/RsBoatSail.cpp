@@ -341,6 +341,8 @@ bool WriteFile(const fs::path& path, const std::vector<uint8_t>& bytes) {
 void Retire(int32_t sail) {
     for (std::unique_ptr<Pixels>* buffer : { &sSails[sail].pixels, &sSails[sail].mirrored }) {
         if (*buffer != nullptr) {
+            // The boat's held materials that load it go first (#339): the next draw makes new ones, recorded anew.
+            RsBoat_RetirePicture((*buffer)->data());
             sRetired.push_back({ std::move(*buffer), kRetireFrames });
             sGeneration++;
         }

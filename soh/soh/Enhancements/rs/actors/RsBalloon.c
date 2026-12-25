@@ -1136,7 +1136,10 @@ void RsBalloon_Draw(Actor* thisx, PlayState* play) {
     OPEN_DISPS(gfxCtx);
 
     Gfx_SetupDL_25Opa(gfxCtx);
-    // Actor_Draw has set the basket's matrix: its position and yaw, as its collision has them.
+    // Actor_Draw has set the basket's matrix: its position and yaw, as its collision has them. If the basket is ever
+    // made to sway, this matrix will snap between tilts (the engine's sine table has 4096 angles a turn) and Link's feet
+    // will part from the floor: do as RsBoat_SetHullMatrix and RsBoat_ExactFloorY do (sturdy-bassoon ENGINE_BUDGETS.md,
+    // "Rotation angles").
     gSPMatrix(POLY_OPA_DISP++, MATRIX_NEWMTX(gfxCtx), G_MTX_MODELVIEW | G_MTX_LOAD);
     gSPClearGeometryMode(POLY_OPA_DISP++, G_CULL_BACK);
     // PRIMITIVE * SHADE: the part's colour, lit by the scene through each face's normal.

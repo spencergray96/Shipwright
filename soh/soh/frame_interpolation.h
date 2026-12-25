@@ -8,6 +8,26 @@
 
 std::unordered_map<Mtx*, MtxF> FrameInterpolation_Interpolate(float step);
 
+// SOH [sturdy-bassoon#330] Wall time spent inside FrameInterpolation_Interpolate since launch, and its calls.
+// The perf marker's fi_ms: the interpreter's sub_ms starts after this work, and ms= stops at the fps cap.
+void FrameInterpolation_PerfGet(double* totalMs, uint64_t* calls);
+
+// SOH [sturdy-bassoon#331] The palettes of the frame FrameInterpolation_Interpolate last built, sorted by dest: one
+// a run recorded with FrameInterpolation_RecordPalette in both ticks. Valid until the next call or the next tick.
+namespace Fast {
+struct MtxPalette;
+}
+const Fast::MtxPalette* FrameInterpolation_Palettes(size_t* count);
+
+// SOH [sturdy-bassoon#335] The tick's own palettes, for its last rendered frame, which draws the tick's matrices: each
+// at t = 1 under the matrix it was built under, sorted by dest. Ask only once the tick has stopped recording (a
+// palette recorded after the first ask would move the floats under it); valid until the next tick records. A skinned NPC
+// (libultraship StaticMeshCache.h) draws from them there; nothing else reads them.
+const Fast::MtxPalette* FrameInterpolation_TickPalettes(size_t* count);
+// Which set of poses a frame's palettes read, for the interpreter's mMtxPaletteSetId: one for the tick's interpolated
+// frames, another for its last frame (tickFrame), new every tick.
+uint64_t FrameInterpolation_PaletteSetId(bool tickFrame);
+
 // #region SOH [sturdy-bassoon#254] The shadow probe, for `lights shadowinterp`. Between two 20 Hz ticks
 // the interpolated frames replace each matrix with a lerp of the two ticks' recordings; for each matrix
 // recorded inside RecordProbeBegin/End (one actor's shadowDraw: Link's, or the first actor of the id set by
@@ -74,6 +94,18 @@ void FrameInterpolation_RecordMatrixSetTranslateRotateYXZ(f32 translateX, f32 tr
 void FrameInterpolation_RecordMatrixMtxFToMtx(MtxF* src, Mtx* dest);
 
 void FrameInterpolation_RecordMatrixToMtx(Mtx* dest, char* file, s32 line);
+
+void FrameInterpolation_RecordPalette(Mtx* dest, const f32* local, s32 slots); // sturdy-bassoon#331
+
+// sturdy-bassoon#335: THE POSE-BLEND TEST (`rsnpc blendtest`), so a pixel A/B can see the frames between two poses
+// hold still. With a shift (seconds, > 0), every limb NPC draws its sequence that much later on odd ticks, so two
+// ticks in a row hold two different poses; every palette's t is pinned to `t`; and the tick's last frame draws the
+// interpolated palettes too. Pin the clock (`staticbake clock`) and every rendered frame is the same blend of the
+// same two poses, on either route. A shift of 0 turns it off. Agent use only, not saved.
+void FrameInterpolation_SetBlendTest(f32 shiftSeconds, f32 t);
+bool FrameInterpolation_BlendTestOn(void);
+f32 FrameInterpolation_BlendTestT(void);
+f64 FrameInterpolation_BlendTestShift(void);
 
 void FrameInterpolation_RecordMatrixReplaceRotation(MtxF* mf);
 

@@ -29,6 +29,10 @@
  *   scene_loaded scene=0x<hex> entrance=0x<hex>
  *   ready scene=0x<hex> entrance=0x<hex> Link exists and Play_Init has finished; commands are consumed
  *                                        only after this, and it is re-emitted after every scene change
+ *   pads blocked reason=background_at_launch
+ *                                        before the first ready: "Allow background inputs" is off and the game
+ *                                        is not the foreground window, so gamepads are blocked until it gains
+ *                                        focus (sturdy-bassoon#338). Absent when the game had focus by then
  *   cmd <line> rc=<n> out=<text>         one line consumed from the command file. rc=-1 means the
  *                                        command does not exist; otherwise it is the handler's return
  *                                        (0 = success). Most SoH handlers print to the ImGui console
@@ -38,10 +42,12 @@
  *        cell_p95=<n> cells=<occupied>/<total> heap_kb=<free>/<total> colchk_at=<peak>/<max>
  *        colchk_ac=<peak>/<max> colchk_oc=<peak>/<max> colchk_rej=<at>/<ac>/<oc>
  *        dynapoly=<peak>/<max> dynapoly_rej=<n> fog=<near>/<far> wfog=<start>/<end>|off cap=<n>
- *        scene=0x<hex> frame=<n> ... frame_max_ms=<f> frame_late=<n> frame_gaps=<n>
+ *        scene=0x<hex> frame=<n> ... frame_max_ms=<f> frame_late=<n> frame_gaps=<n> fi_ms=<f>
  *                                        (frame_*: the longest gap between two rendered frames over
  *                                        the interval, and how many of frame_gaps ran past 1.2x the
- *                                        cap's frame - AgentTest_NoteFrameEnd, sturdy-bassoon#253)
+ *                                        cap's frame - AgentTest_NoteFrameEnd, sturdy-bassoon#253;
+ *                                        fi_ms: mean wall time a rendered frame spent in
+ *                                        FrameInterpolation_Interpolate, which sub_ms excludes - #330)
  *                                        every PerfInterval ticks (0 disables). fps/ms = ImGui render
  *                                        framerate (capped by the FPS setting); sub_ms = mean wall time
  *                                        one rendered frame spent inside the Fast3D interpreter, and
@@ -681,7 +687,7 @@
  *                                          Since #282 where they are and the piers' operations
  *                                          (boats/RsBoatDock.h). Since #284 their HP (boats/RsBoatHealth.h).
  *                                          RsBoatConsole.h documents every line
- *   agenttest rsnpc status|blend [on|off|default]|fade [<s>|default]|play <idx|all> <name>
+ *   agenttest rsnpc status|blend [on|off|default]|fade [<s>|default]|play <idx|all> <name>|palette [on|off]
  *                                          RS NPC models (sturdy-bassoon#321, #314): how each moves (blending RS
  *                                          frames or RS's own steps) and an override for all, the cross-fade
  *                                          between sequences, and play starts an attack, a defend or a death.
@@ -786,7 +792,9 @@
 #include <ship/window/Window.h>
 #include <fast/PerfCounters.h>
 #include <libultraship/bridge/consolevariablebridge.h>
+#include <libultraship/bridge/controllerbridge.h>
 #include "soh/OTRGlobals.h"
+#include "soh/frame_interpolation.h"
 #include "soh/ResourceManagerHelpers.h"
 #include "soh/cvar_prefixes.h"
 #include "soh/util.h"
@@ -978,6 +986,7 @@ uint32_t sFrameGaps = 0;
 // Fast3D's render-side counters as of the previous perf marker. They are cumulative, so the
 // interval's own figures are this subtracted from the current read.
 Fast::PerfCounters sLastRenderCounters = {};
+double sLastInterpolateMs = 0.0; // FrameInterpolation_PerfGet's total at the last perf marker (sturdy-bassoon#330)
 
 std::string CommandPath() {
     return Ship::Context::GetPathRelativeToAppDirectory(COMMAND_FILE);
@@ -1302,6 +1311,14 @@ void EmitPerf() {
     const uint64_t texEvictions = render.texEvictions - sLastRenderCounters.texEvictions;
     const uint64_t texUploads = render.texUploads - sLastRenderCounters.texUploads;
     sLastRenderCounters = render;
+    // fi_ms: the mean wall time a rendered frame spent in FrameInterpolation_Interpolate, building its matrix
+    // replacements (sturdy-bassoon#330). It runs before Interpreter::Run, so sub_ms does not hold it; the mean is
+    // over the same rendered frames as sub_ms, of which a tick's last draws its own matrices and pays nothing.
+    double interpolateMs = 0.0;
+    uint64_t interpolateCalls = 0;
+    FrameInterpolation_PerfGet(&interpolateMs, &interpolateCalls);
+    const double fiMs = renderFrames > 0 ? (interpolateMs - sLastInterpolateMs) / renderFrames : 0.0;
+    sLastInterpolateMs = interpolateMs;
 
     // actors= is the resident actor count and act_near=/act_mid=/act_far= is how the distance-tier
     // prototype classified them on the last completed frame (all zero while it is off). The actor
@@ -1349,7 +1366,7 @@ void EmitPerf() {
                   "cell_max=%u cell_p95=%u cells=%u/%u heap_kb=%u/%u colchk_at=%d/%d colchk_ac=%d/%d "
                   "colchk_oc=%d/%d colchk_rej=%u/%u/%u dynapoly=%d/%d dynapoly_rej=%u fog=%d/%d wfog=%s cap=%u bld=%s "
                   "scene=%s frame=%u texcache=%llu/%llu tex_evict=%llu tex_upload=%llu tex_used=%llu "
-                  "frame_max_ms=%.2f frame_late=%u frame_gaps=%u",
+                  "frame_max_ms=%.2f frame_late=%u frame_gaps=%u fi_ms=%.2f",
                   fps, ms, subMs, (unsigned long long)render.lastDraws, (unsigned long long)render.lastTris,
                   (unsigned long long)render.lastFlushes, (unsigned long long)render.lastDrawsBaked,
                   (unsigned long long)render.lastTrisBaked, tickAvg, sTickMaxMs, ResidentMemoryMb(), ResidentActors(),
@@ -1363,7 +1380,7 @@ void EmitPerf() {
                   gPlayState->state.frames, (unsigned long long)render.texCacheSize,
                   (unsigned long long)render.texCacheMax, (unsigned long long)texEvictions,
                   (unsigned long long)texUploads, (unsigned long long)render.lastTexEntriesUsed, sFrameMaxMs,
-                  sFrameLate, sFrameGaps);
+                  sFrameLate, sFrameGaps, fiMs);
     WriteMarker(buf);
     sFrameMaxMs = 0.0;
     sFrameLate = 0;
@@ -2010,12 +2027,38 @@ void OnSceneInitAgentTest(int16_t sceneNum) {
     }
 }
 
+// The owner's pad out of an agent game launched in the background (sturdy-bassoon#338; soh-agent.ps1's
+// "Controller input" names the gap). With "Allow background inputs" off, the DX11 window blocks gamepads on
+// WM_KILLFOCUS and unblocks them on WM_SETFOCUS, under libultraship's ALLOW_BACKGROUND_INPUTS_BLOCK_ID (gfx_dxgi.cpp).
+// A window that never had focus never got the block, so the owner's controller drove it. Blocked here under the same
+// id instead, so clicking the game unblocks it as before. The harness injects after the block (padmgr.c).
+static void BlockPadsIfInBackground() {
+#ifdef _WIN32
+    // gfx_dxgi.cpp's ALLOW_BACKGROUND_INPUTS_BLOCK_ID, narrowed to the bridge's uint16_t exactly as gfx_dxgi.cpp's own
+    // calls narrow it, so its WM_SETFOCUS lifts this block.
+    const uint16_t kAllowBackgroundInputsBlockId = (uint16_t)95237930;
+    if (CVarGetInteger(CVAR_ALLOW_BACKGROUND_INPUTS, 1) != 0) {
+        return;
+    }
+    DWORD pid = 0;
+    HWND fg = GetForegroundWindow();
+    if (fg != nullptr) {
+        GetWindowThreadProcessId(fg, &pid);
+    }
+    if (pid != GetCurrentProcessId()) {
+        ControllerBlockGameInput(kAllowBackgroundInputsBlockId);
+        WriteMarker("pads blocked reason=background_at_launch");
+    }
+#endif
+}
+
 void OnPlayerUpdateAgentTest() {
     if (sReady || !InNormalPlay()) {
         return;
     }
     sReady = true;
     if (sAgentMode) {
+        BlockPadsIfInBackground();
         WriteMarker("ready scene=" + Hex(gPlayState->sceneNum) + " entrance=" + Hex(gSaveContext.entranceIndex));
     }
 }
@@ -3393,7 +3436,7 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
               "interaction status|list|describe <id>|badcheck|spawn <id> <n> [dist] [cols] [spacing]|clear | "
               "boat list|spawn [<x> <z> [<yaw>]]|probe <x> <z>|water <x0> <z0> <x1> <z1> <y>|water clear|board [<idx>]|helm on|off [<idx>]|drive <t> <turn> <ticks>|"
               "lakehylia [on|off]|lakelevel [full|drained]|cam [..]|hud [on|off]|cull [on|off]|clear | "
-              "rsnpc status|blend [on|off|default]|fade [<s>|default]|play <idx|all> <name> | "
+              "rsnpc status|blend [on|off|default]|fade [<s>|default]|play <idx|all> <name>|palette [on|off] | "
               "balloon list|spawn [<x> <z> [<yaw> [<height>]]]|board [<idx>]|controls on|off [<idx>]|"
               "drive <t> <turn> <lift> <ticks>|tune [..]|cam [..]|abandon [..]|field [on|off]|clear | "
               "items list|give <item> [n]|take <item> [n]|set <item> <n>|reset|float <item> [n]|"
@@ -3591,7 +3634,7 @@ void RegisterAgentTest() {
               "interaction status|list|describe <id>|badcheck|spawn <id> <n> [dist] [cols] [spacing]|clear | "
               "boat list|spawn [<x> <z> [<yaw>]]|probe <x> <z>|water <x0> <z0> <x1> <z1> <y>|water clear|board [<idx>]|helm on|off [<idx>]|drive <t> <turn> <ticks>|"
               "lakehylia [on|off]|lakelevel [full|drained]|cam [..]|hud [on|off]|cull [on|off]|clear | "
-              "rsnpc status|blend [on|off|default]|fade [<s>|default]|play <idx|all> <name> | "
+              "rsnpc status|blend [on|off|default]|fade [<s>|default]|play <idx|all> <name>|palette [on|off] | "
               "balloon list|spawn [<x> <z> [<yaw> [<height>]]]|board [<idx>]|controls on|off [<idx>]|"
               "drive <t> <turn> <lift> <ticks>|tune [..]|cam [..]|abandon [..]|field [on|off]|clear | "
               "items list|give <item> [n]|take <item> [n]|set <item> <n>|reset|float <item> [n]|"

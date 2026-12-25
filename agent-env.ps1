@@ -468,3 +468,25 @@ else {
     $script:SohAgentLoaded = $false
     Write-Host "[agent-env] note: agent test loop not found beside this tree; build helpers only"
 }
+
+# ---------------------------------------------------------------------------
+# Use-SohConfig (sturdy-bassoon#330 lever 3): aim the test loop at this tree's
+# other build tier. The wrapper starts every shell on x64\Debug; after
+#     Use-SohConfig Release
+# Start-SohAgentSession, Send-SohCommand, Get-SohProcess and the rest run this
+# tree's x64\Release build instead - the one to PLAY-TEST on (it is several times
+# faster; Debug stays the build for behaviour checks and crash hunts).
+# Shell state does not survive between tool calls, so it goes in every call,
+# straight after the dot-source. Each tier has its own shipofharkinian.json and
+# Save\ folder: BUILD_GUIDE.md, "Release builds".
+# ---------------------------------------------------------------------------
+function Use-SohConfig {
+    param([Parameter(Mandatory = $true, Position = 0)][ValidateSet('Debug', 'Release')][string]$Config)
+    $appDir = Join-Path $script:SohTreeRoot "x64\$Config"
+    if (-not (Test-Path (Join-Path $appDir 'soh.exe'))) {
+        throw "No soh.exe in $appDir. Build it first: Invoke-SohBuild -Config $Config (docs/BUILD_GUIDE.md, 'Release builds')."
+    }
+    $env:SOH_APP_DIR = $appDir
+    if ($script:SohAgentLoaded) { Set-SohAppDir $appDir }
+    Write-Host "[agent-env] test loop now on x64\$Config"
+}

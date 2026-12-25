@@ -134,6 +134,9 @@ const RsVehicleDeck* RsVehicleDeck_FromTris(const char* key, const f32 (*tris)[3
 // How far the list's farthest drawn vertex is from its origin, every copy included (sails and helm too), read from the
 // archive the first time it is asked for and kept; 0 when the archive was not mounted then. A boat's draw cull (#293).
 f32 RsVehicleDeck_ArchiveReach(const char* listPath);
+// The same list's widest drawn vertex across its own x (the largest |x|), read in the same pass and kept the same way.
+// A boat's mooring clears it, so a part fitted on the side (a cannon, a hook) does not reach into the bank.
+f32 RsVehicleDeck_ArchiveHalfWidth(const char* listPath);
 
 // A vehicle Link's shadow is drawn on, as its own Draw hands it over (last, after the vehicle: its own render state).
 typedef struct RsVehicleShadowSource {

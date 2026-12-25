@@ -57,4 +57,5 @@
 #include "../boat_docks_282/CustomBoatDocks282Scene.h" // project 8a0dd776-0163-40b3-b9fe-a6176850128e name boat_docks_282
 #include "../tempor_tantrum/CustomTemporTantrumScene.h" // world tempor_tantrum_289 name tempor_tantrum
 #include "../scene_314_rs_npc_line_up/CustomScene314RsNpcLineUpScene.h" // project a3140000-0314-4000-8000-000000000314 name scene_314_rs_npc_line_up
+#include "../scene_335_rs_npc_line_up_limbs_only/CustomScene335RsNpcLineUpLimbsOnlyScene.h" // project c03b1226-24d9-4017-8045-f9b674f6e1a7 name scene_335_rs_npc_line_up_limbs_only
 // END GRID TOOL EXPORTS
