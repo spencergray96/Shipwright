@@ -25,7 +25,7 @@ const Gfx* PatchedList(const char* mesh, const Gfx* source, int32_t ownSlot, int
 // along its two edges, given by the model positions of the list's own vertices.
 struct RsMeshFill {
     int16_t apex[3];   // the notch's point
-    int16_t along[3];  // one edge's far vertex, in the same vertex load as the apex: the fill takes that load's material
+    int16_t along[3];  // one edge's far vertex, in the apex's own vertex load, whose material the fill takes
     int16_t across[3]; // the other edge's far vertex, in any load: only its position is used
     float reach;
 };
@@ -36,7 +36,7 @@ constexpr int32_t kFillWords = 2;
 int32_t EmitFill(GraphicsContext* gfxCtx, const RsMeshFill& fill, const Gfx* load, Gfx* out);
 
 // The patches' switches, by the name in their rows: `web`, `trim`, `sleevecap`, `gem` (`menu hand patch <name>
-// on|off`). SetPatch returns false for a name no row has.
+// on|off`). SetPatch returns false for a name that is none of them.
 bool PatchOn(const char* name);
 bool SetPatch(const char* name, bool on);
 // The sleeve cap's depth, the drawn age's own; negative is off (`menu hand sleevecap`).

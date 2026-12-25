@@ -1,8 +1,8 @@
 #ifndef SOH_RS_MENU_LINK_HANDS_TUNING_H
 #define SOH_RS_MENU_LINK_HANDS_TUNING_H
 // The scroll hands' numbers and settings (sturdy-bassoon#334), for the LinkHands*.cpp files only. The values and why
-// each is what it is are in LinkHandsTuning.cpp; what is here is how the drawing and the console read them. Every value
-// is a CVar under `RsMenuHand.` with its tuned default, so `menu hand` changes it live and a restart keeps it.
+// each is what it is are in LinkHandsTuning.cpp; what is here is how the drawing and the console read them. Every
+// setting is a CVar under `RsMenuHand.` with its tuned default, so `menu hand` changes it live and a restart keeps it.
 #include <stdint.h>
 
 #include "LinkHands.h"

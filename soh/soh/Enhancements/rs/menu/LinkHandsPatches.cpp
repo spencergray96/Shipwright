@@ -131,7 +131,8 @@ static const RsMeshPatch kPatches[] = {
 };
 
 // --- the switches ----------------------------------------------------------------------------------------------------
-// The CVars are older than the rows, one per fix, and saved settings hold them.
+// One per patch name: a row whose name is not here is never applied. The CVars are older than the rows, and saved
+// settings hold them.
 
 struct RsPatchSwitch {
     const char* name;
@@ -178,14 +179,16 @@ bool SetPatch(const char* name, bool on) {
 }
 
 void ResetPatches() {
-    for (const char* key : { CVAR_RS_HAND("Web"), CVAR_RS_HAND("Trim"), CVAR_RS_HAND("GemFixed"),
-                             CVAR_RS_HAND("SleeveCapAdult"), CVAR_RS_HAND("C.SleeveCap") }) {
-        CVarClear(key);
+    for (const RsPatchSwitch& s : kSwitches) {
+        if (s.key != nullptr) {
+            CVarClear(s.key);
+        }
     }
+    CVarClear(CVAR_RS_HAND("SleeveCapAdult"));
+    CVarClear(CVAR_RS_HAND("C.SleeveCap"));
 }
 
-// --- the operations: a copy of a list with its own vertices
-// -----------------------------------------------------------
+// --- the operations: a copy of a list with its own vertices ---------------------------------------------------------
 
 struct RsPatchedCopy {
     std::vector<Gfx> gfx;
@@ -505,7 +508,7 @@ const Gfx* PatchedList(const char* mesh, const Gfx* source, int32_t ownSlot, int
                 list = MovedList(row, list, moved);
                 break;
             case RS_PATCH_CAP_WELD:
-                list = CappedList(list, ownSlot, CVarGetFloat(SleeveCapKey(), row.depth));
+                list = CappedList(list, ownSlot, CVarGetFloat(SleeveCapKey(), row.depth)); // the only cap so far
                 break;
             case RS_PATCH_FIXED_SHADE:
                 list = ShadedList(row, list);

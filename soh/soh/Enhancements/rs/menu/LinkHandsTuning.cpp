@@ -59,8 +59,7 @@ static const float kDefaultKeyRight[kKeyTicks][2] = {
     { -5.6f, 8.4f },
 };
 // Paper: how far the hand sits back from the scroll's plane. 14 keeps the fingers behind the bottom roll; the step is
-// at
-// 13 on both sides, because at 12 it flickered both hands for a frame. #299 Look 6, then Look 10.
+// at 13 on both sides, because at 12 it flickered both hands for a frame. #299 Look 6, then Look 10.
 static const float kDefaultKeyPaperLeft[kKeyTicks] = { 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10,
                                                        14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14 };
 static const float kDefaultKeyPaperRight[kKeyTicks] = { 8,  8,  8,  8,  8,  8,  8,  8,  8,  8,  8,  8,  8,
@@ -115,7 +114,7 @@ constexpr int32_t kDefaultAmbient = 90;
 // --- the adult -------------------------------------------------------------------------------------------------------
 
 static const RsHandVariant kAdult = {
-    { { 0.0f, 340.0f, -20.0f }, { 35.0f, 430.0f, 40.0f } }, // the fist's and the palm's middle. #299 What was measured
+    { { 0.0f, 340.0f, -20.0f }, { 35.0f, 430.0f, 40.0f } }, // the fist's middle and the palm's, by eye
     { CVAR_RS_HAND("ScaleAdult"), 0.07f },                  // #299 How it is drawn
     // No arm is stretched or thickened. #317 Adult Link unstretched. If a notch shows at the wrist after the grips
     // move, girth 1.1 is the lever: #299 Look 4 swept it with the overlap.
@@ -126,8 +125,8 @@ static const RsHandVariant kAdult = {
     { CVAR_RS_HAND("ArmBackAdult"), 0.0f },
     { nullptr, -1.0e9f }, // his heel never showed the child's fault
     // Read off the triangle map: the root is 16-17 / 18-19 (y 310; palm side 129 / 192 left, 130 / 194 right), the
-    // thumb
-    // 36-41 (y 475 and up). #317 What changed; rootPalm, Owner look 2.
+    // thumb 36-41 (y 475 and up). #317 What changed; thumbTipY, Owner look 1; rootPalm,
+    // Owner look 2.
     { 175.0f, 250.0f, 20.0f, 440.0f, 160.0f, 500.0f },
 };
 
@@ -136,14 +135,14 @@ static const RsHandVariant kAdult = {
 // these replace the shared ones, under their own keys; the adult never reads them.
 
 static const RsHandVariant kChild = {
-    { { -5.0f, 250.0f, -15.0f }, { 32.0f, 275.0f, 18.0f } }, // #299 What was measured
+    { { -5.0f, 250.0f, -15.0f }, { 32.0f, 275.0f, 18.0f } }, // the same, by eye
     { CVAR_RS_HAND("ScaleChild"), 0.09f },                   // #299 How it is drawn
     // Both arms at their model's own length and thickness. #317 Young Link's arms at their own length: baked.
     { CVAR_RS_HAND("ReachChild"), 1.0f },
     { CVAR_RS_HAND("ForeReachChild"), 1.0f },
     { CVAR_RS_HAND("GirthChild"), 1.0f },
-    // THE ARM BEHIND THE HAND, so the wrist seam is the hand's own outline. #317 The wrist seam, then Centre back as
-    // the default, and the arm behind the hand again.
+    // THE ARM BEHIND THE HAND, so the wrist seam is the hand's own outline. #317 The wrist seam; The arm behind the hand
+    // (where 10 was swept, though that look was not adopted); then Centre back as the default, which set both values.
     { CVAR_RS_HAND("OverlapChild"), 22.8f },
     { CVAR_RS_HAND("ArmBackChild"), 10.0f },
     // THE HEEL: the hand's wrist end in front of the roll that runs down through his fist. #317 Young Link's own
@@ -172,7 +171,8 @@ struct RsNudgeRow {
     float d[2];
 };
 static const RsNudgeRow kChildNudgeLeft[] = {
-    { 9, { -0.5f, 0.0f } }, { 10, { -2.75f, 0.0f } }, { 11, { -6.0f, -2.5f } }, { 12, { 0.0f, 0.0f } }, { 13, { 0.0f, 0.5f } },
+    { 9, { -0.5f, 0.0f } }, { 10, { -2.75f, 0.0f } }, { 11, { -6.0f, -2.5f } },
+    { 12, { 0.0f, 0.0f } }, { 13, { 0.0f, 0.5f } },
 };
 
 // THE CHILD'S TRIANGLE PASSES, open hand: finger faces the mixed cut sent in front of a roll that was turning toward
@@ -194,8 +194,7 @@ static const RsTriPassRow kChildTriPasses[] = {
 // Silver and golden share their meshes, so one set of values covers both. The hand under them is the adult's.
 
 // THE OVERLAY'S PAPER: the hand set further back while a plate is worn, so the plate's tip goes behind the roll. 4
-// sinks the palm at the flat rest, and before tick 14 it opens a wedge at the thumb. #317 Owner look 1, then Owner look
-// 3.
+// sinks the palm at the flat rest, and before tick 14 it opens a wedge at the thumb. #317 Owner looks 1 and 3.
 constexpr float kDefaultOverlayPaper = 2.0f;
 const int32_t kOverlayPaperTick = 14;
 // THE PLATE'S CUFF: the plate's wrist end drawn this much nearer, over the forearm. Its six wrist triangles have their
@@ -537,15 +536,18 @@ void ClearTuning() {
         }
     }
     for (const char* name :
-         { CVAR_RS_HAND("Grip"), CVAR_RS_HAND("Upper"), CVAR_RS_HAND("ScaleAdult"), CVAR_RS_HAND("ScaleChild"),
-           CVAR_RS_HAND("LightX"), CVAR_RS_HAND("LightY"), CVAR_RS_HAND("LightZ"), CVAR_RS_HAND("Ambient"),
-           CVAR_RS_HAND("Boxes"), CVAR_RS_HAND("Occlude"), CVAR_RS_HAND("Paper"), CVAR_RS_HAND("Cut"),
-           CVAR_RS_HAND("Reach"), CVAR_RS_HAND("Overlap"), CVAR_RS_HAND("Girth"), CVAR_RS_HAND("ForeReachAdult"),
-           CVAR_RS_HAND("ForeReachChild"), CVAR_RS_HAND("HeelYChild"), CVAR_RS_HAND("ReachChild"), CVAR_RS_HAND("GirthChild"),
-           CVAR_RS_HAND("OverlapChild"), CVAR_RS_HAND("ArmBackAdult"), CVAR_RS_HAND("ArmBackChild"), CVAR_RS_HAND("Roll"),
-           CVAR_RS_HAND("Thumb"), CVAR_RS_HAND("Fingers"), CVAR_RS_HAND("Skip"), CVAR_RS_HAND("CutAlpha"),
-           CVAR_RS_HAND("ScrollPoint"), CVAR_RS_HAND("RollInset"), CVAR_RS_HAND("Age"), CVAR_RS_HAND("Strength"),
-           CVAR_RS_HAND("Parts"), CVAR_RS_HAND("OverlayPaper"), CVAR_RS_HAND("PlateDepth"), CVAR_RS_HAND("PlateCuff") }) {
+         { CVAR_RS_HAND("Grip"), CVAR_RS_HAND("Upper"), CVAR_RS_HAND("ScaleAdult"),
+           CVAR_RS_HAND("ScaleChild"), CVAR_RS_HAND("LightX"), CVAR_RS_HAND("LightY"),
+           CVAR_RS_HAND("LightZ"), CVAR_RS_HAND("Ambient"), CVAR_RS_HAND("Boxes"),
+           CVAR_RS_HAND("Occlude"), CVAR_RS_HAND("Paper"), CVAR_RS_HAND("Cut"),
+           CVAR_RS_HAND("Reach"), CVAR_RS_HAND("Overlap"), CVAR_RS_HAND("Girth"),
+           CVAR_RS_HAND("ForeReachAdult"), CVAR_RS_HAND("ForeReachChild"), CVAR_RS_HAND("HeelYChild"),
+           CVAR_RS_HAND("ReachChild"), CVAR_RS_HAND("GirthChild"), CVAR_RS_HAND("OverlapChild"),
+           CVAR_RS_HAND("ArmBackAdult"), CVAR_RS_HAND("ArmBackChild"), CVAR_RS_HAND("Roll"),
+           CVAR_RS_HAND("Thumb"), CVAR_RS_HAND("Fingers"), CVAR_RS_HAND("Skip"),
+           CVAR_RS_HAND("CutAlpha"), CVAR_RS_HAND("ScrollPoint"), CVAR_RS_HAND("RollInset"),
+           CVAR_RS_HAND("Age"), CVAR_RS_HAND("Strength"), CVAR_RS_HAND("Parts"),
+           CVAR_RS_HAND("OverlayPaper"), CVAR_RS_HAND("PlateDepth"), CVAR_RS_HAND("PlateCuff") }) {
         CVarClear(name);
     }
 }

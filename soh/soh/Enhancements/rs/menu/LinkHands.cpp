@@ -6,8 +6,8 @@
  *   LinkHandsPatches.cpp   fixes to the vanilla meshes themselves (mesh patches)
  *   LinkHandsConsole.cpp   `menu hand ...`
  *   LinkHandsLists.h       how a vanilla list is read
- * "Owner look n" below is a section of a run record: sturdy-bassoon docs/test-runs/2026-11-07-issue-299-link-hands/ or,
- * where it says #317, 2026-11-11-issue-317-hand-regions/.
+ * "Look n" and "owner look n" below are sections of a run record: sturdy-bassoon
+ * docs/test-runs/2026-11-07-issue-299-link-hands/ or, where it says #317, 2026-11-11-issue-317-hand-regions/.
  *
  * What was measured to write this, so the next reader does not have to (from the extracted oot.o2r; the run
  * record in sturdy-bassoon docs/test-runs/ has the script):
@@ -373,8 +373,7 @@ bool RsLinkHands_PushOccluderState(std::vector<Gfx>& dl, bool textured) {
     if (textured) {
         // THE CUT'S ALPHA (owner look 8): the interpreter's alpha threshold is fixed in the shader at 8/256 and ignores
         // the blend colour, so the combiner subtracts the wanted cut first: alpha = (TEXEL0 - PRIM) * SHADE (vertex
-        // alpha
-        // 1), and the fixed test then discards everything below CutAlpha. The art's own alpha is all-or-nothing, so
+        // alpha 1), and the fixed test then discards what is below CutAlpha. The art's own alpha is all-or-nothing, so
         // above the shader's 8 the occluder also samples bilinear, or the cut would change nothing.
         const int32_t cut = std::clamp(CutAlpha(), 0, 255);
         dl.push_back(gsSPTexture(0xFFFF, 0xFFFF, 0, G_TX_RENDERTILE, G_ON));
@@ -610,8 +609,8 @@ static void RollPointForOffset(const float off[2], const float slide[2], float s
     out[0] = slide[0] + vx * c - vy * s;
     out[1] = slide[1] + vx * s + vy * c;
 }
-// along/in <-> the roll's frame: along is up the roll (+y); in is toward the page, +x on the left roll, -x on the
-// right.
+// along/in <-> the roll's frame: along is up the roll (+y); in is toward the page, +x on the left roll and -x on the
+// right one.
 static void AnchorPoint(int32_t side, const char* which, const float derived[2], float out[2]) {
     char fa[24];
     char fi[24];
@@ -666,7 +665,7 @@ void RsLinkHands_Draw(PlayState* play, GraphicsContext* gfxCtx, std::vector<Gfx>
     // The offset and paper for this tick of the level gesture, from the side's key tables.
     float key[4];
     KeyAt(side, keyUp, keyTick, pose, key);
-    // ANCHOR MODE (owner look 8): a per-tick offset is in the hand's turned frame, so a step in it kinks the grip's
+    // ANCHOR MODE (look 9): a per-tick offset is in the hand's turned frame, so a step in it kinks the grip's
     // path on screen. Here the grip is pinned to a point in ITS ROLL'S frame, moved from a flat anchor to an upright
     // one on the turn's own eased curve; the hand's turn is still the swivel. Both points come from the key table's two
     // ends unless set, and the key table keeps the paper and roll depth.
@@ -1031,8 +1030,8 @@ void RsLinkHands_Draw(PlayState* play, GraphicsContext* gfxCtx, std::vector<Gfx>
     sStatus.thumb[side] = !regions && thumbTable == 0 ? "none" : ThumbFront() ? "front" : "split";
     sStatus.fingers[side] = !regions && fingerTable == 0 ? "none" : FingersBack() ? "back" : "split";
     // Every hand-slot item classified once: the hand, then THE OVERLAYS (#317 owner look 1). A plate lies ON the hand
-    // and goes behind the roll's edge everywhere, as the bare glove does: past the knuckles with the fingers, elsewhere
-    // cut.
+    // and goes behind the roll's edge everywhere, as the bare glove does: with the fingers past the knuckles, and cut
+    // elsewhere.
     sTriMap[side].clear();
     sTriItems[side].clear();
     std::vector<int32_t> mapOf(items.size(), -1);
@@ -1102,7 +1101,8 @@ void RsLinkHands_Draw(PlayState* play, GraphicsContext* gfxCtx, std::vector<Gfx>
                 emit(i, half, &mtx[items[i].slot]);
             }
             // THE FINGERS, under their pushed-back matrix, in this same depth-tested pass - an overlay's own load of
-            // the hand's matrix swapped for it too.
+            // the hand's matrix swapped for it too. The list's fill patch goes with them: under the hand's own matrix
+            // it came over the roll (#317 owner look 4).
             const Gfx* fingers = SplitList(gfxCtx, resolved[i], kSplitFingers, cls, &fingerTris, nullptr, slotHand,
                                            mtxFingers, false, FillFor(items[i].name));
             if (fingers != nullptr) {

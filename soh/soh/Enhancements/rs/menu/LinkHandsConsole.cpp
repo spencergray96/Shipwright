@@ -40,14 +40,15 @@ std::string RsLinkHands_Describe() {
                               s.variant.c_str(), Upper() ? 1 : 0,
                               s.scale, s.slots, s.loads, s.light[0], s.light[1], s.light[2], s.ambient,
                               Occlude() ? 1 : 0, kCutNames[Cut()], RollRadius(), Paper(), Reach(), Overlap(), Girth(),
-                              PatchOn("trim") ? 1 : 0, s.trimmed[0], s.trimmed[1], s.tris[0][0], s.tris[1][0], s.tris[0][1],
-                              s.tris[1][1], s.straddle[0], s.straddle[1], s.fingerTris[0], s.fingerTris[1], SkipTri(),
+                              PatchOn("trim") ? 1 : 0, s.trimmed[0], s.trimmed[1], s.tris[0][0], s.tris[1][0],
+                              s.tris[0][1], s.tris[1][1], s.straddle[0], s.straddle[1], s.fingerTris[0], s.fingerTris[1], SkipTri(),
                               CutAlpha(),
                               RsLinkHands_ScrollPoint() ? "point" : "bilinear", RsLinkHands_RollInset(), s.keyTick,
                               s.keyUp ? "up" : "down", ForcedAge() < 0 ? "save" : kHandSets[ForcedAge()].id,
                               ForcedStrength() < 0 ? "save" : kStrengthNames[ForcedStrength()],
                               PartsByRegion() ? "region" : "tris", PlateDepth() ? 1 : 0, PatchOn("web") ? 1 : 0,
-                              ForeReach(), HeelY(HandSet()), ArmBack(), SleeveCapDepth(), PatchOn("gem") ? "fixed" : "lit", PlateCuff());
+                              ForeReach(), HeelY(HandSet()), ArmBack(), SleeveCapDepth(),
+                              PatchOn("gem") ? "fixed" : "lit", PlateCuff());
     for (int32_t side = 0; side < 2 && n > 0 && n < (int32_t)sizeof(buf); side++) {
         const RsLinkHandPose p = ReadPose(side);
         const char* k = side == 0 ? "l" : "r";
