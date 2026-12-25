@@ -2509,7 +2509,27 @@ f32 RsBoat_RailHop(PlayState* play, const Player* player) {
     return 0.0f;
 }
 
-f32 RsBoat_ExactFloorY(PlayState* play, CollisionPoly* poly, s32 bgId, f32 x, f32 z, f32 truncated) {
+// A boat-space point in the world by exact sines, as RsBoat_SetHullMatrix draws it: scaled, then turned about z, x, y.
+static void RsBoat_ExactPoint(const ScaleRotPos* t, const Vec3s* in, Vec3f* out) {
+    const f32 rx = BINANG_TO_RAD(t->rot.x);
+    const f32 ry = BINANG_TO_RAD(t->rot.y);
+    const f32 rz = BINANG_TO_RAD(t->rot.z);
+    const f32 x = in->x * t->scale.x;
+    const f32 y = in->y * t->scale.y;
+    const f32 z = in->z * t->scale.z;
+    const f32 x1 = x * cosf(rz) - y * sinf(rz);
+    const f32 y1 = x * sinf(rz) + y * cosf(rz);
+    const f32 y2 = y1 * cosf(rx) - z * sinf(rx);
+    const f32 z2 = y1 * sinf(rx) + z * cosf(rx);
+
+    out->x = t->pos.x + x1 * cosf(ry) + z2 * sinf(ry);
+    out->y = t->pos.y + y2;
+    out->z = t->pos.z - x1 * sinf(ry) + z2 * cosf(ry);
+}
+
+// RsBoat_ExactFloorY, the hull turned by exact sines (`exactSines`) or by the engine's table.
+static f32 RsBoat_FloorYBy(PlayState* play, CollisionPoly* poly, s32 bgId, f32 x, f32 z, f32 truncated,
+                           s32 exactSines) {
     const RsBoat* boat;
     const BgActor* bg;
     const CollisionHeader* col;
@@ -2544,6 +2564,10 @@ f32 RsBoat_ExactFloorY(PlayState* play, CollisionPoly* poly, s32 bgId, f32 x, f3
     for (i = 0; i < 3; i++) {
         Vec3f in;
 
+        if (exactSines) {
+            RsBoat_ExactPoint(&bg->curTransform, src[i], &v[i]);
+            continue;
+        }
         Math_Vec3s_ToVec3f(&in, src[i]);
         SkinMatrix_Vec3fMtxFMultXYZ(&mtx, &in, &v[i]);
     }
@@ -2559,6 +2583,12 @@ f32 RsBoat_ExactFloorY(PlayState* play, CollisionPoly* poly, s32 bgId, f32 x, f3
         // The truncation is at most ~1.7 off (ENGINE_BUDGETS.md); anything further is not that.
         return (fabsf(y - truncated) <= RS_BOAT_SMOOTH_MAX) ? y : truncated;
     }
+}
+
+f32 RsBoat_ExactFloorY(PlayState* play, CollisionPoly* poly, s32 bgId, f32 x, f32 z, f32 truncated) {
+    // By the sines the hull is drawn with: by the table under a hull drawn exactly, Link's feet moved
+    // 0.56 against the sloop's stern rail as it pitched (`boat footing`; the owner saw it, 2026-12-25).
+    return RsBoat_FloorYBy(play, poly, bgId, x, z, truncated, gRsBoatSmoothRock);
 }
 
 // The gunwale's half-width at boat z, between the stations either side.
@@ -2709,6 +2739,7 @@ s32 RsBoat_ShotLineTest(PlayState* play, Vec3f* from, Vec3f* to, Vec3f* result, 
 s32 gRsBoatStill = 0;
 s32 gRsBoatSmoothFloat = 1;
 s32 gRsBoatSmoothRock = 1;
+RsBoatFooting gRsBoatFooting = { 0 };
 RsBoatFadeTest gRsBoatFadeTest = { 0, RS_BOAT_FADE_BOTH };
 RsBoatCopiesTest gRsBoatCopiesTest = { 0, 0.0f, 0.0f };
 s32 gRsBoatCull = 1;
@@ -4066,6 +4097,42 @@ static void RsBoat_HullMatrixEnd(void) {
     }
 }
 
+// `boat footing`: where Link stands in the space of the matrix this hull is drawn with, the stack's top. Standing still,
+// he should not move in it at all. `tableY` is the height the engine's table would have stood him at.
+static void RsBoat_WatchFooting(const RsBoat* this, PlayState* play) {
+    RsBoatFooting* f = &gRsBoatFooting;
+    Player* player = GET_PLAYER(play);
+    MtxF hull;
+    MtxF inverse;
+    Vec3f world;
+    Vec3f at;
+    Vec3f table;
+    f32 v[RS_BOAT_FOOTING_AXES];
+    s32 i;
+
+    if (!f->on || player == NULL || !(player->actor.bgCheckFlags & BGCHECKFLAG_GROUND) ||
+        RsBoat_HullOf(play, player->actor.floorBgId) != this) {
+        return;
+    }
+    Matrix_Get(&hull);
+    if (SkinMatrix_Invert(&hull, &inverse) != 0) {
+        return;
+    }
+    world = player->actor.world.pos;
+    SkinMatrix_Vec3fMtxFMultXYZ(&inverse, &world, &at);
+    world.y = RsBoat_FloorYBy(play, player->actor.floorPoly, player->actor.floorBgId, world.x, world.z, world.y, 0);
+    SkinMatrix_Vec3fMtxFMultXYZ(&inverse, &world, &table);
+    v[RS_BOAT_FOOTING_X] = at.x;
+    v[RS_BOAT_FOOTING_Y] = at.y;
+    v[RS_BOAT_FOOTING_Z] = at.z;
+    v[RS_BOAT_FOOTING_TABLE_Y] = table.y;
+    for (i = 0; i < RS_BOAT_FOOTING_AXES; i++) {
+        f->lo[i] = f->ticks == 0 ? v[i] : MIN(f->lo[i], v[i]);
+        f->hi[i] = f->ticks == 0 ? v[i] : MAX(f->hi[i], v[i]);
+    }
+    f->ticks++;
+}
+
 // How far a boat is faded now, and with which passes: a sinking hull's fade, else `boat fade`'s (0: whole).
 static s32 RsBoat_Fade(const RsBoat* this, s32* passes) {
     *passes = this->sinkTicks > 0 ? RS_BOAT_FADE_BOTH : gRsBoatFadeTest.passes;
@@ -4118,6 +4185,7 @@ void RsBoat_Draw(Actor* thisx, PlayState* play) {
         return;
     }
     RsBoat_HullMatrixBegin(thisx);
+    RsBoat_WatchFooting(this, play);
     // Faded (sinking, #284), its lists are drawn at the frame's end instead (RsBoat_DrawFaded): after every water,
     // the scene's, an actor's (Lake Hylia's is Bg_Spot06_Objects) and the scene water's sheet, so the faded hull
     // blends over the water rather than the water drawing over it or, behind its depth, leaving a hole.
