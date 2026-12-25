@@ -504,7 +504,6 @@ void ClearTuning() {
             CVarClear(name);
         }
         CVarClear(CVAR_RS_HAND("C.UpperTwoSided"));
-        CVarClear(CVAR_RS_HAND("C.SleeveCap"));
         for (const char* f : { "ForeReach", "Reach" }) {
             char name[96];
             std::snprintf(name, sizeof(name), CVAR_RS_HAND("C.%s.%s"), kSideKey[side], f);
@@ -537,21 +536,16 @@ void ClearTuning() {
             }
         }
     }
-    for (const char* name : { CVAR_RS_HAND("Grip"), CVAR_RS_HAND("Upper"), CVAR_RS_HAND("ScaleAdult"),
-                              CVAR_RS_HAND("ScaleChild"), CVAR_RS_HAND("LightX"), CVAR_RS_HAND("LightY"),
-                              CVAR_RS_HAND("LightZ"), CVAR_RS_HAND("Ambient"), CVAR_RS_HAND("Boxes"),
-                              CVAR_RS_HAND("Occlude"), CVAR_RS_HAND("Paper"), CVAR_RS_HAND("Trim"),
-                              CVAR_RS_HAND("Cut"), CVAR_RS_HAND("Reach"), CVAR_RS_HAND("Overlap"), CVAR_RS_HAND("Girth"),
-                              CVAR_RS_HAND("ForeReachAdult"), CVAR_RS_HAND("ForeReachChild"), CVAR_RS_HAND("HeelYChild"),
-                              CVAR_RS_HAND("ReachChild"), CVAR_RS_HAND("GirthChild"),
-                              CVAR_RS_HAND("OverlapChild"), CVAR_RS_HAND("ArmBackAdult"), CVAR_RS_HAND("ArmBackChild"),
-                              CVAR_RS_HAND("Roll"), CVAR_RS_HAND("Thumb"),
-                              CVAR_RS_HAND("Fingers"), CVAR_RS_HAND("Skip"),
-                              CVAR_RS_HAND("CutAlpha"), CVAR_RS_HAND("ScrollPoint"), CVAR_RS_HAND("RollInset"),
-                              CVAR_RS_HAND("Age"), CVAR_RS_HAND("Strength"), CVAR_RS_HAND("Parts"),
-                              CVAR_RS_HAND("OverlayPaper"), CVAR_RS_HAND("PlateDepth"), CVAR_RS_HAND("Web"),
-                              CVAR_RS_HAND("SleeveCapAdult"), CVAR_RS_HAND("GemFixed"),
-                              CVAR_RS_HAND("PlateCuff") }) {
+    for (const char* name :
+         { CVAR_RS_HAND("Grip"), CVAR_RS_HAND("Upper"), CVAR_RS_HAND("ScaleAdult"), CVAR_RS_HAND("ScaleChild"),
+           CVAR_RS_HAND("LightX"), CVAR_RS_HAND("LightY"), CVAR_RS_HAND("LightZ"), CVAR_RS_HAND("Ambient"),
+           CVAR_RS_HAND("Boxes"), CVAR_RS_HAND("Occlude"), CVAR_RS_HAND("Paper"), CVAR_RS_HAND("Cut"),
+           CVAR_RS_HAND("Reach"), CVAR_RS_HAND("Overlap"), CVAR_RS_HAND("Girth"), CVAR_RS_HAND("ForeReachAdult"),
+           CVAR_RS_HAND("ForeReachChild"), CVAR_RS_HAND("HeelYChild"), CVAR_RS_HAND("ReachChild"), CVAR_RS_HAND("GirthChild"),
+           CVAR_RS_HAND("OverlapChild"), CVAR_RS_HAND("ArmBackAdult"), CVAR_RS_HAND("ArmBackChild"), CVAR_RS_HAND("Roll"),
+           CVAR_RS_HAND("Thumb"), CVAR_RS_HAND("Fingers"), CVAR_RS_HAND("Skip"), CVAR_RS_HAND("CutAlpha"),
+           CVAR_RS_HAND("ScrollPoint"), CVAR_RS_HAND("RollInset"), CVAR_RS_HAND("Age"), CVAR_RS_HAND("Strength"),
+           CVAR_RS_HAND("Parts"), CVAR_RS_HAND("OverlayPaper"), CVAR_RS_HAND("PlateDepth"), CVAR_RS_HAND("PlateCuff") }) {
         CVarClear(name);
     }
 }

@@ -1625,6 +1625,11 @@ hand                          the scroll's hands, Link's own arms (#299; saved)
   gem                         the gauntlets' red gem (#317)
     fixed                     a shade of its own, the same at every angle (default)
     lit                       the game's: lit and reflecting, it flickers through the turn
+  patch                       the fixes to the vanilla meshes, by name (#334)
+    web on|off                the web across the thumb's notch
+    trim on|off               the sleeve's flared vertex pulled in
+    sleevecap on|off          the drawn age's sleeve closed at the shoulder
+    gem on|off                the gauntlets' gem in a fixed shade
   web                         a small web across the notch between the thumb and the hand, behind the roll (#317)
     on                        drawn (default)
     off                       not drawn

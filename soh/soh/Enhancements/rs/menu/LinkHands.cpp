@@ -1,5 +1,13 @@
 /*
  * LinkHands.cpp - the scroll's hands, cut from Link's own model (sturdy-bassoon#299). LinkHands.h has the design.
+ * This file is the layering and the animation: the matrix chain, the two copies and what goes in front.
+ * Beside it (#334):
+ *   LinkHandsTuning.cpp    the numbers, one block per variant, and the settings they are read through
+ *   LinkHandsPatches.cpp   fixes to the vanilla meshes themselves (mesh patches)
+ *   LinkHandsConsole.cpp   `menu hand ...`
+ *   LinkHandsLists.h       how a vanilla list is read
+ * "Owner look n" below is a section of a run record: sturdy-bassoon docs/test-runs/2026-11-07-issue-299-link-hands/ or,
+ * where it says #317, 2026-11-11-issue-317-hand-regions/.
  *
  * What was measured to write this, so the next reader does not have to (from the extracted oot.o2r; the run
  * record in sturdy-bassoon docs/test-runs/ has the script):
@@ -20,16 +28,18 @@
  */
 
 #include "LinkHandsDraw.h"
+#include "LinkHandsLists.h"
+#include "LinkHandsPatches.h"
 #include "LinkHandsTuning.h"
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <memory>
+#include <string>
 #include <unordered_map>
+#include <vector>
 
 #include <libultraship/bridge/consolevariablebridge.h>
 #include <libultraship/bridge/resourcebridge.h>
@@ -53,15 +63,7 @@ using namespace RsHands;
 
 // --- the data: hand sets and arm pieces ------------------------------------------------------------------------
 
-// One age's arms. Index [side] is the SCREEN side, and screen left is Link's left: the POV is his.
-struct RsHandSet {
-    const char* id;
-    const char* upper[2];
-    const char* forearm[2];
-    const char* hand[2][kGripCount];
-};
-
-static const RsHandSet kHandSets[2] = {
+const RsHandSet RsHands::kHandSets[2] = {
     { "adult",
       { gLinkAdultLeftShoulderNearDL, gLinkAdultRightShoulderNearDL },
       { gLinkAdultLeftArmNearDL, gLinkAdultRightArmNearDL },
@@ -179,33 +181,9 @@ static const RsArmPiece kArmPieces[] = {
 };
 constexpr int32_t kArmPieceCount = (int32_t)(sizeof(kArmPieces) / sizeof(kArmPieces[0]));
 
+// `menu hand upper twosided on`, a diagnostic: the child's upper arm with no culling, so its inside shows.
 static const Gfx kNoCullDL[] = { gsSPClearGeometryMode(G_CULL_BACK | G_CULL_FRONT), gsSPEndDisplayList() };
-// THE THUMB'S WEB (#317, owner look 4): the mesh is closed, but between the thumb and the side of the hand it has a
-// notch - two silhouette edges meeting at the thumb's base. At down 13 / up 11 the left roll's edge stops 2-3 pixels
-// short of the notch's point and the backdrop shows through it (a green speck on `menu backdrop green`, since #299). So
-// a small web is drawn across the notch's point: three vertices of its own, loaded beside the glove's batch so it takes
-// the glove's material, `apex` the base's vertex, the other two `reach` of the way along the notch's two edges. In THE
-// FINGERS' copy, under their pushed-back matrix: behind the roll, the paper and the rest of the hand, so it shows only
-// where nothing else drew - the notch's point below the roll's edge. (Under the hand's own matrix it came over the roll
-// at the flat ticks.)
-// Per set, grip and side, by the vertices' model positions (from `menu hand tris l full`); none = no web.
-// `menu hand web on|off`.
-struct RsHandWeb {
-    int16_t apex[3];   // the notch's point, a vertex of the glove's batch
-    int16_t along[3];  // the glove-side edge's far vertex, in the same batch
-    int16_t across[3]; // the thumb-side edge's far vertex (any batch: only its position is used)
-    float reach;       // how far along the two edges the web goes
-};
-static const RsHandWeb kAdultOpenLeftWeb = { { 235, 412, -34 }, { 222, 598, 51 }, { 197, 649, -50 }, 0.15f };
-static const RsHandWeb* WebFor(int32_t set, int32_t grip, int32_t side) {
-    if (CVarGetInteger(CVAR_RS_HAND("Web"), 1) == 0) {
-        return nullptr;
-    }
-    return set == 0 && grip == 1 && side == 0 ? &kAdultOpenLeftWeb : nullptr;
-}
-static bool Trim() {
-    return CVarGetInteger(CVAR_RS_HAND("Trim"), 1) != 0;
-}
+
 // --- the skeleton: which limbs own which matrix slot ------------------------------------------------------------
 
 struct RsSkeletonInfo {
@@ -282,27 +260,6 @@ struct RsListVerts {
 };
 static std::unordered_map<const Gfx*, RsListVerts> sListVerts;
 
-// The vertices a G_VTX_OTR_HASH loads. The interpreter caches the resolved pointer into w1 the first time it runs
-// the command (gfx_vtx_hash_handler_custom), and tells the two apart the same way: an "offset" above 0xFFFFF is a
-// pointer. A trimmed copy (below) is built with pointers in w1 from the start.
-static const Vtx* HashVerts(const Gfx* g) {
-    const uintptr_t offset = g->words.w1;
-    if (offset > 0xFFFFF) {
-        return (const Vtx*)offset;
-    }
-    const Gfx* h = g + 1;
-    const uint64_t hash = ((uint64_t)h->words.w0 << 32) + (uint64_t)(uint32_t)h->words.w1;
-    const char* base = (const char*)ResourceGetDataByCrc(hash);
-    return base != nullptr ? (const Vtx*)(base + offset) : nullptr;
-}
-
-// The 128-bit forms (DisplayListFactory.cpp): the command's second word is part of it.
-static bool IsWide(uint8_t op) {
-    return op == (uint8_t)G_VTX_OTR_HASH || op == (uint8_t)G_SETTIMG_OTR_HASH || op == (uint8_t)G_DL_OTR_HASH ||
-           op == (uint8_t)G_MARKER || op == (uint8_t)G_MTX_OTR || op == (uint8_t)G_BRANCH_Z_OTR ||
-           op == (uint8_t)G_MOVEMEM_OTR;
-}
-
 static const RsListVerts& ListVerts(const Gfx* list) {
     auto it = sListVerts.find(list);
     if (it != sListVerts.end()) {
@@ -317,8 +274,7 @@ static const RsListVerts& ListVerts(const Gfx* list) {
             break;
         }
         if (op == (uint8_t)G_MTX) {
-            const uintptr_t addr = g->words.w1;
-            slot = (addr >> 24) == 0x0D ? (int8_t)(((addr & 0xFFFFFF) & ~(uintptr_t)1) / sizeof(Mtx)) : -1;
+            slot = (int8_t)SlotOf(g->words.w1);
         } else if (op == (uint8_t)G_VTX_OTR_HASH) {
             const int32_t n = (int32_t)((g->words.w0 >> 12) & 0xFF);
             const Vtx* v = HashVerts(g);
@@ -332,356 +288,6 @@ static const RsListVerts& ListVerts(const Gfx* list) {
         }
     }
     return out;
-}
-
-// --- sleeve trims: vertices moved in a copy of a list ------------------------------------------------------------
-//
-// CALL 5 OF THE OWNER'S SESSION, the "rogue tunic triangle". Each upper arm's tunic sleeve has one vertex that
-// flares well out from the rest, 15 model units short of the elbow: (702, 10, +-408) adult against +-220..278 for
-// its neighbours, (567, 10, +-302) child against +-138..160. On Link that flap sits against his body and is never
-// seen; cut out and turned a quarter (rot y -90) it sticks straight out sideways, left on the left arm and right on
-// the right - exactly what the owner saw. It is NOT the shoulder's weld to the torso (slot 17): those five vertices
-// are at the far, shoulder end of the upper arm, off the bottom of the screen.
-//
-// The trim pulls that one vertex in to its neighbours' depth, in a COPY of the list with its own vertex arrays: the
-// game's own data is shared with Link in the world and is never written. A row is a set, a side, the vertex as the
-// list has it and where it goes. `menu hand trim off` draws the lists untouched, for an A/B.
-//
-// The child's rows fold the point flat instead (#317, owner 2026-12-19: "the little slivers of green tunic that point
-// out oddly" at the flat rest and the first ticks of the close). Pulled in to +-160 only, with his arms at their own
-// length, the flap stood just proud of the forearm's edge at the elbow and showed as a thin green spike on each side of
-// it there. Moved instead onto the middle of the sleeve's rim beside it, (476, 18, +-158), the flap lies flat in the
-// rim: at the rest only the sleeve's own edge shows at the bottom, and the turn is unchanged (run record, image 37).
-struct RsVertexTrim {
-    int32_t set;  // 0 adult, 1 child
-    int32_t side; // 0 left, 1 right
-    Vec3s from;
-    Vec3s to;
-};
-static const RsVertexTrim kSleeveTrims[] = {
-    { 0, 0, { 702, 10, 408 }, { 702, 10, 250 } },
-    { 0, 1, { 702, 10, -408 }, { 702, 10, -250 } },
-    { 1, 0, { 567, 10, 302 }, { 476, 18, 158 } },
-    { 1, 1, { 567, 10, -303 }, { 476, 18, -158 } },
-};
-
-struct RsTrimmedList {
-    std::vector<Gfx> gfx;
-    std::vector<std::unique_ptr<Vtx[]>> verts;
-    int32_t moved = 0;
-};
-static std::unordered_map<const Gfx*, RsTrimmedList> sTrimmed;
-
-// The list to draw for `source` on this set and side: a trimmed copy if a row matches one of its vertices, else the
-// source itself. Built once per list; `moved` counts the vertices the rows moved.
-static const Gfx* TrimmedList(const Gfx* source, int32_t set, int32_t side, int32_t* moved) {
-    *moved = 0;
-    if (source == nullptr || !Trim()) {
-        return source;
-    }
-    auto it = sTrimmed.find(source);
-    if (it == sTrimmed.end()) {
-        RsTrimmedList& out = sTrimmed[source];
-        for (const Gfx* g = source; out.gfx.size() < 4096; g++) {
-            const uint8_t op = (uint8_t)(g->words.w0 >> 24);
-            out.gfx.push_back(*g);
-            if (op == (uint8_t)G_ENDDL) {
-                break;
-            }
-            if (op == (uint8_t)G_VTX_OTR_HASH) {
-                const int32_t n = (int32_t)((g->words.w0 >> 12) & 0xFF);
-                const Vtx* v = HashVerts(g);
-                if (v != nullptr) {
-                    std::unique_ptr<Vtx[]> copy(new Vtx[n]);
-                    std::memcpy(copy.get(), v, n * sizeof(Vtx));
-                    for (int32_t k = 0; k < n; k++) {
-                        for (const RsVertexTrim& t : kSleeveTrims) {
-                            Vtx& c = copy[k];
-                            if (t.set == set && t.side == side && c.v.ob[0] == t.from.x && c.v.ob[1] == t.from.y &&
-                                c.v.ob[2] == t.from.z) {
-                                c.v.ob[0] = t.to.x;
-                                c.v.ob[1] = t.to.y;
-                                c.v.ob[2] = t.to.z;
-                                out.moved++;
-                            }
-                        }
-                    }
-                    // A pointer in w1 is what the interpreter's own cache leaves there, so it reads this as one.
-                    out.gfx.back().words.w1 = (uintptr_t)copy.get();
-                    out.verts.push_back(std::move(copy));
-                }
-            }
-            if (IsWide(op)) {
-                g++;
-                out.gfx.push_back(*g);
-            }
-        }
-        it = sTrimmed.find(source);
-    }
-    if (it->second.moved == 0) {
-        return source;
-    }
-    *moved = it->second.moved;
-    return it->second.gfx.data();
-}
-
-// --- the sleeve's shoulder end: the torso weld pulled onto the arm ------------------------------------------------
-//
-// #317, owner 2026-12-16, young Link's arm at its own length mid-turn: the tunic sleeve "looks like a weird, incomplete
-// model from this angle". The upper arm list is stitched to Link's chest at its shoulder end: some of its triangles
-// join the sleeve's open ring (vertices under the upper arm's own matrix) to vertices loaded under the torso's matrix
-// (slot 17, `menu hand mesh`). With no chest drawn, those triangles fan out to where his body would be - the flat green
-// flap. Capped, the torso's vertices are drawn under the upper arm's own matrix instead and all sit on one point on the
-// arm's axis, `depth` model units past the ring's centre toward the shoulder: the same triangles close the sleeve into
-// a rounded end. A copy of the list, as the trims are; the game's own data is never written. 100 is a point, 200 a
-// blunt sleeve end (the default, owner 2026-12-19), 300-400 a spike. The adult has it since his own arms lost their
-// stretch (2026-12-25): the same weld showed as a thin green spike off his sleeve at ticks 12-13. `menu hand sleevecap
-// <depth>|off|default`, the drawn age's own.
-constexpr float kDefaultSleeveCap = 200.0f;
-static const char* SleeveCapKey() {
-    return HandSet() == 1 ? CVAR_RS_HAND("C.SleeveCap") : CVAR_RS_HAND("SleeveCapAdult");
-}
-static float SleeveCapDepth() {
-    return CVarGetFloat(SleeveCapKey(), kDefaultSleeveCap);
-}
-struct RsCappedList {
-    std::vector<Gfx> gfx;
-    std::vector<std::unique_ptr<Vtx[]>> verts;
-    int32_t moved = 0;
-};
-static std::unordered_map<uint64_t, RsCappedList> sCapped;
-static const Gfx* CappedList(const Gfx* source, int32_t ownSlot, float depth, int32_t* moved) {
-    *moved = 0;
-    if (source == nullptr || depth < 0.0f) {
-        return source;
-    }
-    const uint64_t key =
-        ((uint64_t)(uintptr_t)source << 12) ^ (uint64_t)(int32_t)(depth * 4.0f) ^ ((uint64_t)ownSlot << 56);
-    auto it = sCapped.find(key);
-    if (it == sCapped.end()) {
-        RsCappedList& out = sCapped[key];
-        auto slotOf = [](uintptr_t addr) {
-            return (addr >> 24) == 0x0D ? (int32_t)(((addr & 0xFFFFFF) & ~(uintptr_t)1) / sizeof(Mtx)) : -1;
-        };
-        // Pass 1: the ring - own-slot vertices of every triangle that also has a foreign-slot vertex.
-        int32_t vbSlot[64] = {};
-        float vbPos[64][3] = {};
-        float sum[3] = {};
-        int32_t ringN = 0;
-        std::vector<std::array<float, 3>> ring;
-        int32_t slot = -1;
-        auto addRing = [&](int32_t k) {
-            for (const auto& r : ring) {
-                if (r[0] == vbPos[k][0] && r[1] == vbPos[k][1] && r[2] == vbPos[k][2]) {
-                    return;
-                }
-            }
-            ring.push_back({ vbPos[k][0], vbPos[k][1], vbPos[k][2] });
-            for (int32_t c = 0; c < 3; c++) {
-                sum[c] += vbPos[k][c];
-            }
-            ringN++;
-        };
-        auto tri = [&](uint32_t w) {
-            const int32_t a = (int32_t)((w >> 16) & 0xFF) / 2 & 63, b = (int32_t)((w >> 8) & 0xFF) / 2 & 63,
-                          c = (int32_t)(w & 0xFF) / 2 & 63;
-            const int32_t v[3] = { a, b, c };
-            bool foreign = false;
-            for (int32_t k : v) {
-                foreign = foreign || vbSlot[k] != ownSlot;
-            }
-            if (foreign) {
-                for (int32_t k : v) {
-                    if (vbSlot[k] == ownSlot) {
-                        addRing(k);
-                    }
-                }
-            }
-        };
-        for (const Gfx* g = source; g != nullptr; g++) {
-            const uint8_t op = (uint8_t)(g->words.w0 >> 24);
-            if (op == (uint8_t)G_ENDDL) {
-                break;
-            }
-            if (op == (uint8_t)G_MTX) {
-                slot = slotOf(g->words.w1);
-            } else if (op == (uint8_t)G_VTX_OTR_HASH) {
-                const int32_t nv = (int32_t)((g->words.w0 >> 12) & 0xFF);
-                const int32_t v0 = (int32_t)((g->words.w0 >> 1) & 0x7F) - nv;
-                const Vtx* v = HashVerts(g);
-                for (int32_t k = 0; v != nullptr && k < nv; k++) {
-                    vbSlot[(v0 + k) & 63] = slot;
-                    for (int32_t c = 0; c < 3; c++) {
-                        vbPos[(v0 + k) & 63][c] = v[k].v.ob[c];
-                    }
-                }
-            } else if (op == (uint8_t)G_TRI1) {
-                tri((uint32_t)g->words.w0);
-            } else if (op == (uint8_t)G_TRI2) {
-                tri((uint32_t)g->words.w0);
-                tri((uint32_t)g->words.w1);
-            }
-            if (IsWide(op)) {
-                g++;
-            }
-        }
-        // The cap point: the ring's centre, `depth` further toward the shoulder (the arm's -x).
-        const float cap[3] = { ringN > 0 ? sum[0] / ringN - depth : 0.0f, ringN > 0 ? sum[1] / ringN : 0.0f,
-                               ringN > 0 ? sum[2] / ringN : 0.0f };
-        // Pass 2: the copy - every foreign matrix load retargeted to the arm's own, its vertices moved to the point.
-        slot = -1;
-        for (const Gfx* g = source; out.gfx.size() < 4096; g++) {
-            const uint8_t op = (uint8_t)(g->words.w0 >> 24);
-            out.gfx.push_back(*g);
-            if (op == (uint8_t)G_ENDDL) {
-                break;
-            }
-            if (op == (uint8_t)G_MTX) {
-                slot = slotOf(g->words.w1);
-                if (ringN > 0 && slot >= 0 && slot != ownSlot) {
-                    out.gfx.back().words.w1 = (uintptr_t)0x0D000000 | (uintptr_t)(ownSlot * sizeof(Mtx)) |
-                                              (g->words.w1 & 1);
-                }
-            } else if (op == (uint8_t)G_VTX_OTR_HASH && ringN > 0 && slot >= 0 && slot != ownSlot) {
-                const int32_t n = (int32_t)((g->words.w0 >> 12) & 0xFF);
-                const Vtx* v = HashVerts(g);
-                if (v != nullptr) {
-                    std::unique_ptr<Vtx[]> copy(new Vtx[n]);
-                    std::memcpy(copy.get(), v, n * sizeof(Vtx));
-                    for (int32_t k = 0; k < n; k++) {
-                        for (int32_t c = 0; c < 3; c++) {
-                            copy[k].v.ob[c] = (s16)std::lround(cap[c]);
-                        }
-                        copy[k].n.n[0] = -120; // facing the shoulder
-                        copy[k].n.n[1] = 0;
-                        copy[k].n.n[2] = 0;
-                        out.moved++;
-                    }
-                    out.gfx.back().words.w1 = (uintptr_t)copy.get();
-                    out.verts.push_back(std::move(copy));
-                }
-            }
-            if (IsWide(op)) {
-                g++;
-                out.gfx.push_back(*g);
-            }
-        }
-        it = sCapped.find(key);
-    }
-    if (it->second.moved == 0) {
-        return source;
-    }
-    *moved = it->second.moved;
-    return it->second.gfx.data();
-}
-
-// --- the gauntlets' gem: a fixed light ----------------------------------------------------------------------------
-//
-// #317, owner 2026-12-25: the red gem on the back of each gauntlet flickered through the turn. It is not a layering
-// fault: its few facets are lit AND reflection-mapped (G_LIGHTING with G_TEXTURE_GEN), so as the hand swings each one
-// ran from near black to full red within a tick or two. Here its facets get a shade that is part of the model instead:
-// a copy of the plate's list with lighting and the reflection off from the gem's prim colour on, its vertices coloured
-// by their normals against a light that turns with the hand. The metal keeps its moving light. The gem is the list's
-// last material, found by its prim colour; the bracer has none and is drawn as it is. The game's own data is never
-// written. `menu hand gem fixed|lit` (lit: the game's).
-constexpr uint32_t kGemPrim = 0xFE0F0FFF;
-constexpr float kGemShadeLow = 0.55f; // a facet the light does not reach; one facing it is 1
-static bool GemFixed() {
-    return CVarGetInteger(CVAR_RS_HAND("GemFixed"), 1) != 0;
-}
-struct RsGemList {
-    std::vector<Gfx> gfx;
-    std::vector<std::unique_ptr<Vtx[]>> verts;
-    bool found = false;
-};
-static std::unordered_map<const Gfx*, RsGemList> sGems;
-static const Gfx* GemList(const Gfx* source) {
-    if (source == nullptr || !GemFixed()) {
-        return source;
-    }
-    auto it = sGems.find(source);
-    if (it == sGems.end()) {
-        RsGemList& out = sGems[source];
-        // Pass 1: the light, the gem's mean normal (straight out of the back of the hand) leaned toward the fingers.
-        float light[3] = {};
-        bool gem = false;
-        int32_t words = 0;
-        for (const Gfx* g = source; words < 4096; g++, words++) {
-            const uint8_t op = (uint8_t)(g->words.w0 >> 24);
-            if (op == (uint8_t)G_ENDDL) {
-                break;
-            }
-            if (op == (uint8_t)G_SETPRIMCOLOR) {
-                gem = (uint32_t)g->words.w1 == kGemPrim;
-            } else if (gem && op == (uint8_t)G_VTX_OTR_HASH) {
-                const int32_t n = (int32_t)((g->words.w0 >> 12) & 0xFF);
-                const Vtx* v = HashVerts(g);
-                for (int32_t k = 0; v != nullptr && k < n; k++) {
-                    for (int32_t c = 0; c < 3; c++) {
-                        light[c] += (float)(int8_t)v[k].n.n[c];
-                    }
-                }
-            }
-            if (IsWide(op)) {
-                g++;
-                words++;
-            }
-        }
-        auto normalize = [](float v[3]) {
-            const float len = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
-            for (int32_t c = 0; len > 0.0f && c < 3; c++) {
-                v[c] /= len;
-            }
-        };
-        normalize(light);
-        light[1] += 0.5f;
-        normalize(light);
-        // Pass 2: the copy.
-        gem = false;
-        const uint32_t reflect = G_LIGHTING | G_TEXTURE_GEN | G_TEXTURE_GEN_LINEAR;
-        for (const Gfx* g = source; out.gfx.size() < 4096; g++) {
-            const uint8_t op = (uint8_t)(g->words.w0 >> 24);
-            if (op == (uint8_t)G_ENDDL) {
-                if (out.found) {
-                    out.gfx.push_back(gsSPSetGeometryMode(reflect)); // as the game's list leaves it
-                }
-                out.gfx.push_back(*g);
-                break;
-            }
-            out.gfx.push_back(*g);
-            if (op == (uint8_t)G_SETPRIMCOLOR && (uint32_t)g->words.w1 == kGemPrim) {
-                gem = true;
-                out.found = true;
-                out.gfx.push_back(gsSPClearGeometryMode(reflect));
-                out.gfx.push_back(gsDPSetCombineLERP(PRIMITIVE, 0, SHADE, 0, 0, 0, 0, 1, 0, 0, 0, COMBINED, 0, 0, 0, 1));
-            } else if (gem && op == (uint8_t)G_VTX_OTR_HASH) {
-                const int32_t n = (int32_t)((g->words.w0 >> 12) & 0xFF);
-                const Vtx* v = HashVerts(g);
-                if (v != nullptr) {
-                    std::unique_ptr<Vtx[]> copy(new Vtx[n]);
-                    std::memcpy(copy.get(), v, n * sizeof(Vtx));
-                    for (int32_t k = 0; k < n; k++) {
-                        float nrm[3] = { (float)(int8_t)v[k].n.n[0], (float)(int8_t)v[k].n.n[1],
-                                         (float)(int8_t)v[k].n.n[2] };
-                        normalize(nrm);
-                        const float dot =
-                            std::max(0.0f, nrm[0] * light[0] + nrm[1] * light[1] + nrm[2] * light[2]);
-                        const u8 shade = (u8)std::lround(255.0f * (kGemShadeLow + (1.0f - kGemShadeLow) * dot));
-                        copy[k].v.cn[0] = copy[k].v.cn[1] = copy[k].v.cn[2] = shade;
-                        copy[k].v.cn[3] = 255;
-                    }
-                    out.gfx.back().words.w1 = (uintptr_t)copy.get();
-                    out.verts.push_back(std::move(copy));
-                }
-            }
-            if (IsWide(op)) {
-                g++;
-                out.gfx.push_back(*g);
-            }
-        }
-        it = sGems.find(source);
-    }
-    return it->second.found ? it->second.gfx.data() : source;
 }
 
 // --- status ------------------------------------------------------------------------------------------------------
@@ -767,17 +373,11 @@ bool RsLinkHands_PushOccluderState(std::vector<Gfx>& dl, bool textured) {
     }
     dl.push_back(gsDPPipeSync());
     if (textured) {
-        // THE CUT'S ALPHA (owner look 7, a green sliver between the right roll's outer edge and the hand): the
-        // interpreter's alpha threshold is fixed in the shader at 8/256 and ignores the blend colour, so the occluders
-        // wrote depth across the art's soft alpha fringe, which the visible draw (bilinear, blended) shows as almost
-        // transparent - hiding hand pixels just outside the visible roll and paper. So the combiner subtracts the
-        // wanted cut first: alpha = (TEXEL0 - PRIM) * SHADE (vertex alpha 1), and the fixed test then discards
-        // everything below CutAlpha. 8 is the old cut (see kDefaultCutAlpha for the sweep). The art's own alpha is
-        // all-or-nothing, so what made the sliver was FILTERING: the visible draw is bilinear, which fades the last
-        // texel's outer half toward the backdrop, while the point-sampled occluder covered that whole texel. So above
-        // the old cut the occluder samples bilinear too, and its cut at half alpha lands on the visible edge's
-        // half-alpha contour. (Point sampling was look 2's BLUE fix, when the cut was the fixed 3%: bilinear then kept
-        // the faint fringe and cut fingertips short.)
+        // THE CUT'S ALPHA (owner look 8): the interpreter's alpha threshold is fixed in the shader at 8/256 and ignores
+        // the blend colour, so the combiner subtracts the wanted cut first: alpha = (TEXEL0 - PRIM) * SHADE (vertex
+        // alpha
+        // 1), and the fixed test then discards everything below CutAlpha. The art's own alpha is all-or-nothing, so
+        // above the shader's 8 the occluder also samples bilinear, or the cut would change nothing.
         const int32_t cut = std::clamp(CutAlpha(), 0, 255);
         dl.push_back(gsSPTexture(0xFFFF, 0xFFFF, 0, G_TX_RENDERTILE, G_ON));
         dl.push_back(gsDPSetCombineLERP(0, 0, 0, TEXEL0, TEXEL0, PRIMITIVE, SHADE, 0, 0, 0, 0, TEXEL0, TEXEL0,
@@ -808,14 +408,6 @@ bool RsLinkHands_PushOccluderState(std::vector<Gfx>& dl, bool textured) {
 // wholly behind the plane STRADDLES it. Look 2's rule (by the vertices' sum against z 0) without `mixed`.
 // Two steps since #317: ClassifyList decides each triangle's pass once a frame and records where it sits in the hand
 // bone's own space - what THE REGIONS and THE OVERLAYS read - and SplitList copies out one pass.
-struct RsTriClass {
-    float c[3];    // the centroid in the hand limb's model space
-    int8_t pass;   // kSplitFront, kSplitBack, kSplitFingers or kSplitSkip
-    bool straddle; // a back triangle not wholly behind the paper's plane
-    float v[3][3]; // its vertices in the hand limb's model space
-    float s[3][3]; // ...and on screen: x right, y up, z toward the viewer (game units, before the depth halves)
-};
-
 // `forced(index, centroid)` returns the pass a rule gives a triangle, or kSplitFree to leave it to the cut.
 template <typename SlotMf, typename Forced>
 static void ClassifyList(const Gfx* src, const MtxF* own, const SlotMf& mfForSlot, bool mixed, float frontZ,
@@ -860,8 +452,7 @@ static void ClassifyList(const Gfx* src, const MtxF* own, const SlotMf& mfForSlo
             break;
         }
         if (op == (uint8_t)G_MTX) {
-            const uintptr_t addr = g->words.w1;
-            slot = (addr >> 24) == 0x0D ? (int8_t)(((addr & 0xFFFFFF) & ~(uintptr_t)1) / sizeof(Mtx)) : -1;
+            slot = (int8_t)SlotOf(g->words.w1);
         } else if (op == (uint8_t)G_VTX_OTR_HASH) {
             const int32_t nv = (int32_t)((g->words.w0 >> 12) & 0xFF);
             const int32_t v0 = (int32_t)((g->words.w0 >> 1) & 0x7F) - nv;
@@ -898,10 +489,10 @@ static void ClassifyList(const Gfx* src, const MtxF* own, const SlotMf& mfForSlo
 // sets keeps its own flags - the depth compare and write, and a texture edge's alpha cut - but gets the scroll
 // occluders' invisible blender (RS_RM_HAND_OCCLUDER): the copy writes depth and no colour, and only where its own
 // coloured draw would. (Not gSPFade's depth pass: that drops the alpha cut, so the plate's transparent rim texels wrote
-// depth too.) Null when none are kept.
+// depth too.) `fill` is the list's fill patch, added to the copy. Null when nothing is kept or filled.
 static const Gfx* SplitList(GraphicsContext* gfxCtx, const Gfx* src, int32_t want, const std::vector<RsTriClass>& cls,
                             int32_t* count, int32_t* straddle, int32_t fromSlot = -1, Mtx* toMtx = nullptr,
-                            bool depthOnly = false, const RsHandWeb* web = nullptr) {
+                            bool depthOnly = false, const RsMeshFill* fill = nullptr) {
     size_t words = 0;
     for (const Gfx* g = src; words < 4096; g++) {
         words++;
@@ -914,41 +505,10 @@ static const Gfx* SplitList(GraphicsContext* gfxCtx, const Gfx* src, int32_t wan
             words++;
         }
     }
-    Gfx* out = (Gfx*)Graph_Alloc(gfxCtx, (words + 2) * sizeof(Gfx));
+    Gfx* out = (Gfx*)Graph_Alloc(gfxCtx, (words + kFillWords) * sizeof(Gfx));
     size_t n = 0;
     int32_t kept = 0;
-    bool webDrawn = false;
-    // THE THUMB'S WEB, after the vertex load holding both its apex and its glove-side vertex: its own three vertices in
-    // slots the hand's loads never reach (they use up to 32 of the interpreter's 64), both windings so one survives the
-    // cull.
-    auto addWeb = [&](const Gfx* load) {
-        const Vtx* v = HashVerts(load);
-        const int32_t nv = (int32_t)((load->words.w0 >> 12) & 0xFF);
-        int32_t ia = -1;
-        int32_t ib = -1;
-        for (int32_t k = 0; v != nullptr && k < nv; k++) {
-            const short* ob = v[k].v.ob;
-            if (ob[0] == web->apex[0] && ob[1] == web->apex[1] && ob[2] == web->apex[2]) {
-                ia = k;
-            } else if (ob[0] == web->along[0] && ob[1] == web->along[1] && ob[2] == web->along[2]) {
-                ib = k;
-            }
-        }
-        if (ia < 0 || ib < 0) {
-            return false;
-        }
-        Vtx* w = (Vtx*)Graph_Alloc(gfxCtx, 3 * sizeof(Vtx));
-        for (int32_t k = 0; k < 3; k++) {
-            w[k] = v[ia];
-        }
-        for (int32_t c = 0; c < 3; c++) {
-            w[1].v.ob[c] = (short)std::lround(web->apex[c] + web->reach * (web->along[c] - web->apex[c]));
-            w[2].v.ob[c] = (short)std::lround(web->apex[c] + web->reach * (web->across[c] - web->apex[c]));
-        }
-        out[n++] = gsSPVertex(w, 3, 60);
-        out[n++] = gsSP2Triangles(60, 61, 62, 0, 60, 62, 61, 0);
-        return true;
-    };
+    bool filled = false;
     size_t triIndex = 0;
     auto keep = [&]() {
         const size_t index = triIndex++;
@@ -971,8 +531,7 @@ static const Gfx* SplitList(GraphicsContext* gfxCtx, const Gfx* src, int32_t wan
                             GBL_c2(G_BL_CLR_IN, G_BL_0, G_BL_CLR_MEM, G_BL_1MA);
         } else if (op == (uint8_t)G_MTX) {
             const uintptr_t addr = g->words.w1;
-            if (toMtx != nullptr && (addr >> 24) == 0x0D &&
-                (int32_t)(((addr & 0xFFFFFF) & ~(uintptr_t)1) / sizeof(Mtx)) == fromSlot) {
+            if (toMtx != nullptr && (addr >> 24) == 0x0D && SlotOf(addr) == fromSlot) {
                 copy.words.w1 = (uintptr_t)toMtx;
             }
         } else if (op == (uint8_t)G_TRI1) {
@@ -1003,18 +562,25 @@ static const Gfx* SplitList(GraphicsContext* gfxCtx, const Gfx* src, int32_t wan
             g++;
             out[n++] = *g;
         }
-        if (web != nullptr && !webDrawn && op == (uint8_t)G_VTX_OTR_HASH) {
-            webDrawn = addWeb(g - 1);
+        if (fill != nullptr && !filled && op == (uint8_t)G_VTX_OTR_HASH) {
+            const int32_t added = EmitFill(gfxCtx, *fill, g - 1, &out[n]);
+            n += added;
+            filled = added > 0;
         }
     }
     *count += kept;
-    return kept > 0 || webDrawn ? out : nullptr;
+    return kept > 0 || filled ? out : nullptr;
 }
 
-// THE TRIANGLE MAP (#317): last frame's classes per side and item - the hand first, then each overlay under its
-// matrix. `menu hand tris <l|r>` prints them; it is what THE REGIONS were read off.
+// THE TRIANGLE MAP (LinkHandsLists.h).
 static std::vector<std::vector<RsTriClass>> sTriMap[2];
 static std::vector<std::string> sTriItems[2];
+const std::vector<std::vector<RsTriClass>>& RsHands::TriMap(int32_t side) {
+    return sTriMap[side];
+}
+const std::vector<std::string>& RsHands::TriItems(int32_t side) {
+    return sTriItems[side];
+}
 
 static void ToScreen(const MtxF* mf, const Vec3s& p, float ext[4]) {
     Vec3f src = { (float)p.x, (float)p.y, (float)p.z };
@@ -1102,7 +668,10 @@ void RsLinkHands_Draw(PlayState* play, GraphicsContext* gfxCtx, std::vector<Gfx>
     // The offset and paper for this tick of the level gesture, from the side's key tables.
     float key[4];
     KeyAt(side, keyUp, keyTick, pose, key);
-    // ANCHOR MODE: the key table keeps the paper and roll depth; the offset comes from the anchors.
+    // ANCHOR MODE (owner look 8): a per-tick offset is in the hand's turned frame, so a step in it kinks the grip's
+    // path on screen. Here the grip is pinned to a point in ITS ROLL'S frame, moved from a flat anchor to an upright
+    // one on the turn's own eased curve; the hand's turn is still the swivel. Both points come from the key table's two
+    // ends unless set, and the key table keeps the paper and roll depth.
     sStatus.anchored[side] = AnchorMode(side);
     if (sStatus.anchored[side]) {
         float endKey[4];
@@ -1132,7 +701,9 @@ void RsLinkHands_Draw(PlayState* play, GraphicsContext* gfxCtx, std::vector<Gfx>
     }
     sStatus.nudge[side][0] = nudge[0];
     sStatus.nudge[side][1] = nudge[1];
-    // THE OVERLAY'S PAPER: is a hand overlay worn - a worn piece with a list wholly under the hand's matrix slot?
+    // THE OVERLAY'S PAPER (#317 owner look 1): near the roll's edge a plate stands proud of the hand, so its tip came
+    // over the roll. While a hand overlay is worn - a worn piece with a list wholly under the hand's matrix slot - the
+    // hand sits further back from kOverlayPaperTick on. Under the ortho that is depth only: nothing moves on screen.
     bool handOverlay = false;
     for (int32_t i = 0; i < kArmPieceCount && loaded && slotHand >= 0 && PartsByRegion(); i++) {
         const RsArmPiece& piece = kArmPieces[i];
@@ -1174,7 +745,7 @@ void RsLinkHands_Draw(PlayState* play, GraphicsContext* gfxCtx, std::vector<Gfx>
     handChain(kFingerBias);
     Matrix_ToMtx(mtxFingers, (char*)__FILE__, __LINE__);
     Matrix_Pop();
-    // THE PLATE'S CUFF, the same way. Always emitted.
+    // THE PLATE'S CUFF, the same way but nearer. Always emitted.
     const float plateCuff = PlateCuff();
     Matrix_Push();
     handChain(-plateCuff);
@@ -1251,7 +822,7 @@ void RsLinkHands_Draw(PlayState* play, GraphicsContext* gfxCtx, std::vector<Gfx>
     sStatus.occlude = Occlude();
     sStatus.paper = paper;
     sStatus.reach = reach;
-    sStatus.trim = Trim();
+    sStatus.trim = PatchOn("trim");
     sStatus.trimmed[side] = 0;
     if (!loaded || slotHand < 0 || slotFore < 0 || slotUpper < 0) {
         sStatus.dlists[side] = 0;
@@ -1313,7 +884,7 @@ void RsLinkHands_Draw(PlayState* play, GraphicsContext* gfxCtx, std::vector<Gfx>
         const char* name;
         int32_t slot;
         const MtxF* own;
-        bool trim;
+        bool upper;
         bool hasColour;
         Color_RGB8 colour;
         bool hand;
@@ -1375,14 +946,7 @@ void RsLinkHands_Draw(PlayState* play, GraphicsContext* gfxCtx, std::vector<Gfx>
         if (list == nullptr) {
             continue;
         }
-        if (items[i].trim) {
-            int32_t moved = 0;
-            list = TrimmedList(list, set, side, &moved);
-            sStatus.trimmed[side] += moved;
-            list = CappedList(list, items[i].slot, SleeveCapDepth(), &moved);
-        } else if (i > handItem) {
-            list = GemList(list);
-        }
+        list = PatchedList(items[i].name, list, items[i].slot, &sStatus.trimmed[side]);
         resolved[i] = list;
         const RsListVerts& lv = ListVerts(list);
         bool underHand = !lv.slot.empty();
@@ -1405,9 +969,18 @@ void RsLinkHands_Draw(PlayState* play, GraphicsContext* gfxCtx, std::vector<Gfx>
     const bool regions = PartsByRegion();
     const int32_t knuckle = KnuckleClass(side);
     const int32_t skip = SkipTri();
-    // Each triangle's PART - 0 none, 1 thumb, 2 fingers, 3 knuckle, 4 the thumb's root - by THE REGIONS or, with
-    // `parts tris`, by the
-    // per-triangle tables (which only the adult open hand has).
+    // THE REGIONS (#317): each triangle's PART, by where its centroid is in the hand limb's own frame (LIMB FRAMES, top
+    // of file), so one rule covers every mesh hung off the hand. Fingers run along +y; +x is the thumb's side; the palm
+    // faces -z on the left hand and +z on the right.
+    //   1 THUMB    past thumbX and thumbY, on the palm's side by more than thumbPalm: always in front
+    //   4 ROOT     the thumb's glove-covered base, below thumbTipY and nearer the back of the hand than rootPalm: in
+    //              front too, except that `platedepth off` cuts it while a plate is worn
+    //   3 KNUCKLE  else past fingerY and thumbX: its own setting
+    //   2 FINGERS  else past fingerY: always behind
+    //   5 HEEL     else below HeelY, the child's only: in front, as the hand holding a roll that runs down through
+    //              his fist
+    //   0          the cut decides
+    // With `parts tris` the per-triangle tables decide instead, which only the adult open hand has.
     const RsHandRegion& rg = Variant(set).regions;
     const float palmSign = side == 0 ? -1.0f : 1.0f;
     const uint64_t thumbTable = kThumbTris[set][grip][side];
@@ -1459,7 +1032,9 @@ void RsLinkHands_Draw(PlayState* play, GraphicsContext* gfxCtx, std::vector<Gfx>
     };
     sStatus.thumb[side] = !regions && thumbTable == 0 ? "none" : ThumbFront() ? "front" : "split";
     sStatus.fingers[side] = !regions && fingerTable == 0 ? "none" : FingersBack() ? "back" : "split";
-    // Every hand-slot item classified once: the hand, then THE OVERLAYS.
+    // Every hand-slot item classified once: the hand, then THE OVERLAYS (#317 owner look 1). A plate lies ON the hand
+    // and goes behind the roll's edge everywhere, as the bare glove does: past the knuckles with the fingers, elsewhere
+    // cut.
     sTriMap[side].clear();
     sTriItems[side].clear();
     std::vector<int32_t> mapOf(items.size(), -1);
@@ -1501,7 +1076,7 @@ void RsLinkHands_Draw(PlayState* play, GraphicsContext* gfxCtx, std::vector<Gfx>
             dl.push_back(gsDPSetEnvColor(items[i].colour.r, items[i].colour.g, items[i].colour.b, 0));
         }
         dl.push_back(gsSPMatrix(m, G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW));
-        const bool noCull = twoSided && items[i].slot == slotUpper && items[i].trim;
+        const bool noCull = twoSided && items[i].slot == slotUpper && items[i].upper;
         if (noCull) {
             dl.push_back(gsSPSegment(0x0C, kNoCullDL));
             dl.push_back(gsSPClearGeometryMode(G_CULL_BACK | G_CULL_FRONT));
@@ -1531,7 +1106,7 @@ void RsLinkHands_Draw(PlayState* play, GraphicsContext* gfxCtx, std::vector<Gfx>
             // THE FINGERS, under their pushed-back matrix, in this same depth-tested pass - an overlay's own load of
             // the hand's matrix swapped for it too.
             const Gfx* fingers = SplitList(gfxCtx, resolved[i], kSplitFingers, cls, &fingerTris, nullptr, slotHand,
-                                           mtxFingers, false, i == handItem ? WebFor(set, grip, side) : nullptr);
+                                           mtxFingers, false, FillFor(items[i].name));
             if (fingers != nullptr) {
                 emit(i, fingers, mtxFingers);
             }
@@ -1540,7 +1115,8 @@ void RsLinkHands_Draw(PlayState* play, GraphicsContext* gfxCtx, std::vector<Gfx>
     // PASS 2, in front (the near half): the arm whole, and the hand-slot items' front triangles - or the whole hand
     // when the scroll hides nothing.
     dl.push_back(gsSPMatrix(HandsOrtho(gfxCtx, true), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_PROJECTION));
-    // THE ARM BEHIND THE HAND: the hand's back triangles as depth only, first, so the pushed-back arm loses to them.
+    // THE ARM BEHIND THE HAND (#317, the child): the hand's back triangles as depth only, first, so the pushed-back arm
+    // loses to them and the wrist seam is always the hand's own outline.
     if (occlude && byTris && ArmBack() != 0.0f && mapOf[handItem] >= 0 && resolved[handItem] != nullptr) {
         int32_t unused = 0;
         const Gfx* back = SplitList(gfxCtx, resolved[handItem], kSplitBack, sTriMap[side][mapOf[handItem]], &unused,
@@ -1549,8 +1125,10 @@ void RsLinkHands_Draw(PlayState* play, GraphicsContext* gfxCtx, std::vector<Gfx>
             emit(handItem, back, &mtx[items[handItem].slot]);
         }
     }
-    // THE PLATE'S CUFF: each overlay's wrist triangles, before the arm. The front ones are taken out of the map copy
-    // the front pass below draws from.
+    // THE PLATE'S CUFF (#317, the gauntlets): each overlay's wrist triangles go down before the arm and a little
+    // nearer, so the arm shows only past the plate's own edge; the back ones as depth only, over the colour the back
+    // pass left. Without it a cuff triangle cut to the back pass always lost to the arm, which is in the near half. The
+    // front ones are taken out of the map copy the front pass below draws from.
     std::vector<std::vector<RsTriClass>> frontMap = sTriMap[side];
     if (occlude && byTris && plateCuff > 0.0f) {
         for (size_t k = 0; k < items.size(); k++) {
@@ -1587,8 +1165,9 @@ void RsLinkHands_Draw(PlayState* play, GraphicsContext* gfxCtx, std::vector<Gfx>
             continue;
         }
         if (byTris && i == handItem && overlayWorn && PlateDepth()) {
-            // THE PLATE'S DEPTH: each overlay's back triangles, depth only, before the hand's front triangles test
-            // against them.
+            // THE PLATE'S DEPTH (#317 owner look 4): each overlay's back triangles, depth only, before the hand's front
+            // triangles test against them, so the thumb's root gives way where the plate is nearer and covers the roll
+            // everywhere else. The plate's colour is still drawn only in the back pass, so it stays behind the roll.
             for (size_t k = 0; k < items.size(); k++) {
                 if (k == handItem || resolved[k] == nullptr || !items[k].hand || mapOf[k] < 0) {
                     continue;
@@ -1626,16 +1205,16 @@ RsLinkHandsStatus RsLinkHands_Status() {
     return sStatus;
 }
 
+// --- the console: `menu hand ...` -------------------------------------------------------------------------------
+
 static const char* const kCutNames[3] = { "tris", "pixel", "mixed" };
 static const char* const kKnuckleNames[3] = { "auto", "front", "back" };
 static const char* const kTriModeNames[5] = { "default", "front", "back", "fingers", "auto" };
 
-// --- the console: `menu hand ...` -------------------------------------------------------------------------------
-
 static const char* const kStrengthNames[4] = { "none", "bracelet", "silver", "golden" };
 
 std::string RsLinkHands_Describe() {
-    const RsLinkHandsStatus& s = sStatus;
+    const RsLinkHandsStatus s = RsLinkHands_Status();
     char buf[2048];
     int32_t n = std::snprintf(buf, sizeof(buf),
                               "set=%s drawn=%s grip=%s variant=%s upper=%d scale=%.4f slots=%d loads=%d "
@@ -1647,14 +1226,14 @@ std::string RsLinkHands_Describe() {
                               s.variant.c_str(), Upper() ? 1 : 0,
                               s.scale, s.slots, s.loads, s.light[0], s.light[1], s.light[2], s.ambient,
                               Occlude() ? 1 : 0, kCutNames[Cut()], RollRadius(), Paper(), Reach(), Overlap(), Girth(),
-                              Trim() ? 1 : 0, s.trimmed[0], s.trimmed[1], s.tris[0][0], s.tris[1][0], s.tris[0][1],
+                              PatchOn("trim") ? 1 : 0, s.trimmed[0], s.trimmed[1], s.tris[0][0], s.tris[1][0], s.tris[0][1],
                               s.tris[1][1], s.straddle[0], s.straddle[1], s.fingerTris[0], s.fingerTris[1], SkipTri(),
                               CutAlpha(),
                               RsLinkHands_ScrollPoint() ? "point" : "bilinear", RsLinkHands_RollInset(), s.keyTick,
                               s.keyUp ? "up" : "down", ForcedAge() < 0 ? "save" : kHandSets[ForcedAge()].id,
                               ForcedStrength() < 0 ? "save" : kStrengthNames[ForcedStrength()],
-                              PartsByRegion() ? "region" : "tris", PlateDepth() ? 1 : 0, CVarGetInteger(CVAR_RS_HAND("Web"), 1) != 0 ? 1 : 0,
-                              ForeReach(), HeelY(HandSet()), ArmBack(), SleeveCapDepth(), GemFixed() ? "fixed" : "lit", PlateCuff());
+                              PartsByRegion() ? "region" : "tris", PlateDepth() ? 1 : 0, PatchOn("web") ? 1 : 0,
+                              ForeReach(), HeelY(HandSet()), ArmBack(), SleeveCapDepth(), PatchOn("gem") ? "fixed" : "lit", PlateCuff());
     for (int32_t side = 0; side < 2 && n > 0 && n < (int32_t)sizeof(buf); side++) {
         const RsLinkHandPose p = ReadPose(side);
         const char* k = side == 0 ? "l" : "r";
@@ -1758,14 +1337,16 @@ int32_t RsLinkHands_Console(const std::vector<std::string>& args, std::vector<st
         const bool full = args.size() == 3;
         const int32_t side = args[1] == "l" ? 0 : 1;
         static const char* const kPassNames[3] = { "front", "back", "fingers" };
-        for (size_t k = 0; k < sTriItems[side].size(); k++) {
+        const std::vector<std::string>& items = TriItems(side);
+        const std::vector<std::vector<RsTriClass>>& map = TriMap(side);
+        for (size_t k = 0; k < items.size(); k++) {
             char line[256];
             std::snprintf(line, sizeof(line), "op=hand item side=%s item=%d name=%s", args[1].c_str(), (int32_t)k,
-                          sTriItems[side][k].c_str());
+                          items[k].c_str());
             lines.push_back(line);
         }
-        for (size_t k = 0; k < sTriMap[side].size(); k++) {
-            const std::vector<RsTriClass>& cls = sTriMap[side][k];
+        for (size_t k = 0; k < map.size(); k++) {
+            const std::vector<RsTriClass>& cls = map[k];
             for (size_t t = 0; t < cls.size(); t++) {
                 const RsTriClass& r = cls[t];
                 char line[512];
@@ -1805,8 +1386,18 @@ int32_t RsLinkHands_Console(const std::vector<std::string>& args, std::vector<st
         Addl(lines, "platecuff", 0, nullptr);
         return 0;
     }
+    // patch <name> on|off: any mesh patch by its row's name. `web`, `trim`, `gem` and `sleevecap` set the same
+    // switches.
+    if (verb == "patch" && args.size() == 3 && (args[2] == "on" || args[2] == "off")) {
+        if (!SetPatch(args[1].c_str(), args[2] == "on")) {
+            Addl(lines, "patch", 1, "no_such_patch");
+            return 1;
+        }
+        Addl(lines, "patch", 0, nullptr);
+        return 0;
+    }
     if (verb == "web" && args.size() == 2 && (args[1] == "on" || args[1] == "off")) {
-        CVarSetInteger(CVAR_RS_HAND("Web"), args[1] == "on" ? 1 : 0);
+        SetPatch("web", args[1] == "on");
         Addl(lines, "web", 0, nullptr);
         return 0;
     }
@@ -1816,7 +1407,7 @@ int32_t RsLinkHands_Console(const std::vector<std::string>& args, std::vector<st
         return 0;
     }
     if (verb == "gem" && args.size() == 2 && (args[1] == "fixed" || args[1] == "lit")) {
-        CVarSetInteger(CVAR_RS_HAND("GemFixed"), args[1] == "fixed" ? 1 : 0);
+        SetPatch("gem", args[1] == "fixed");
         Addl(lines, "gem", 0, nullptr);
         return 0;
     }
@@ -1856,9 +1447,9 @@ int32_t RsLinkHands_Console(const std::vector<std::string>& args, std::vector<st
     if (verb == "sleevecap" && args.size() == 2) {
         float v = 0.0f;
         if (args[1] == "off") {
-            CVarSetFloat(SleeveCapKey(), -1.0f);
+            SetPatch("sleevecap", false);
         } else if (args[1] == "default") {
-            CVarClear(SleeveCapKey());
+            SetPatch("sleevecap", true);
         } else if (!ParseFloat(args[1], &v) || v < 0.0f || v > 2000.0f) {
             Addl(lines, "sleevecap", 1, "not_a_depth");
             return 1;
@@ -1911,8 +1502,7 @@ int32_t RsLinkHands_Console(const std::vector<std::string>& args, std::vector<st
             }
             inGeo = geo;
             if (op == (uint8_t)G_MTX) {
-                const uintptr_t addr = g->words.w1;
-                slot = (addr >> 24) == 0x0D ? (int8_t)(((addr & 0xFFFFFF) & ~(uintptr_t)1) / sizeof(Mtx)) : -1;
+                slot = (int8_t)SlotOf(g->words.w1);
             } else if (op == (uint8_t)G_VTX_OTR_HASH) {
                 const int32_t nv = (int32_t)((g->words.w0 >> 12) & 0xFF);
                 const int32_t v0 = (int32_t)((g->words.w0 >> 1) & 0x7F) - nv;
@@ -1952,7 +1542,7 @@ int32_t RsLinkHands_Console(const std::vector<std::string>& args, std::vector<st
         return 0;
     }
     if (verb == "trim" && args.size() == 2 && (args[1] == "on" || args[1] == "off")) {
-        CVarSetInteger(CVAR_RS_HAND("Trim"), args[1] == "on" ? 1 : 0);
+        SetPatch("trim", args[1] == "on");
         Addl(lines, "trim", 0, nullptr);
         return 0;
     }
@@ -2340,6 +1930,7 @@ int32_t RsLinkHands_Console(const std::vector<std::string>& args, std::vector<st
     }
     if (verb == "reset" && args.size() == 1) {
         ClearTuning();
+        ResetPatches();
         Addl(lines, "reset", 0, nullptr);
         return 0;
     }
