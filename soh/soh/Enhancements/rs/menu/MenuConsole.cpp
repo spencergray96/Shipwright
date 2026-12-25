@@ -1304,7 +1304,7 @@ const char* kUsage = "usage: menu open | close [now] | page <n> | primary [custo
                      "hand [set link|boxes|grip fist|open|upper on|off|twosided on|off|sleevecap <depth>|off|default|mesh <l|r> <upper|fore|hand>|scale adult|child <s>|"
                      "rot|wrist <l|r|both> <x> <y> <z>|offset <l|r|both> <dx> <dy>|elbow|vturn <l|r|both> <deg>|"
                      "light <x> <y> <z> [ambient]|occlude on|off|cut tris|pixel|mixed|paper <z>|reach [l|r|both] <k>|turnbend <l|r|both> <deg>|key <l|r|both> <tick> <dx> <dy> [down|up]|keypaper <l|r|both> <tick> <z> [down|up]|"
-                     "keyroll <l|r|both> <tick> <r> [down|up]|nudge <l|r|both> <tick> <dx> <dy> [down|up]|keys|roll <r>|thumb front|split|fingers back|split|skip <n>|tris <l|r> [full]|tri <l|r> <i> front|back|fingers|auto|default [from to]|parts region|tris|overlaypaper <z>|platedepth on|off|gem fixed|lit|web on|off|age adult|child|save|strength none|bracelet|silver|golden|save|cutalpha <a>|scrollfilter point|bilinear|rollinset <u>|"
+                     "keyroll <l|r|both> <tick> <r> [down|up]|nudge <l|r|both> <tick> <dx> <dy> [down|up]|keys|roll <r>|thumb front|split|fingers back|split|skip <n>|tris <l|r> [full]|tri <l|r> <i> front|back|fingers|auto|default [from to]|parts region|tris|overlaypaper <z>|platedepth on|off|platecuff <u>|gem fixed|lit|web on|off|age adult|child|save|strength none|bracelet|silver|golden|save|cutalpha <a>|scrollfilter point|bilinear|rollinset <u>|"
                      "mode <l|r|both> anchor|keys|anchor <l|r|both> flat|upright <along> <in>|curve <k>|rigid on|off|derive|"
                      "knuckle <l|r|both> auto|front|back|overlap <u>|girth <k>|forereach [l|r|both] <k>|heel <y>|off|armback <u>|"
                      "trim on|off|reset] | dump";
@@ -1420,7 +1420,7 @@ const ConsoleSink::Command menuCommand(
     "walls image|lines|zoomed|wallwidth <tiles>|floor <px>|snap on|off|default|arrow vanilla|custom|zoom in|out|"
     "pan <dx> <dy>|paneasing default|off|<speed> <ramp_ms> <coast_ms>|trace on|off|dump [path]] | "
     "focus [in|out|loop|hold <in|out> <tick>|stop] | "
-    "hand [set|grip|upper|scale|rot|wrist|offset|elbow|vturn|light|occlude|cut|paper|reach|turnbend|key|keypaper|keyroll|nudge|keys|roll|thumb|fingers|skip|tris|tri|mesh|sleevecap|parts|overlaypaper|platedepth|gem|web|age|strength|cutalpha|scrollfilter|rollinset|mode|anchor|knuckle|overlap|girth|forereach|heel|armback|trim|reset] | dump. "
+    "hand [set|grip|upper|scale|rot|wrist|offset|elbow|vturn|light|occlude|cut|paper|reach|turnbend|key|keypaper|keyroll|nudge|keys|roll|thumb|fingers|skip|tris|tri|mesh|sleevecap|parts|overlaypaper|platedepth|platecuff|gem|web|age|strength|cutalpha|scrollfilter|rollinset|mode|anchor|knuckle|overlap|girth|forereach|heel|armback|trim|reset] | dump. "
     "The scroll opens on START when primary is custom (N64 L is the minimap's) "
     "and hard-freezes the world; primary decides which menu START opens, and is a subcommand because "
     "there is no console `set`. sweep rolls the scroll one page the way a shoulder press does, and "
@@ -1621,6 +1621,7 @@ hand                          the scroll's hands, Link's own arms (#299; saved)
   platedepth                  with gauntlets on, the thumb's root against the plate (#317)
     on                        root in front, giving way only where the plate is nearer (default)
     off                       root's back half cut by the scroll (owner look 3)
+  platecuff <u>               with gauntlets on, the plate's wrist end drawn this much nearer, over the forearm (default 6; 0 off)
   gem                         the gauntlets' red gem (#317)
     fixed                     a shade of its own, the same at every angle (default)
     lit                       the game's: lit and reflecting, it flickers through the turn

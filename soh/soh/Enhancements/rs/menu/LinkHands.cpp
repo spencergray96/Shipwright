@@ -478,6 +478,20 @@ constexpr int32_t kOverlayPaperTick = 14;
 static float OverlayPaper() {
     return CVarGetFloat(CVAR_RS_HAND("OverlayPaper"), kDefaultOverlayPaper);
 }
+// THE PLATE'S CUFF OVER THE FOREARM (#317, owner 2026-12-25: "parts of the hand clipping through each other" at the left
+// wrist). The plate's wrist end lies over the forearm's rounded end, but which showed was left to chance. A plate
+// triangle cut to the back pass always lost, because the forearm is drawn in the near half: from down 13, where the
+// paper steps back, the left plate's corner triangles went there and the forearm jumped in front of them. And at every
+// tick the forearm's corner poked a small dark point through the plate on both hands. So the plate's cuff - its
+// triangles nearer the wrist than kPlateCuffY - goes down before the arm, this many game units nearer: its front
+// triangles whole, its back ones as depth only over the colour the back pass left. The arm then shows only past the
+// plate's own edge. The hand is not moved, so its seam with the forearm is untouched (ARM BACK does the same job but
+// opened that seam at the flat rest). 0 is off. `menu hand platecuff <u>`.
+constexpr float kDefaultPlateCuff = 6.0f;
+constexpr float kPlateCuffY = 200.0f; // the hand limb's y; the plate's six wrist triangles are 80-152, the next 255
+static float PlateCuff() {
+    return std::clamp(CVarGetFloat(CVAR_RS_HAND("PlateCuff"), kDefaultPlateCuff), 0.0f, 100.0f);
+}
 // THE PLATE'S DEPTH (#317, owner look 4): the gauntlet plate's BACK triangles drawn again as depth only in the FRONT
 // pass, just before the hand's front triangles, so the thumb's glove-covered root can be forced in front again whole -
 // it now gives way to the plate wherever the plate is nearer (about 60 of its ~1,330 pixels, at ticks 13-14 / up 10-11:
@@ -1741,9 +1755,11 @@ void RsLinkHands_Draw(PlayState* play, GraphicsContext* gfxCtx, std::vector<Gfx>
     const int32_t slots = loaded ? sSkel.slots : 1;
     // One more than the skeleton's slots: the last is where a limb with no slot (a skeleton that did not load) has
     // its ToMtx written, so the op is still emitted and the interpolator replays into memory that outlives the call.
-    // ...and one more after that: the hand's matrix pushed kFingerBias back, for THE FINGERS.
-    Mtx* mtx = (Mtx*)Graph_Alloc(gfxCtx, (slots + 2) * sizeof(Mtx));
+    // ...and two more after that: the hand's matrix pushed kFingerBias back, for THE FINGERS, and brought PlateCuff()
+    // nearer, for THE PLATE'S CUFF.
+    Mtx* mtx = (Mtx*)Graph_Alloc(gfxCtx, (slots + 3) * sizeof(Mtx));
     Mtx* mtxFingers = &mtx[slots + 1];
+    Mtx* mtxCuff = &mtx[slots + 2];
 
     // THE CHAIN, the same ops on every call: grip -> hand -> forearm -> upper arm -> every other slot.
     MtxF mfHand, mfFore, mfUpper, mfRest;
@@ -1831,6 +1847,12 @@ void RsLinkHands_Draw(PlayState* play, GraphicsContext* gfxCtx, std::vector<Gfx>
     Matrix_Push();
     handChain(kFingerBias);
     Matrix_ToMtx(mtxFingers, (char*)__FILE__, __LINE__);
+    Matrix_Pop();
+    // THE PLATE'S CUFF, the same way. Always emitted.
+    const float plateCuff = PlateCuff();
+    Matrix_Push();
+    handChain(-plateCuff);
+    Matrix_ToMtx(mtxCuff, (char*)__FILE__, __LINE__);
     Matrix_Pop();
     handChain(0.0f);
     toMtx(slotHand);
@@ -2201,6 +2223,35 @@ void RsLinkHands_Draw(PlayState* play, GraphicsContext* gfxCtx, std::vector<Gfx>
             emit(handItem, back, &mtx[items[handItem].slot]);
         }
     }
+    // THE PLATE'S CUFF: each overlay's wrist triangles, before the arm. The front ones are taken out of the map copy the
+    // front pass below draws from.
+    std::vector<std::vector<RsTriClass>> frontMap = sTriMap[side];
+    if (occlude && byTris && plateCuff > 0.0f) {
+        for (size_t k = 0; k < items.size(); k++) {
+            if (k == handItem || resolved[k] == nullptr || !items[k].hand || mapOf[k] < 0) {
+                continue;
+            }
+            std::vector<RsTriClass> cuff = sTriMap[side][mapOf[k]];
+            for (size_t t = 0; t < cuff.size(); t++) {
+                if (cuff[t].c[1] >= kPlateCuffY) {
+                    cuff[t].pass = kSplitSkip;
+                } else if (cuff[t].pass == kSplitFront) {
+                    frontMap[mapOf[k]][t].pass = kSplitSkip;
+                }
+            }
+            int32_t unused = 0;
+            const Gfx* cuffFront =
+                SplitList(gfxCtx, resolved[k], kSplitFront, cuff, &front, nullptr, slotHand, mtxCuff);
+            if (cuffFront != nullptr) {
+                emit(k, cuffFront, mtxCuff);
+            }
+            const Gfx* cuffBack =
+                SplitList(gfxCtx, resolved[k], kSplitBack, cuff, &unused, nullptr, slotHand, mtxCuff, true);
+            if (cuffBack != nullptr) {
+                emit(k, cuffBack, mtxCuff);
+            }
+        }
+    }
     for (size_t i = 0; i < items.size(); i++) {
         if (resolved[i] == nullptr) {
             continue;
@@ -2225,7 +2276,7 @@ void RsLinkHands_Draw(PlayState* play, GraphicsContext* gfxCtx, std::vector<Gfx>
             }
         }
         if (byTris) {
-            const Gfx* half = SplitList(gfxCtx, resolved[i], kSplitFront, sTriMap[side][mapOf[i]], &front, nullptr);
+            const Gfx* half = SplitList(gfxCtx, resolved[i], kSplitFront, frontMap[mapOf[i]], &front, nullptr);
             if (half != nullptr) {
                 emit(i, half, &mtx[items[i].slot]);
             }
@@ -2274,7 +2325,7 @@ std::string RsLinkHands_Describe() {
                               "light=%.0f,%.0f,%.0f ambient=%d occlude=%d cut=%s roll=%.1f paper=%.1f reach=%.2f overlap=%.1f girth=%.2f "
                               "trim=%d trimmed=%d,%d tris_front=%d,%d tris_back=%d,%d straddle=%d,%d tris_fingers=%d,%d skip=%d cutalpha=%d scrollfilter=%s rollinset=%.2f "
                               "key_tick=%d key_dir=%s age=%s strength=%s parts=%s platedepth=%d web=%d forereach=%.2f heel=%.0f armback=%.1f "
-                              "sleevecap=%.0f gem=%s",
+                              "sleevecap=%.0f gem=%s platecuff=%.1f",
                               UseBoxes() ? "boxes" : kHandSets[HandSet()].id, s.set, kGripNames[Grip()],
                               s.variant.c_str(), Upper() ? 1 : 0,
                               s.scale, s.slots, s.loads, s.light[0], s.light[1], s.light[2], s.ambient,
@@ -2286,7 +2337,7 @@ std::string RsLinkHands_Describe() {
                               s.keyUp ? "up" : "down", ForcedAge() < 0 ? "save" : kHandSets[ForcedAge()].id,
                               ForcedStrength() < 0 ? "save" : kStrengthNames[ForcedStrength()],
                               PartsByRegion() ? "region" : "tris", PlateDepth() ? 1 : 0, CVarGetInteger(CVAR_RS_HAND("Web"), 1) != 0 ? 1 : 0,
-                              ForeReach(), HeelY(HandSet()), ArmBack(), SleeveCapDepth(), GemFixed() ? "fixed" : "lit");
+                              ForeReach(), HeelY(HandSet()), ArmBack(), SleeveCapDepth(), GemFixed() ? "fixed" : "lit", PlateCuff());
     for (int32_t side = 0; side < 2 && n > 0 && n < (int32_t)sizeof(buf); side++) {
         const RsLinkHandPose p = ReadPose(side);
         const char* k = side == 0 ? "l" : "r";
@@ -2434,7 +2485,8 @@ void ClearAll() {
                               CVAR_RS_HAND("CutAlpha"), CVAR_RS_HAND("ScrollPoint"), CVAR_RS_HAND("RollInset"),
                               CVAR_RS_HAND("Age"), CVAR_RS_HAND("Strength"), CVAR_RS_HAND("Parts"),
                               CVAR_RS_HAND("OverlayPaper"), CVAR_RS_HAND("PlateDepth"), CVAR_RS_HAND("Web"),
-                              CVAR_RS_HAND("SleeveCapAdult"), CVAR_RS_HAND("GemFixed") }) {
+                              CVAR_RS_HAND("SleeveCapAdult"), CVAR_RS_HAND("GemFixed"),
+                              CVAR_RS_HAND("PlateCuff") }) {
         CVarClear(name);
     }
 }
@@ -2493,6 +2545,16 @@ int32_t RsLinkHands_Console(const std::vector<std::string>& args, std::vector<st
         }
         CVarSetFloat(CVAR_RS_HAND("OverlayPaper"), v);
         Addl(lines, "overlaypaper", 0, nullptr);
+        return 0;
+    }
+    if (verb == "platecuff" && args.size() == 2) {
+        float v = 0.0f;
+        if (!ParseFloat(args[1], &v) || v < 0.0f || v > 100.0f) {
+            Addl(lines, "platecuff", 1, "not_a_depth");
+            return 1;
+        }
+        CVarSetFloat(CVAR_RS_HAND("PlateCuff"), v);
+        Addl(lines, "platecuff", 0, nullptr);
         return 0;
     }
     if (verb == "web" && args.size() == 2 && (args[1] == "on" || args[1] == "off")) {
