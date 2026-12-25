@@ -6,6 +6,7 @@
 #include <chrono>
 
 #include "frame_interpolation.h"
+#include "frame_interpolation_watch.h"
 #include <fast/MtxPalette.h>
 #include "soh/OTRGlobals.h"
 
@@ -307,6 +308,12 @@ void probe_measure(const MtxF* interp, const ProbeMtx& p, const Vec3f* at) {
     probe_tick.measured++;
 }
 // #endregion
+
+// The watched matrix (frame_interpolation_watch.h): this tick's, and the rise its tilt gave the point on each frame.
+const Mtx* watch_mtx;
+float watch_along;
+vector<float> watch_rise; // a ring once full
+size_t watch_head;
 
 Data& append(Op op) {
     auto& m = current_path.back()->ops[op];
@@ -724,12 +731,51 @@ unordered_map<Mtx*, MtxF> FrameInterpolation_Interpolate(float step) {
         }
     }
     // #endregion
+    if (watch_mtx != nullptr) {
+        if (auto it = ctx.mtx_replacements.find(const_cast<Mtx*>(watch_mtx)); it != ctx.mtx_replacements.end()) {
+            const float rise = it->second.mf[2][1] * watch_along;
+            if (watch_rise.size() < FRAME_INTERPOLATION_WATCH_FRAMES) {
+                watch_rise.push_back(rise);
+            } else {
+                watch_rise[watch_head] = rise;
+                watch_head = (watch_head + 1) % FRAME_INTERPOLATION_WATCH_FRAMES;
+            }
+        }
+    }
     sReplacementCount = ctx.mtx_replacements.size();
     std::sort(sPalettes.begin(), sPalettes.end(),
               [](const Fast::MtxPalette& a, const Fast::MtxPalette& b) { return a.dest < b.dest; });
     // Moved out: a member of a local is not moved implicitly, and `return ctx.mtx_replacements` copied the whole
     // map (every node allocated again) on every rendered frame (sturdy-bassoon#330).
     return std::move(ctx.mtx_replacements);
+}
+
+void FrameInterpolation_WatchTilt(const Mtx* mtx, float along) {
+    watch_mtx = mtx;
+    watch_along = along;
+}
+
+void FrameInterpolation_WatchReset(void) {
+    watch_rise.clear();
+    watch_head = 0;
+}
+
+void FrameInterpolation_WatchGet(FrameInterpolationWatch* out) {
+    *out = {};
+    const size_t n = watch_rise.size();
+    out->frames = (int32_t)n;
+    if (n == 0) {
+        return;
+    }
+    for (size_t i = 1; i < n; i++) {
+        const float step = fabsf(watch_rise[(watch_head + i) % n] - watch_rise[(watch_head + i - 1) % n]);
+        out->still += step == 0.0f ? 1 : 0;
+        out->maxStep = fmaxf(out->maxStep, step);
+    }
+    vector<float> sorted = watch_rise;
+    std::sort(sorted.begin(), sorted.end());
+    out->range = sorted.back() - sorted.front();
+    out->levels = (int32_t)(std::unique(sorted.begin(), sorted.end()) - sorted.begin());
 }
 
 void FrameInterpolation_StartRecord(void) {
@@ -745,6 +791,7 @@ void FrameInterpolation_StartRecord(void) {
     probe_mtx.clear();
     world_space_depth = 0;
     // #endregion
+    watch_mtx = nullptr;
     pending_snap_gx = pending_snap_gy = 0.0f; // sturdy-bassoon#306: never carry a snap into the next tick
     sTickGeneration++;                        // sturdy-bassoon#335: a new tick, a new palette set
     sTickRuns.clear();

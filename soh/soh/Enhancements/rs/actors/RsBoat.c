@@ -16,6 +16,7 @@
 #include "overlays/effects/ovl_Effect_Ss_G_Ripple/z_eff_ss_g_ripple.h" // the wake's rings and splash, spawned at
 #include "overlays/effects/ovl_Effect_Ss_G_Splash/z_eff_ss_g_splash.h" // its own priority
 #include "soh/frame_interpolation.h"
+#include "soh/frame_interpolation_watch.h" // `boat sway`
 #include "soh/Enhancements/rs/boats/RsBoatDock.h"
 #include "soh/Enhancements/rs/boats/RsBoatFit.h"
 #include "soh/Enhancements/rs/boats/RsBoatHealth.h"
@@ -2707,6 +2708,7 @@ s32 RsBoat_ShotLineTest(PlayState* play, Vec3f* from, Vec3f* to, Vec3f* result, 
 
 s32 gRsBoatStill = 0;
 s32 gRsBoatSmoothFloat = 1;
+s32 gRsBoatSmoothRock = 1;
 RsBoatFadeTest gRsBoatFadeTest = { 0, RS_BOAT_FADE_BOTH };
 RsBoatCopiesTest gRsBoatCopiesTest = { 0, 0.0f, 0.0f };
 s32 gRsBoatCull = 1;
@@ -3880,7 +3882,12 @@ static void RsBoat_DrawLists(RsBoat* this, PlayState* play, Gfx* model, s32 fade
             // after it.
             Matrix_Push();
             Matrix_Translate(0.0f, sRsBoatKinds[this->kind].modelY, sRsBoatKinds[this->kind].modelZ, MTXMODE_APPLY);
-            gSPMatrix((*dl)++, MATRIX_NEWMTX(gfxCtx), G_MTX_MODELVIEW | G_MTX_LOAD);
+            {
+                Mtx* mtx = MATRIX_NEWMTX(gfxCtx);
+
+                FrameInterpolation_WatchTilt(mtx, hull->bowZ); // `boat sway`
+                gSPMatrix((*dl)++, mtx, G_MTX_MODELVIEW | G_MTX_LOAD);
+            }
             gSPDisplayList((*dl)++, RsBoat_Bakeable(model, sRsBoatKinds[this->kind].list, NULL, colours));
             Matrix_Pop();
             RsBoat_SetupDL(gfxCtx, fade);
@@ -4021,6 +4028,44 @@ static void RsBoat_DrawLists(RsBoat* this, PlayState* play, Gfx* model, s32 fade
     CLOSE_DISPS(gfxCtx);
 }
 
+// The hull's matrix for its drawing, the actor's own moved by (dx, dz). With `boat smoothrock` on, from exact sines.
+// Matrix_SetTranslateRotateYXZ, which Actor_Draw uses, takes Math_SinS's: a table of 4096 angles a turn, 0.088 degrees
+// apart. The sloop pitches 0.8 degrees each way, so the table gives it 19 tilts in all, and the in-between frames,
+// which put their angle through the same table, drew the hull held at one and then snapped to the next.
+static void RsBoat_SetHullMatrix(const Actor* a, f32 dx, f32 dz) {
+    const f32 y = a->world.pos.y + a->shape.yOffset * a->scale.y;
+
+    if (gRsBoatSmoothRock) {
+        Matrix_Translate(a->world.pos.x + dx, y, a->world.pos.z + dz, MTXMODE_NEW);
+        Matrix_RotateY(BINANG_TO_RAD(a->shape.rot.y), MTXMODE_APPLY);
+        Matrix_RotateX(BINANG_TO_RAD(a->shape.rot.x), MTXMODE_APPLY);
+        Matrix_RotateZ(BINANG_TO_RAD(a->shape.rot.z), MTXMODE_APPLY);
+    } else {
+        Vec3s rot = a->shape.rot;
+
+        Matrix_SetTranslateRotateYXZ(a->world.pos.x + dx, y, a->world.pos.z + dz, &rot);
+    }
+    Matrix_Scale(a->scale.x, a->scale.y, a->scale.z, MTXMODE_APPLY);
+}
+
+// Around everything that draws the hull, inside the actor's interpolation scope. In world space (#254), the in-between
+// frames blend the two ticks' finished matrices, anchored to the actor's position. In the actor's space they would
+// rebuild its rotation from the table, and the steps would be back.
+static void RsBoat_HullMatrixBegin(const Actor* a) {
+    if (gRsBoatSmoothRock) {
+        FrameInterpolation_RecordWorldSpaceBegin();
+        Matrix_Push();
+        RsBoat_SetHullMatrix(a, 0.0f, 0.0f);
+    }
+}
+
+static void RsBoat_HullMatrixEnd(void) {
+    if (gRsBoatSmoothRock) {
+        Matrix_Pop();
+        FrameInterpolation_RecordWorldSpaceEnd();
+    }
+}
+
 // How far a boat is faded now, and with which passes: a sinking hull's fade, else `boat fade`'s (0: whole).
 static s32 RsBoat_Fade(const RsBoat* this, s32* passes) {
     *passes = this->sinkTicks > 0 ? RS_BOAT_FADE_BOTH : gRsBoatFadeTest.passes;
@@ -4047,7 +4092,9 @@ void RsBoat_DrawFaded(PlayState* play) {
         Matrix_SetTranslateRotateYXZ(a->world.pos.x, a->world.pos.y + a->shape.yOffset * a->scale.y, a->world.pos.z,
                                      &a->shape.rot);
         Matrix_Scale(a->scale.x, a->scale.y, a->scale.z, MTXMODE_APPLY);
+        RsBoat_HullMatrixBegin(a);
         RsBoat_DrawLists(boat, play, model, fade, passes);
+        RsBoat_HullMatrixEnd();
         FrameInterpolation_RecordCloseChild();
     }
 }
@@ -4070,6 +4117,7 @@ void RsBoat_Draw(Actor* thisx, PlayState* play) {
     if (this->culled) {
         return;
     }
+    RsBoat_HullMatrixBegin(thisx);
     // Faded (sinking, #284), its lists are drawn at the frame's end instead (RsBoat_DrawFaded): after every water,
     // the scene's, an actor's (Lake Hylia's is Bg_Spot06_Objects) and the scene water's sheet, so the faded hull
     // blends over the water rather than the water drawing over it or, behind its depth, leaving a hole.
@@ -4080,10 +4128,7 @@ void RsBoat_Draw(Actor* thisx, PlayState* play) {
         for (s32 k = 1; k <= gRsBoatCopiesTest.count; k++) {
             FrameInterpolation_RecordOpenChild(thisx, k);
             Matrix_Push();
-            Matrix_SetTranslateRotateYXZ(thisx->world.pos.x + gRsBoatCopiesTest.dx * k,
-                                         thisx->world.pos.y + thisx->shape.yOffset * thisx->scale.y,
-                                         thisx->world.pos.z + gRsBoatCopiesTest.dz * k, &thisx->shape.rot);
-            Matrix_Scale(thisx->scale.x, thisx->scale.y, thisx->scale.z, MTXMODE_APPLY);
+            RsBoat_SetHullMatrix(thisx, gRsBoatCopiesTest.dx * k, gRsBoatCopiesTest.dz * k);
             RsBoat_DrawLists(this, play, model, 0, passes);
             Matrix_Pop();
             FrameInterpolation_RecordCloseChild();
@@ -4112,6 +4157,8 @@ void RsBoat_Draw(Actor* thisx, PlayState* play) {
     OPEN_DISPS(gfxCtx);
     gSPSetGeometryMode(POLY_OPA_DISP++, G_CULL_BACK);
     CLOSE_DISPS(gfxCtx);
+
+    RsBoat_HullMatrixEnd();
 
     if (gRsBoatTestWater.active) {
         RsBoat_DrawTestWater(gfxCtx);

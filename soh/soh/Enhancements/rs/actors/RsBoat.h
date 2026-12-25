@@ -483,6 +483,10 @@ extern s32 gRsBoatStill;
 // hull up only while its floor is near the water, which stops the hull dead at the bottom of a bob (a comparison,
 // not saved; 2026-12-21).
 extern s32 gRsBoatSmoothFloat;
+// `boat smoothrock`: on (the default), a boat is drawn turned by exact sines; off, by the engine's sine table, whose 4096
+// angles a turn leave a gently rocking hull a couple of dozen tilts to snap between (a comparison, not saved;
+// 2026-12-24). Drawing only: the collision keeps the table.
+extern s32 gRsBoatSmoothRock;
 
 // `boat fade`: every boat drawn faded by `amount` (0 off, to 255), with both passes or one alone, as a sinking hull is
 // (#284; a test aid for the fade's look, not saved).
