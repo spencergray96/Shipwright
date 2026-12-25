@@ -57,6 +57,7 @@ static s32 RsSettle_Moved(const RsSettle* settle, const Actor* actor) {
            actor->gravity != settle->gravity || actor->bgCheckFlags != settle->bgCheckFlags;
 }
 
+// Another collider pushed it since its last update.
 static s32 RsSettle_Pushed(const Actor* actor) {
     const Vec3f* push = &actor->colChkInfo.displacement;
 
@@ -125,7 +126,10 @@ void RsSettle_MoveAndCheck(RsSettle* settle, PlayState* play, Actor* actor, f32 
     if (skip && changed) {
         sStats.mismatches++;
     }
-    if (changed || !(actor->bgCheckFlags & BGCHECKFLAG_GROUND) || actor->floorBgId != BGCHECK_SCENE ||
+    // Nor while it is pushed: a push can leave it where it stands but marked as touching a wall, and the first check
+    // without the push clears the mark.
+    if (changed || RsSettle_Pushed(actor) || !(actor->bgCheckFlags & BGCHECKFLAG_GROUND) ||
+        actor->floorBgId != BGCHECK_SCENE ||
         ((actor->bgCheckFlags & BGCHECKFLAG_WALL) && actor->wallBgId != BGCHECK_SCENE)) {
         settle->quiet = 0;
         return;
