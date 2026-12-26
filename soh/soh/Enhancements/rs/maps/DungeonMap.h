@@ -8,7 +8,8 @@
  *
  * WHICH AREA. The tile under Link's feet, with a little stickiness: he has to be kStick units past the line before the
  * area changes, so standing on a threshold never flickers the map. The change also moves the red arrow to where he
- * came in, as vanilla's room change does, and marks the area visited (kept until the game closes; a prototype).
+ * came in, as vanilla's room change does, and marks the area visited. Visited areas belong to the save file (section
+ * "rsDungeonMaps") and are written when the game saves.
  *
  * THE HUD MAP has three styles, to compare (CVAR_RS_DUNGEON_MAP_STYLE, `dungeonmap style`):
  *   room   vanilla's dungeon minimap: only the area Link is in, in vanilla's cyan, centred in vanilla's box

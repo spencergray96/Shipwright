@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <spdlog/spdlog.h>
 
 #include <libultraship/bridge/consolevariablebridge.h>
 #include <ship/debug/Console.h>
@@ -15,6 +16,7 @@
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
 #include "soh/Enhancements/rs/menu/RsMenu.h"
 #include "soh/Enhancements/rs/menu/RsMenuRaw.h"
+#include "soh/SaveManager.h"
 #include "soh/ShipInit.hpp"
 #include "soh/cvar_prefixes.h"
 #include "soh/frame_interpolation.h"
@@ -87,7 +89,7 @@ constexpr uint8_t kVisited[3] = { 0, 52, 150 };           // vanilla's pause map
 // --- the state -----------------------------------------------------------------------------------------------------
 int32_t sArea = -1;
 int32_t sPlay = -1;        // the scene the state belongs to; -1 after a load
-uint32_t sVisited = 0;
+uint32_t sVisited = 0;     // the loaded save file's, bit = area index: the save section below
 float sEntryX = 0, sEntryZ = 0;
 s16 sEntryYaw = 0;
 int32_t sChanges = 0;
@@ -122,7 +124,11 @@ void Track(PlayState* play) {
         sPlay = play->sceneNum;
         sArea = -1;
     }
-    if (here < 0 || here == sArea) {
+    if (here < 0) {
+        return;
+    }
+    if (here == sArea) {
+        sVisited |= 1u << here; // a file loaded under him starts from its own areas, and he is standing in this one
         return;
     }
     if (sArea >= 0) {
@@ -613,8 +619,58 @@ void OnSceneCommands(int16_t scene) {
     gPlayState->transiActorCtx.numActors = (u8)n;
 }
 
+// --- the save section ------------------------------------------------------------------------------------------------
+//
+// JSON shape, version 1, one key a dungeon:
+//   "rsDungeonMaps": { "varrockSewers": ["Ladder Hall", "West Ring"] }
+//
+// NAMES, not the bits: an index moves whenever an area is added or cut in the grid tool. A renamed area is simply
+// unvisited again. It is written when the game saves, like the rest of the file, and never on its own.
+constexpr const char* kSaveKey = "varrockSewers";
+
+// Every new game, and the top of every LoadFile: one file's areas cannot leak into the next.
+void DungeonMapsInitFile(bool isDebug) {
+    sVisited = 0;
+}
+
+void SaveDungeonMaps(SaveContext* saveContext, int sectionID, bool fullSave) {
+    const uint32_t visited = sVisited;
+    std::vector<std::string> names;
+    for (int32_t a = 0; a < kAreaCount; a++) {
+        if (visited >> a & 1) {
+            names.push_back(Sewers::kAreas[a].name);
+        }
+    }
+    SaveManager::Instance->SaveData(kSaveKey, names);
+}
+
+void LoadDungeonMapsV1() {
+    std::vector<std::string> names;
+    SaveManager::Instance->LoadData(kSaveKey, names);
+    for (const std::string& name : names) {
+        int32_t a = 0;
+        while (a < kAreaCount && name != Sewers::kAreas[a].name) {
+            a++;
+        }
+        if (a < kAreaCount) {
+            sVisited |= 1u << a;
+        } else {
+            SPDLOG_WARN("DungeonMap: the save names an area this build does not have: {}", name);
+        }
+    }
+}
+
 void RegisterDungeonMap() {
     COND_HOOK(AfterSceneCommands, true, OnSceneCommands);
+    // As RsPrefs.cpp: ShipInit re-runs, and AddSaveFunction asserts on a duplicate name.
+    static bool registered = false;
+    if (registered) {
+        return;
+    }
+    registered = true;
+    SaveManager::Instance->AddInitFunction(DungeonMapsInitFile);
+    SaveManager::Instance->AddSaveFunction("rsDungeonMaps", 1, SaveDungeonMaps, true, SECTION_PARENT_NONE);
+    SaveManager::Instance->AddLoadFunction("rsDungeonMaps", 1, LoadDungeonMapsV1);
 }
 RegisterShipInitFunc dungeonMapInitFunc(RegisterDungeonMap);
 
@@ -631,8 +687,8 @@ style                   the HUD map's look (saved)
   room                  vanilla's: only the area Link is in (default)
   floor                 the whole floor, visited areas only
   round                 the round minimap's look, centred on Link
-reveal                  marks every area visited
-fog                     forgets every area but this one
+reveal                  marks every area visited (the next save keeps it)
+fog                     forgets every area but this one (the next save keeps it)
 )");
 
 } // namespace
