@@ -11,8 +11,15 @@
  * came in, as vanilla's room change does, and marks the area visited. Visited areas belong to the save file (section
  * "rsDungeonMaps") and are written when the game saves.
  *
+ * FLOORS. A floor is a grid-tool level with its own areas. Which one Link is on comes from his height alone
+ * (FloorAt), so steps, a hole and the menu staircase all work the same way, and nothing has to announce a move.
+ * The pause page shows one floor, his own to begin with; A on the map goes to the next one he has been on.
+ *
+ * LIVE RELOAD. The data is one JSON document, compiled in. `dungeonmap reload` reads a newer one from a file beside
+ * the exe, for tuning names, areas and open boundaries in a running game (gen-dungeon-map.ts --live).
+ *
  * THE HUD MAP has three styles, to compare (CVAR_RS_DUNGEON_MAP_STYLE, `dungeonmap style`):
- *   room   vanilla's dungeon minimap: only the area Link is in, in vanilla's cyan, centred in vanilla's box
+ *   room   only the area Link is in, in vanilla's cyan, tucked into the bottom-right corner; no glow and no frame
  *   floor  the whole floor, small: visited areas dim, his own pulsing
  *   round  the mod's round minimap (RsMinimap.h): the same circle, place, radius and colours, visited areas only
  * All three are flat polygons from the same data: no texture, nothing to pack.
@@ -53,6 +60,12 @@ void RsDungeonMap_Draw(PlayState* play, bool visible);
 
 // The pause scroll's map page in a dungeon: the floor with its fog, inside (x0, y0, x1, y1) in the menu's game space.
 void RsDungeonMap_DrawPage(PlayState* play, float x0, float y0, float x1, float y1);
-// `dungeonmap`: status | areas | style room|floor|round | reveal | fog
+// The map's own rectangle on that page: its cursor item.
+void RsDungeonMap_PageBox(float x0, float y0, float x1, float y1, float* x, float* y, float* w, float* h);
+// Shows the next floor Link has been on. False, changing nothing, if that is only the one on show.
+bool RsDungeonMap_PageNextFloor();
+// Back to Link's own floor: the page has been left.
+void RsDungeonMap_PageReset();
+// `dungeonmap`: status | areas | style room|floor|round | reveal | fog | reload [compiled]
 int32_t RsDungeonMapConsole_Run(const std::vector<std::string>& args, std::vector<std::string>& lines);
 #endif

@@ -770,7 +770,7 @@ void DrawIcons(GraphicsContext* gfxCtx, std::vector<Gfx>& dl, int16_t scene, flo
 void MapPageDraw(PlayState* play, int32_t pageIndex, void* userData) {
     (void)pageIndex;
     (void)userData;
-    // In a dungeon the page is its floor map (DungeonMap.h). It has no item to focus: MapPageNodes finds no world map.
+    // In a dungeon the page is its floor map (DungeonMap.h). It never focuses: A on it changes floor (MapPageSelect).
     if (RsDungeonMap_Handles(play)) {
         const RsMenuRect page = RsMenu_PageRect();
         RsDungeonMap_DrawPage(play, page.x0, page.y0, page.x1, page.y1);
@@ -1115,6 +1115,14 @@ void MapPageDraw(PlayState* play, int32_t pageIndex, void* userData) {
 void MapPageNodes(int32_t pageIndex, void* userData) {
     (void)pageIndex;
     (void)userData;
+    if (RsDungeonMap_Handles(gPlayState)) {
+        const RsMenuRect r = RsMenu_PageRect();
+        float x, y, w, h;
+        RsDungeonMap_PageBox(r.x0, r.y0, r.x1, r.y1, &x, &y, &w, &h);
+        RsMenu_AddCursorNode("map", (int16_t)std::floor(x), (int16_t)std::floor(y), (int16_t)std::ceil(w),
+                             (int16_t)std::ceil(h));
+        return;
+    }
     const Layout l = PageLayout();
     if (!l.map) {
         return; // nothing to focus: the hands only
@@ -1123,10 +1131,16 @@ void MapPageNodes(int32_t pageIndex, void* userData) {
                          (int16_t)std::ceil(l.w + 2.0f * kFrameUnits), (int16_t)std::ceil(l.h + 2.0f * kFrameUnits));
 }
 
-// A on the map: yes, focus it (selectFocus).
+// A on the map: yes, focus it (selectFocus). In a dungeon it shows the next floor instead, and focuses nothing.
 bool MapPageSelect(int32_t pageIndex, const RsMenuCursorNode* node, void* userData) {
     (void)pageIndex;
     (void)userData;
+    if (RsDungeonMap_Handles(gPlayState)) {
+        if (node != nullptr && node->id == "map" && RsDungeonMap_PageNextFloor()) {
+            RsMenu_PlaySfx(RS_MENU_SFX_CURSOR);
+        }
+        return false;
+    }
     return node != nullptr && node->id == "map";
 }
 
@@ -1215,6 +1229,12 @@ void MapPageHud(int32_t pageIndex, uint8_t status[9], void* userData) {
     status[4] = BTN_ENABLED;
 }
 
+void MapPageReset(int32_t pageIndex, void* userData) {
+    (void)pageIndex;
+    (void)userData;
+    RsDungeonMap_PageReset();
+}
+
 } // namespace
 
 void RsMenuMapPage_Register() {
@@ -1232,6 +1252,7 @@ void RsMenuMapPage_Register() {
     page.focusTick = MapPageFocusTick;
     page.focusLeave = MapPageFocusLeave;
     page.hud = MapPageHud;
+    page.reset = MapPageReset;
     page.toText = "To World Map";
     sPageIndex = RsMenu_RegisterPageStruct(page);
 }
