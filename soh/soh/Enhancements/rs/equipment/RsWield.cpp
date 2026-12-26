@@ -3,7 +3,6 @@
 #include "RsWield.h"
 
 #include <cmath>
-#include <cstring>
 #include <map>
 #include <memory>
 #include <sstream>
@@ -43,7 +42,6 @@ constexpr float kStringLeast = 0.05f; // of a full draw: below it the string is 
 
 struct Wield {
     std::shared_ptr<Fast::DisplayList> list; // held: its address is stable only while the resource lives
-    bool rightHand = true;
     bool hasFit[kAges] = {};
     MtxF fit[kAges] = {};
     bool hasString[kAges] = {};
@@ -108,7 +106,9 @@ bool ReadFit(Wield& w, const std::string& text) {
             continue;
         }
         if (what == "hand") {
-            w.rightHand = name == "right";
+            if (name != "right") {
+                return false; // only the bow's slot is drawn, and he holds that in his right
+            }
             continue;
         }
         const int age = AgeOf(name);
@@ -147,8 +147,9 @@ std::unique_ptr<Wield> Load(const std::string& token) {
     }
     auto file = archives->LoadFile(path + ".fit");
     if (file == nullptr || file->Buffer == nullptr || file->Buffer->size() <= file->BufferOffset ||
-        !ReadFit(*w, std::string(file->Buffer->data() + file->BufferOffset, file->Buffer->size() - file->BufferOffset))) {
-        SPDLOG_ERROR("[rs_wield] {}.fit does not read: Link holds vanilla's", path);
+        !ReadFit(*w, std::string(file->Buffer->data() + file->BufferOffset,
+                                 file->Buffer->size() - file->BufferOffset))) {
+        SPDLOG_ERROR("[rs_wield] {}.fit does not read, or is for his left hand: Link holds vanilla's", path);
         return std::make_unique<Wield>();
     }
     auto list = std::dynamic_pointer_cast<Fast::DisplayList>(resources->LoadResource(path, true));
@@ -177,59 +178,50 @@ const Wield* HeldBow(Player* player, PlayState* play) {
     }
     const char* token = CVarGetString(CVAR_RS_WIELD_BOW, "");
     const Wield* w = token[0] != '\0' ? WieldOf(token) : nullptr;
-    return w != nullptr && w->rightHand ? w : nullptr;
+    return w;
 }
 
 // Vanilla's first-person arm without its weapon, by age. Its lists draw the weapon's triangles first and then the hand
-// (the child's, his whole arm), finer than the third-person fist, so a copy with the first `weapon` triangles blanked is
-// the arm alone. A list with another count is not vanilla's (a pack's own mesh), and the fist stands in.
+// (the child's, his whole arm), finer than the third-person fist, so a copy with the first `weapon` triangles blanked
+// is the arm alone. Copied for each draw: a kept copy would hold vertex pointers the interpreter resolved into it, past
+// an unload of the list they came from. A list with another count is not vanilla's (a pack's own mesh): null, and the fist
+// stands in.
 struct FirstPersonArm {
     const char* path;
     int weapon;
     int total;
-    const Gfx* from = nullptr;
-    std::vector<Gfx> arm;
 };
-FirstPersonArm sArms[kAges] = {
-    { gLinkAdultRightHandHoldingBowFirstPersonDL, 62, 172 },
-    { gLinkChildRightArmStretchedSlingshotDL, 22, 196 },
-};
+constexpr int kArmMost = 400; // commands; vanilla's longer list is 176
 
-Gfx* FirstPersonArmOf(int age) {
-    FirstPersonArm& a = sArms[age];
+Gfx* FirstPersonArmOf(PlayState* play) {
+    static const FirstPersonArm sArms[kAges] = {
+        { gLinkAdultRightHandHoldingBowFirstPersonDL, 62, 172 },
+        { gLinkChildRightArmStretchedSlingshotDL, 22, 196 },
+    };
+    const FirstPersonArm& a = sArms[gSaveContext.linkAge];
     const Gfx* from = ResourceMgr_LoadGfxByName(a.path);
     if (from == nullptr) {
         return nullptr;
     }
-    if (a.from != from) {
-        a.from = from;
-        a.arm.clear();
-        int tris = 0;
-        for (const Gfx* g = from;; g++) {
-            const uint8_t op = (uint8_t)(g->words.w0 >> 24);
-            const int here = op == (uint8_t)G_TRI1 ? 1 : op == (uint8_t)G_TRI2 ? 2 : 0;
-            if (here != 0 && tris < a.weapon) {
-                a.arm.push_back(gsDPPipeSync());
-            } else {
-                a.arm.push_back(*g);
-            }
-            tris += here;
-            if (op == (uint8_t)G_ENDDL || a.arm.size() > 1000) {
-                break;
-            }
-            // These carry a path's hash in a second word, which is no command.
-            if (op == (uint8_t)G_SETTIMG_OTR_HASH || op == (uint8_t)G_VTX_OTR_HASH || op == (uint8_t)G_DL_OTR_HASH ||
-                op == (uint8_t)G_MARKER) {
-                a.arm.push_back(*++g);
-            }
+    Gfx* arm = (Gfx*)Graph_Alloc(play->state.gfxCtx, kArmMost * sizeof(Gfx));
+    const Gfx blank = gsDPPipeSync();
+    int tris = 0;
+    for (int i = 0; i < kArmMost - 1; i++) {
+        const uint8_t op = (uint8_t)(from[i].words.w0 >> 24);
+        const int here = op == (uint8_t)G_TRI1 ? 1 : op == (uint8_t)G_TRI2 ? 2 : 0;
+        arm[i] = here != 0 && tris < a.weapon ? blank : from[i];
+        tris += here;
+        if (op == (uint8_t)G_ENDDL) {
+            return tris == a.total ? arm : nullptr;
         }
-        if (tris != a.total) {
-            SPDLOG_WARN("[rs_wield] {} has {} triangles, not vanilla's {}: the plain fist in first person", a.path, tris,
-                        a.total);
-            a.arm.clear();
+        // These carry a path's hash in a second word, which is no command.
+        if (op == (uint8_t)G_SETTIMG_OTR_HASH || op == (uint8_t)G_VTX_OTR_HASH || op == (uint8_t)G_DL_OTR_HASH ||
+            op == (uint8_t)G_MARKER) {
+            i++;
+            arm[i] = from[i];
         }
     }
-    return a.arm.empty() ? nullptr : a.arm.data();
+    return nullptr;
 }
 
 // The hand, then the item under its fit. The item's materials set modes the limbs after it do not reset, so the
@@ -257,9 +249,10 @@ void DrawLimb(s32 limb, Gfx** dList, Player* player, PlayState* play) {
         return;
     }
     const bool firstPerson = player->unk_6AD == 2;
-    Gfx* hand = firstPerson ? FirstPersonArmOf(gSaveContext.linkAge) : nullptr;
+    Gfx* hand = firstPerson ? FirstPersonArmOf(play) : nullptr;
     if (hand == nullptr) {
-        hand = ResourceMgr_LoadGfxByName(LINK_IS_ADULT ? gLinkAdultRightHandClosedNearDL : gLinkChildRightHandClosedNearDL);
+        hand = ResourceMgr_LoadGfxByName(LINK_IS_ADULT ? gLinkAdultRightHandClosedNearDL
+                                                       : gLinkChildRightHandClosedNearDL);
     }
     *dList = HandWithItem(play, hand, *w);
     sDrawn.fists++;
@@ -310,13 +303,20 @@ void RegisterWield() {
         return;
     }
     sRegistered = true;
-    REGISTER_VB_SHOULD(VB_PLAYER_OVERRIDE_LIMB_DRAW, {
-        s32 limb = va_arg(args, s32);
-        Gfx** dList = va_arg(args, Gfx**);
-        Player* player = (Player*)va_arg(args, void*);
-        PlayState* play = va_arg(args, PlayState*);
-        DrawLimb(limb, dList, player, play);
-    });
+    // By filter, which runs after every hook registered by id: SoH's customequipment.cpp answers the same one for a
+    // pack's own bow, and the RS item has to win whichever registered first.
+    GameInteractor::Instance->RegisterGameHookForFilter<GameInteractor::OnVanillaBehavior>(
+        [](GIVanillaBehavior flag, bool*, va_list) { return flag == VB_PLAYER_OVERRIDE_LIMB_DRAW; },
+        [](GIVanillaBehavior, bool*, va_list original) {
+            va_list args;
+            va_copy(args, original);
+            s32 limb = va_arg(args, s32);
+            Gfx** dList = va_arg(args, Gfx**);
+            Player* player = (Player*)va_arg(args, void*);
+            PlayState* play = va_arg(args, PlayState*);
+            DrawLimb(limb, dList, player, play);
+            va_end(args);
+        });
     REGISTER_VB_SHOULD(VB_PLAYER_DRAW_BOW_STRING, {
         Player* player = va_arg(args, Player*);
         PlayState* play = va_arg(args, PlayState*);
@@ -351,7 +351,8 @@ int32_t RsWieldConsole_Run(const std::vector<std::string>& args, std::vector<std
         Addf(lines, "op=bow result=ok bow=%s", args[1].c_str());
         return 0;
     }
-    Addf(lines, "op=%s result=error error=usage usage=status|bow_<token>|bow_vanilla", sub == "bow" ? "bow" : "unknown");
+    Addf(lines, "op=%s result=error error=usage usage=status|bow_<token>|bow_vanilla",
+         sub == "bow" ? "bow" : "unknown");
     return 1;
 }
 
