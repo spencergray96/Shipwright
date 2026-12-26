@@ -2375,6 +2375,18 @@ typedef enum {
     // - `PlayState*` play
     VB_PLAYER_OVERRIDE_LIMB_DRAW,
 
+    // Whether to draw the bow's or slingshot's string. The matrix is the right hand limb's, moved to `pos`; how far
+    // back it is drawn is player->unk_858.
+    // #### `result`
+    // ```c
+    // true
+    // ```
+    // #### `args`
+    // - `*Player`
+    // - `*PlayState`
+    // - `*Vec3f` pos
+    VB_PLAYER_DRAW_BOW_STRING,
+
     // Fired from Player_OverrideLimbDrawPause (pause/equipment screen character only).
     // #### `args`
     // - `s32` limbIndex

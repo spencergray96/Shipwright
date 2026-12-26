@@ -1,0 +1,32 @@
+#ifndef SOH_RS_WIELD_H
+#define SOH_RS_WIELD_H
+
+#include <stdint.h>
+#include <string>
+#include <vector>
+
+// An RS item in Link's hand in place of the vanilla one, at both ages (sturdy-bassoon#340).
+//
+// Drawn on its own, under the hand limb's matrix, beside vanilla's empty fist: the VB_PLAYER_OVERRIDE_LIMB_DRAW hook
+// swaps the whole "hand holding a bow" list for a two-part one (the fist, then the item under its fit). No vanilla
+// table is touched, no hand is redrawn, and Player still thinks he holds the bow, so aiming, ammo and arrows are his.
+//
+// The item is mods/rs-props-rs_wield_<token>.o2r, packaged by the build from soh/soh/custom/rs_equipment/. Its `.fit`
+// file is the matrix a hand an age and a bow's string; sturdy-bassoon's tools/props/scripts/equip_fit.py composes them
+// from the list's `equip` block and says what they mean. A new fit needs a repackage and a restart, not a compile.
+//
+// Which item: the CVar below, a token, empty for vanilla's.
+#define CVAR_RS_WIELD_BOW CVAR_ENHANCEMENT("RsWieldBow")
+
+// The `wield` console command, and `agenttest wield` (each line an `rs_wield <line>` marker). `args[0]`:
+//   status        op=status result=ok bow=<token|vanilla> loaded=<0|1> fists=<n> first_person=<n> strings=<n>
+//                 `loaded` is whether the archive gave a list and a fit. The counts are draws since the item was last
+//                 chosen: a hand with the item, those in first person, and the drawn bowstring. They are how a run
+//                 with nobody watching tells that it drew
+//   bow <token>   hold that item in place of the bow and the slingshot, and save it. rc=1 error=not_found when no
+//                 mounted archive has it, and what was held stays
+//   bow vanilla   vanilla's again
+// Returns 0 when it ran, 1 on a refusal.
+int32_t RsWieldConsole_Run(const std::vector<std::string>& args, std::vector<std::string>& lines);
+
+#endif // SOH_RS_WIELD_H

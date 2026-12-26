@@ -1,0 +1,28 @@
+{
+ "format": 2,
+ "scene": "rs_equipment",
+ "list": "objects/rs_props/rs_wield_magic_shortbow/props",
+ "kinds": {
+  "wield-magic_shortbow": "rs_wield_magic_shortbow"
+ },
+ "equip": {
+  "hand": "right",
+  "fit": {
+   "adult": { "scale": 32, "tilt": 18.9 },
+   "child": { "scale": 22, "tilt": 18.9 }
+  },
+  "string": { "adult": 1735, "child": 1260 }
+ },
+ "props": [
+  {
+   "id": "item",
+   "kind": "wield-magic_shortbow",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "rot": 0
+  }
+ ]
+}

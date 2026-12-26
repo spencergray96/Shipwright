@@ -625,6 +625,9 @@
  *   agenttest minimap [status]|icons|mode north|rotate|radius <tiles>|default|filter bilerp|point|snap on|off
  *                                          the round HUD minimap in RS scenes (sturdy-bassoon#306): one
  *                                          `rs_minimap op=...` marker a line, as RsMinimapConsole.h lists
+ *   agenttest wield [status]|bow <token>|bow vanilla
+ *                                          an RS item in Link's hand (sturdy-bassoon#340): one `rs_wield op=...`
+ *                                          marker, as RsWield.h lists. status counts the draws
  *   agenttest region get|set <uk|us>|toggle|expand <text...>|overlay [on|off]
  *                                          the save file's FLOOR CONVENTION (sturdy-bassoon#94), which
  *                                          decides whether rs/ prose calls the storey at ground level
@@ -830,6 +833,7 @@
 #include "soh/Enhancements/rs/stairs/StairConsole.h"
 #include "soh/Enhancements/rs/interactions/InteractionConsole.h"
 #include "soh/Enhancements/rs/warps/WarpConsole.h"
+#include "soh/Enhancements/rs/equipment/RsWield.h"
 #include "soh/Enhancements/rs/menu/MenuConsole.h"
 #include "soh/Enhancements/rs/menu/RsMenu.h"
 #include "soh/Enhancements/staticbake/StaticBakeConsole.h"
@@ -3255,6 +3259,11 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
         const std::vector<std::string> sub(args.begin() + 2, args.end());
         return ConsoleSink::RunToMarkers(RsRegionConsole_Run, sub, "rs_region ", output, WriteMarker);
     }
+    // An RS item in Link's hand (sturdy-bassoon#340). `>= 2`, so a bare `agenttest wield` is the status read.
+    if (args.size() >= 2 && args[1] == "wield") {
+        const std::vector<std::string> sub(args.begin() + 2, args.end());
+        return ConsoleSink::RunToMarkers(RsWieldConsole_Run, sub, "rs_wield ", output, WriteMarker);
+    }
     // The world map image (sturdy-bassoon#298): its size, the storey layer drawn and Link's pixel. `>= 2`, so a
     // bare `agenttest worldmap` is the status read.
     if (args.size() >= 2 && args[1] == "worldmap") {
@@ -3424,6 +3433,7 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
               "force <id>|reset <id>|debugwipe | "
               "npc list|dump <id>|resolve <id>|actors|badcheck | "
               "region get|set <uk|us>|toggle|expand <text...>|overlay [on|off] | "
+              "wield [status]|bow <token>|bow vanilla | "
               "worldctx get|set <unset|solo|0xNN>|pick <map>|scenes <map> | "
               "worldmap [status]|storey ground|all|current|below|debug off|whole|link|block <w> <h>|pixel <x> <z> | "
               "rssprite [status]|info <token>|show <token> <x> <y> [<w> [<h>]]|layout|filter bilerp|point|"
@@ -3554,6 +3564,7 @@ questpred                evaluate one predicate, negate 0 or 1
 quest =quest             the quest command's options
 npc =npc                 the npc command's options
 region =region          the region command's options
+wield =wield            the wield command's options
 worldctx =worldctx       the worldctx command's options
 worldmap =worldmap       the world map image: size, storey, Link's pixel
 rssprite =rssprite       draw packed RS sprites on screen by token
@@ -3622,6 +3633,7 @@ void RegisterAgentTest() {
               "force <id>|reset <id>|debugwipe | "
               "npc list|dump <id>|resolve <id>|actors|badcheck | "
               "region get|set <uk|us>|toggle|expand <text...>|overlay [on|off] | "
+              "wield [status]|bow <token>|bow vanilla | "
               "worldctx get|set <unset|solo|0xNN>|pick <map>|scenes <map> | "
               "worldmap [status]|storey ground|all|current|below|debug off|whole|link|block <w> <h>|pixel <x> <z> | "
               "rssprite [status]|info <token>|show <token> <x> <y> [<w> [<h>]]|layout|filter bilerp|point|"

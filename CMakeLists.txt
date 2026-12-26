@@ -391,7 +391,8 @@ if(Python3_Interpreter_FOUND AND EXISTS "${SOH_PACKAGE_PROPS}")
                 ${CMAKE_CURRENT_SOURCE_DIR}/soh/soh/custom/rs_boats
                 ${CMAKE_CURRENT_SOURCE_DIR}/soh/soh/custom/rs_items
                 ${CMAKE_CURRENT_SOURCE_DIR}/soh/soh/custom/rs_npcs
-        COMMENT "Packaging the boats', key items' and NPCs' RS prop archives into mods/..."
+                ${CMAKE_CURRENT_SOURCE_DIR}/soh/soh/custom/rs_equipment
+        COMMENT "Packaging the boats', key items', NPCs' and held equipment's RS prop archives into mods/..."
         VERBATIM
     )
 else()
