@@ -2059,7 +2059,7 @@ static float HandSlide(int32_t side) {
     return side == 0 ? kHandSlide * (LevelAngle(LevelPose()) / kTurnAngle) : 0.0f;
 }
 
-// #299, the owner's look 5: the hands' offset and paper come from per-tick key tables (LinkHands.cpp). This is the
+// #299, the owner's look 5: the hands' offset and paper come from per-tick key tables (LinkHandsTuning.cpp). This is the
 // tick those tables are read at: the POSE's tick in the gesture's own direction while it runs (down: the pose, up:
 // 24 - the pose), the down table's 0 or 24 at rest. In the center style that is the gesture's own tick, as
 // `menu level hold` names it; #317's slides hold it.

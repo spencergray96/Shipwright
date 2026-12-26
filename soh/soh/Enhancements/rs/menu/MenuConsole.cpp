@@ -1594,10 +1594,10 @@ hand                          the scroll's hands, Link's own arms (#299; saved)
     child <s>                 child Link's (default 0.09)
   rot <l|r|both> <x> <y> <z>  the hand's angles about its grip, degrees
   wrist <l|r|both> <x> <y> <z>  the forearm's angles at the wrist, degrees
-  offset <l|r|both> <dx> <dy> the grip point where no key entry is set (the right, r -5 25)
+  offset <l|r|both> <dx> <dy> the grip point where no key entry is set (default l 0 25, r -6 25)
   elbow <l|r|both> <deg>      bend the upper arm at the elbow
   vturn <l|r|both> <deg>      an extra turn in the journal's upright pose
-  turnbend <l|r|both> <deg>   a wrist bend mid-turn (default l 0, r 30); 0 is off
+  turnbend <l|r|both> <deg>   a wrist bend mid-turn (default l 0, r 0); 0 is off
   reach <k>                   the upper arm's length, times its own (the drawn age's; adult 1, child 1)
   reach <l|r|both> <k>|default  one of the child's arms only (1 = the model's own length)
   key <l|r|both> <tick> <dx> <dy> [down|up]  the offset at one tick of the level gesture
@@ -1625,6 +1625,11 @@ hand                          the scroll's hands, Link's own arms (#299; saved)
   gem                         the gauntlets' red gem (#317)
     fixed                     a shade of its own, the same at every angle (default)
     lit                       the game's: lit and reflecting, it flickers through the turn
+  patch                       the fixes to the vanilla meshes, by name (#334)
+    web on|off                the web across the thumb's notch
+    trim on|off               the sleeve's flared vertex pulled in
+    sleevecap on|off          the drawn age's sleeve closed at the shoulder
+    gem on|off                the gauntlets' gem in a fixed shade
   web                         a small web across the notch between the thumb and the hand, behind the roll (#317)
     on                        drawn (default)
     off                       not drawn

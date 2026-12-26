@@ -1,6 +1,6 @@
 #ifndef SOH_RS_MENU_LINK_HANDS_DRAW_H
 #define SOH_RS_MENU_LINK_HANDS_DRAW_H
-// The draw half of LinkHands.h (sturdy-bassoon#299), for RsMenu.cpp and LinkHands.cpp only: it needs z64.h.
+// The draw half of LinkHands.h (sturdy-bassoon#299), for RsMenu.cpp and the LinkHands*.cpp files only: it needs z64.h.
 #include <vector>
 
 #include "LinkHands.h"
