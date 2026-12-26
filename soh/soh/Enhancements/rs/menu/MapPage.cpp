@@ -77,6 +77,7 @@
 #include <libultraship/bridge/consolevariablebridge.h>
 
 #include "soh/cvar_prefixes.h"
+#include "soh/Enhancements/rs/maps/DungeonMap.h"
 #include "soh/Enhancements/rs/maps/WorldContext.h"
 #include "soh/Enhancements/rs/actors/RsVehicleMinimap.h"
 #include "soh/Enhancements/rs/maps/RsMapIcons.h"
@@ -769,6 +770,12 @@ void DrawIcons(GraphicsContext* gfxCtx, std::vector<Gfx>& dl, int16_t scene, flo
 void MapPageDraw(PlayState* play, int32_t pageIndex, void* userData) {
     (void)pageIndex;
     (void)userData;
+    // In a dungeon the page is its floor map (DungeonMap.h). It has no item to focus: MapPageNodes finds no world map.
+    if (RsDungeonMap_Handles(play)) {
+        const RsMenuRect page = RsMenu_PageRect();
+        RsDungeonMap_DrawPage(play, page.x0, page.y0, page.x1, page.y1);
+        return;
+    }
     GraphicsContext* gfxCtx = nullptr;
     std::vector<Gfx>* dlp = nullptr;
     if (!RsMenu_BeginRawDraw(&gfxCtx, &dlp)) {

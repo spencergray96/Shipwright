@@ -826,6 +826,7 @@
 #include "soh/Enhancements/rs/maps/WorldMapConsole.h"
 #include "soh/Enhancements/rs/sprites/RsSpritesConsole.h"
 #include "soh/Enhancements/rs/maps/RsMinimapConsole.h"
+#include "soh/Enhancements/rs/maps/DungeonMap.h"
 #include "soh/Enhancements/rs/swim/SwimConsole.h"
 #include "soh/Enhancements/rs/stairs/StairConsole.h"
 #include "soh/Enhancements/rs/interactions/InteractionConsole.h"
@@ -3272,6 +3273,11 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
         const std::vector<std::string> sub(args.begin() + 2, args.end());
         return ConsoleSink::RunToMarkers(RsMinimapConsole_Run, sub, "rs_minimap ", output, WriteMarker);
     }
+    // The dungeon map prototype (Varrock Sewers): `rs_dungeonmap op=...`; a bare `agenttest dungeonmap` is the status.
+    if (args.size() >= 2 && args[1] == "dungeonmap") {
+        const std::vector<std::string> sub(args.begin() + 2, args.end());
+        return ConsoleSink::RunToMarkers(RsDungeonMapConsole_Run, sub, "rs_dungeonmap ", output, WriteMarker);
+    }
     // The world context and the scene picker (sturdy-bassoon#173 F5). The same prefix as the context's
     // own event markers: `rs_worldctx op=...` answers a question, `rs_worldctx event=...` is a change.
     if (args.size() >= 3 && args[1] == "worldctx") {
@@ -3558,6 +3564,7 @@ worldctx =worldctx       the worldctx command's options
 worldmap =worldmap       the world map image: size, storey, Link's pixel
 rssprite =rssprite       draw packed RS sprites on screen by token
 minimap =minimap         the round HUD minimap: mode, radius, what it drew
+dungeonmap =dungeonmap   the dungeon map: the area, its style, what it drew
 swim =swim               the swim command's options
 stairs =stairs           the stairs command's options
 warps =warps             the warps command's options
