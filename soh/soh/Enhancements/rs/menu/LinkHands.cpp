@@ -857,6 +857,8 @@ void RsLinkHands_Draw(PlayState* play, GraphicsContext* gfxCtx, std::vector<Gfx>
             lights->l[0].l.dir[c] = (s8)(d[c] * k);
         }
     }
+    // No look-at is set here, so the bracelet's reflection follows the world's camera: known, not planned. The cause and
+    // a likely fix are in sturdy-bassoon's ENGINE_BUDGETS.md, "The scroll hands' metal".
     dl.push_back(gsSPNumLights(NUMLIGHTS_1));
     dl.push_back(gsSPLight(&lights->l[0], 1));
     dl.push_back(gsSPLight(&lights->a, 2));
