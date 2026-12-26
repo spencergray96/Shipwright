@@ -35,17 +35,14 @@ namespace RsHands {
 // What the child has no value of his own for. Tuned on the bare-handed adult's open hand.
 
 // Fingers up the screen, a straight wrist and elbow, each hand's back to the screen's outer edge. #299 Owner session 1.
-static const RsLinkHandPose kDefaultPose = { { 0.0f, -90.0f, 0.0f }, { 0.0f, 0.0f }, { 0.0f, 0.0f, 90.0f }, 0.0f, 0.0f,
-                                              0.0f };
-// Where each grip sits, game units in the hand's own frame, which turns with the roll. Asymmetric on purpose. #299 Look
-// 4; the right's -6 is look 8 (look8-hand-tuned-tables.txt).
-static const float kDefaultOffset[2][2] = { { 0.0f, 25.0f }, { -6.0f, 25.0f } };
+static const RsLinkHandPose kDefaultPose = { { 0.0f, -90.0f, 0.0f }, { 0.0f, 0.0f, 90.0f }, 0.0f, 0.0f, 0.0f };
 // The wrist bend mid-turn: off on both sides. #299 Reach and the turn bend, then Look 9.
 static const float kDefaultTurnBend[2] = { 0.0f, 0.0f };
 
-// THE KEY TABLES: each hand's offset and paper by tick of the level gesture. The DOWN table is the source; an up tick t
-// defaults to down 24 - t, the same pose. The offsets serve keys mode, and their two ends are where THE ANCHOR's points
-// come from; paper serves both modes. #299 Look 5 (left), Look 8's saved tables and Look 9 (right).
+// THE KEY TABLES: each hand's offset (game units in the hand's own frame, which turns with the roll; asymmetric on
+// purpose) and paper by tick of the level gesture. The DOWN table is the source; an up tick t defaults to down 24 - t,
+// the same pose. The offsets serve keys mode, and their two ends are where THE ANCHOR's points come from; paper serves
+// both modes. #299 Look 5 (left), Look 8's saved tables and Look 9 (right).
 static const float kDefaultKeyLeft[kKeyTicks][2] = {
     { 0, 25 }, { 0, 25 }, { 0, 25 }, { 0, 25 }, { 0, 25 }, { 0, 25 }, { 0, 25 }, { 0, 25 }, { 0, 25 },
     { 0, 25 }, { 2, 25 }, { 2, 17 }, { 2, 10 }, { 2, 7 },  { 2, 6 },  { 2, 6 },  { 2, 6 },  { 2, 6 },
@@ -64,8 +61,6 @@ static const float kDefaultKeyPaperLeft[kKeyTicks] = { 10, 10, 10, 10, 10, 10, 1
                                                        14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14 };
 static const float kDefaultKeyPaperRight[kKeyTicks] = { 8,  8,  8,  8,  8,  8,  8,  8,  8,  8,  8,  8,  8,
                                                         14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14 };
-// Reported and settable, but every tick has a table entry, so the tables above are what is drawn. #299 Look 5.
-constexpr float kDefaultPaper = 8.0f;
 // THE ROUND ROLL: how far the rolls' depth bulges toward the viewer. Off: any bulge ate the palms at rest. #299 Look 5,
 // then Look 6.
 constexpr float kDefaultRollRadius = 0.0f;
@@ -281,14 +276,20 @@ float SideFloat(int32_t side, const char* field, float fallback) {
     return CVarGetFloat(name, fallback);
 }
 
+// The CVar a field is saved under for the drawn age.
+static void SideName(char* name, size_t size, int32_t side, const char* field) {
+    const bool child = HandSet() == 1 && ChildField(field) != nullptr;
+    std::snprintf(name, size, child ? CVAR_RS_HAND("C.%s.%s") : CVAR_RS_HAND("%s.%s"), kSideKey[side], field);
+}
 void SetSideFloat(int32_t side, const char* field, float value) {
     char name[96];
-    if (HandSet() == 1 && ChildField(field) != nullptr) {
-        std::snprintf(name, sizeof(name), CVAR_RS_HAND("C.%s.%s"), kSideKey[side], field);
-    } else {
-        std::snprintf(name, sizeof(name), CVAR_RS_HAND("%s.%s"), kSideKey[side], field);
-    }
+    SideName(name, sizeof(name), side, field);
     CVarSetFloat(name, value);
+}
+void ClearSideFloat(int32_t side, const char* field) {
+    char name[96];
+    SideName(name, sizeof(name), side, field);
+    CVarClear(name);
 }
 
 RsLinkHandPose ReadPose(int32_t side) {
@@ -299,8 +300,6 @@ RsLinkHandPose ReadPose(int32_t side) {
         p.rot[i] = SideFloat(side, kRot[i], kDefaultPose.rot[i]);
         p.wrist[i] = SideFloat(side, kWrist[i], kDefaultPose.wrist[i]);
     }
-    p.offset[0] = SideFloat(side, "OffsetX", kDefaultOffset[side][0]);
-    p.offset[1] = SideFloat(side, "OffsetY", kDefaultOffset[side][1]);
     p.elbow = SideFloat(side, "Elbow", kDefaultPose.elbow);
     p.vturn = SideFloat(side, "VTurn", kDefaultPose.vturn);
     p.turnBend = SideFloat(side, "TurnBend", kDefaultTurnBend[side]);
@@ -329,10 +328,10 @@ void SetKeyCVar(int32_t side, bool up, int32_t tick, char comp, float v) {
     SetSideFloat(side, field, v);
 }
 
-void KeyAt(int32_t side, bool up, int32_t tick, const RsLinkHandPose& pose, float out[4]) {
+void KeyAt(int32_t side, bool up, int32_t tick, float out[4]) {
     tick = std::clamp(tick, 0, kKeyTicks - 1);
     if (up) {
-        KeyAt(side, false, kKeyTicks - 1 - tick, pose, out);
+        KeyAt(side, false, kKeyTicks - 1 - tick, out);
     } else if (side == 0) {
         out[0] = kDefaultKeyLeft[tick][0];
         out[1] = kDefaultKeyLeft[tick][1];
@@ -342,7 +341,6 @@ void KeyAt(int32_t side, bool up, int32_t tick, const RsLinkHandPose& pose, floa
         out[1] = kDefaultKeyRight[tick][1];
         out[2] = kDefaultKeyPaperRight[tick];
     }
-    (void)pose;
     if (!up) {
         out[3] = RollRadius();
     }
@@ -419,9 +417,6 @@ int32_t Cut() {
 int32_t CutAlpha() {
     return CVarGetInteger(CVAR_RS_HAND("CutAlpha"), kDefaultCutAlpha);
 }
-float Paper() {
-    return CVarGetFloat(CVAR_RS_HAND("Paper"), kDefaultPaper);
-}
 float RollRadius() {
     return std::max(0.0f, CVarGetFloat(CVAR_RS_HAND("Roll"), kDefaultRollRadius));
 }
@@ -488,7 +483,7 @@ bool PlateDepth() {
 
 void ClearTuning() {
     static const char* const kFields[] = { "RotX",   "RotY",   "RotZ",    "WristX",  "WristY",
-                                           "WristZ", "OffsetX", "OffsetY", "Elbow",   "VTurn",
+                                           "WristZ", "Elbow",   "VTurn",
                                            "TurnBend", "Knuckle", "Anchor", "AnchorRigid", "AnchorCurve",
                                            "AnchorFlatAlong", "AnchorFlatIn", "AnchorUpAlong", "AnchorUpIn" };
     for (int32_t side = 0; side < 2; side++) {
@@ -539,7 +534,7 @@ void ClearTuning() {
          { CVAR_RS_HAND("Grip"), CVAR_RS_HAND("Upper"), CVAR_RS_HAND("ScaleAdult"),
            CVAR_RS_HAND("ScaleChild"), CVAR_RS_HAND("LightX"), CVAR_RS_HAND("LightY"),
            CVAR_RS_HAND("LightZ"), CVAR_RS_HAND("Ambient"), CVAR_RS_HAND("Boxes"),
-           CVAR_RS_HAND("Occlude"), CVAR_RS_HAND("Paper"), CVAR_RS_HAND("Cut"),
+           CVAR_RS_HAND("Occlude"), CVAR_RS_HAND("Cut"),
            CVAR_RS_HAND("Reach"), CVAR_RS_HAND("Overlap"), CVAR_RS_HAND("Girth"),
            CVAR_RS_HAND("ForeReachAdult"), CVAR_RS_HAND("ForeReachChild"), CVAR_RS_HAND("HeelYChild"),
            CVAR_RS_HAND("ReachChild"), CVAR_RS_HAND("GirthChild"), CVAR_RS_HAND("OverlapChild"),
@@ -572,6 +567,6 @@ float RsLinkHands_RollInset() {
 }
 float RsLinkHands_RollRadius(int32_t side, int32_t keyTick, bool keyUp) {
     float key[4];
-    KeyAt(side, keyUp, keyTick, ReadPose(side), key);
+    KeyAt(side, keyUp, keyTick, key);
     return std::max(0.0f, key[3]);
 }

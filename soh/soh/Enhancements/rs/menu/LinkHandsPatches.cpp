@@ -26,6 +26,7 @@
 
 #include "LinkHandsLists.h"
 #include "LinkHandsTuning.h"
+#include "soh/ResourceManagerHelpers.h"
 
 extern "C" {
 #include "functions.h"
@@ -41,7 +42,7 @@ enum RsPatchOp {
     RS_PATCH_FILL,        // a small triangle of its own (`fill`), in a batch's material
     RS_PATCH_MOVE,        // the vertex at `from` moved to `to`
     RS_PATCH_CAP_WELD,    // the vertices welded to a limb that is not drawn, gathered `depth` past the open ring
-    RS_PATCH_FIXED_SHADE, // the material of prim colour `prim`: light and reflection off, a shade per facet instead
+    RS_PATCH_FIXED_SHADE, // the material set at command `primAt`: light and reflection off, a shade per facet instead
 };
 struct RsMeshPatch {
     const char* mesh; // the vanilla list it fixes
@@ -51,14 +52,14 @@ struct RsMeshPatch {
     Vec3s from = {};
     Vec3s to = {};
     float depth = 0.0f;
-    uint32_t prim = 0;
+    int32_t primAt = -1; // the material's G_SETPRIMCOLOR, by its place in the vanilla list: a cosmetic can recolour it
     float shadeLow = 0.0f; // a facet the light does not reach; one facing it is 1
 };
 
 // The sleeve cap's depth, model units: 100 is a point, 200 a blunt sleeve end, 300 and up a spike. #317 Young Link's
 // arms at their own length.
 constexpr float kSleeveCapDepth = 200.0f;
-constexpr uint32_t kGemPrim = 0xFE0F0FFF;
+constexpr int32_t kGemPrimAt = 42; // the command CosmeticsEditor.cpp recolours for "Gauntlets Gem", in all four lists
 constexpr float kGemShadeLow = 0.55f;
 
 static const RsMeshPatch kPatches[] = {
@@ -111,22 +112,22 @@ static const RsMeshPatch kPatches[] = {
     { .mesh = gLinkAdultLeftGauntletPlate2DL,
       .name = "gem",
       .op = RS_PATCH_FIXED_SHADE,
-      .prim = kGemPrim,
+      .primAt = kGemPrimAt,
       .shadeLow = kGemShadeLow },
     { .mesh = gLinkAdultRightGauntletPlate2DL,
       .name = "gem",
       .op = RS_PATCH_FIXED_SHADE,
-      .prim = kGemPrim,
+      .primAt = kGemPrimAt,
       .shadeLow = kGemShadeLow },
     { .mesh = gLinkAdultLeftGauntletPlate3DL,
       .name = "gem",
       .op = RS_PATCH_FIXED_SHADE,
-      .prim = kGemPrim,
+      .primAt = kGemPrimAt,
       .shadeLow = kGemShadeLow },
     { .mesh = gLinkAdultRightGauntletPlate3DL,
       .name = "gem",
       .op = RS_PATCH_FIXED_SHADE,
-      .prim = kGemPrim,
+      .primAt = kGemPrimAt,
       .shadeLow = kGemShadeLow },
 };
 
@@ -194,7 +195,27 @@ struct RsPatchedCopy {
     std::vector<Gfx> gfx;
     std::vector<std::unique_ptr<Vtx[]>> verts;
     int32_t changed = 0; // vertices the operation changed; 0 leaves the source drawn
+    std::vector<std::pair<size_t, size_t>> colours; // each prim or env colour command: its place here, in the source
 };
+
+// The cosmetics editor recolours a vanilla list by rewriting its colour commands in place, at any time and every frame
+// for a rainbow, so a kept copy takes them from its source again on every draw. Written in place: last tick's display
+// list still points at the copy.
+static void NoteColour(RsPatchedCopy& copy, const Gfx* source, const Gfx* g) {
+    const uint8_t op = (uint8_t)(g->words.w0 >> 24);
+    if (op == (uint8_t)G_SETPRIMCOLOR || op == (uint8_t)G_SETENVCOLOR) {
+        copy.colours.emplace_back(copy.gfx.size() - 1, (size_t)(g - source));
+    }
+}
+static const Gfx* DrawnCopy(RsPatchedCopy& copy, const Gfx* source) {
+    if (copy.changed == 0) {
+        return source;
+    }
+    for (const auto& [at, from] : copy.colours) {
+        copy.gfx[at] = source[from];
+    }
+    return copy.gfx.data();
+}
 
 // MOVE. Built once per row and list.
 static const Gfx* MovedList(const RsMeshPatch& row, const Gfx* source, int32_t* moved) {
@@ -206,16 +227,16 @@ static const Gfx* MovedList(const RsMeshPatch& row, const Gfx* source, int32_t* 
         for (const Gfx* g = source; out.gfx.size() < 4096; g++) {
             const uint8_t op = (uint8_t)(g->words.w0 >> 24);
             out.gfx.push_back(*g);
+            NoteColour(out, source, g);
             if (op == (uint8_t)G_ENDDL) {
                 break;
             }
             if (op == (uint8_t)G_VTX_OTR_HASH) {
-                const int32_t n = (int32_t)((g->words.w0 >> 12) & 0xFF);
-                const Vtx* v = HashVerts(g);
-                if (v != nullptr) {
-                    std::unique_ptr<Vtx[]> copy(new Vtx[n]);
-                    std::memcpy(copy.get(), v, n * sizeof(Vtx));
-                    for (int32_t k = 0; k < n; k++) {
+                const RsVtxLoad load = ReadVtxLoad(g);
+                if (load.count > 0) {
+                    std::unique_ptr<Vtx[]> copy(new Vtx[load.count]);
+                    std::memcpy(copy.get(), load.verts, load.count * sizeof(Vtx));
+                    for (int32_t k = 0; k < load.count; k++) {
                         Vtx& c = copy[k];
                         if (c.v.ob[0] == row.from.x && c.v.ob[1] == row.from.y && c.v.ob[2] == row.from.z) {
                             c.v.ob[0] = row.to.x;
@@ -236,11 +257,8 @@ static const Gfx* MovedList(const RsMeshPatch& row, const Gfx* source, int32_t* 
         }
         it = sMoved.find(key);
     }
-    if (it->second.changed == 0) {
-        return source;
-    }
     *moved += it->second.changed;
-    return it->second.gfx.data();
+    return DrawnCopy(it->second, source);
 }
 
 // CAP A WELD: every load under another slot is retargeted to the list's own, and its vertices all sit on one point on
@@ -271,9 +289,8 @@ static const Gfx* CappedList(const Gfx* source, int32_t ownSlot, float depth) {
             }
             ringN++;
         };
-        auto tri = [&](uint32_t w) {
-            const int32_t a = (int32_t)((w >> 16) & 0xFF) / 2 & 63, b = (int32_t)((w >> 8) & 0xFF) / 2 & 63,
-                          c = (int32_t)(w & 0xFF) / 2 & 63;
+        auto tri = [&](uintptr_t w) {
+            const auto [a, b, c] = ReadTri(w);
             const int32_t v[3] = { a, b, c };
             bool foreign = false;
             for (int32_t k : v) {
@@ -295,20 +312,18 @@ static const Gfx* CappedList(const Gfx* source, int32_t ownSlot, float depth) {
             if (op == (uint8_t)G_MTX) {
                 slot = SlotOf(g->words.w1);
             } else if (op == (uint8_t)G_VTX_OTR_HASH) {
-                const int32_t nv = (int32_t)((g->words.w0 >> 12) & 0xFF);
-                const int32_t v0 = (int32_t)((g->words.w0 >> 1) & 0x7F) - nv;
-                const Vtx* v = HashVerts(g);
-                for (int32_t k = 0; v != nullptr && k < nv; k++) {
-                    vbSlot[(v0 + k) & 63] = slot;
+                const RsVtxLoad load = ReadVtxLoad(g);
+                for (int32_t k = 0; k < load.count; k++) {
+                    vbSlot[load.Slot(k)] = slot;
                     for (int32_t c = 0; c < 3; c++) {
-                        vbPos[(v0 + k) & 63][c] = v[k].v.ob[c];
+                        vbPos[load.Slot(k)][c] = load.verts[k].v.ob[c];
                     }
                 }
             } else if (op == (uint8_t)G_TRI1) {
-                tri((uint32_t)g->words.w0);
+                tri(g->words.w0);
             } else if (op == (uint8_t)G_TRI2) {
-                tri((uint32_t)g->words.w0);
-                tri((uint32_t)g->words.w1);
+                tri(g->words.w0);
+                tri(g->words.w1);
             }
             if (IsWide(op)) {
                 g++;
@@ -322,6 +337,7 @@ static const Gfx* CappedList(const Gfx* source, int32_t ownSlot, float depth) {
         for (const Gfx* g = source; out.gfx.size() < 4096; g++) {
             const uint8_t op = (uint8_t)(g->words.w0 >> 24);
             out.gfx.push_back(*g);
+            NoteColour(out, source, g);
             if (op == (uint8_t)G_ENDDL) {
                 break;
             }
@@ -332,12 +348,11 @@ static const Gfx* CappedList(const Gfx* source, int32_t ownSlot, float depth) {
                                               (g->words.w1 & 1);
                 }
             } else if (op == (uint8_t)G_VTX_OTR_HASH && ringN > 0 && slot >= 0 && slot != ownSlot) {
-                const int32_t n = (int32_t)((g->words.w0 >> 12) & 0xFF);
-                const Vtx* v = HashVerts(g);
-                if (v != nullptr) {
-                    std::unique_ptr<Vtx[]> copy(new Vtx[n]);
-                    std::memcpy(copy.get(), v, n * sizeof(Vtx));
-                    for (int32_t k = 0; k < n; k++) {
+                const RsVtxLoad load = ReadVtxLoad(g);
+                if (load.count > 0) {
+                    std::unique_ptr<Vtx[]> copy(new Vtx[load.count]);
+                    std::memcpy(copy.get(), load.verts, load.count * sizeof(Vtx));
+                    for (int32_t k = 0; k < load.count; k++) {
                         for (int32_t c = 0; c < 3; c++) {
                             copy[k].v.ob[c] = (s16)std::lround(cap[c]);
                         }
@@ -357,20 +372,22 @@ static const Gfx* CappedList(const Gfx* source, int32_t ownSlot, float depth) {
         }
         it = sCapped.find(key);
     }
-    if (it->second.changed == 0) {
-        return source;
-    }
-    return it->second.gfx.data();
+    return DrawnCopy(it->second, source);
 }
 
-// FIXED SHADE: from the row's prim colour on, lighting and the reflection are off and the vertices are coloured by
-// their normals against a light that turns with the model. The material has to be the list's last.
+// FIXED SHADE: from the row's prim colour command on, lighting and the reflection are off and the vertices are coloured
+// by their normals against a light that turns with the model. The material has to be the list's last. A model mod's own
+// list is left alone: `primAt` is a place in the vanilla one.
 static const Gfx* ShadedList(const RsMeshPatch& row, const Gfx* source) {
     static std::map<std::pair<const RsMeshPatch*, const Gfx*>, RsPatchedCopy> sShaded;
     const auto key = std::make_pair(&row, source);
     auto it = sShaded.find(key);
     if (it == sShaded.end()) {
         RsPatchedCopy& out = sShaded[key];
+        const bool custom = ResourceMgr_FileIsCustomByName(row.mesh) != 0;
+        auto isRowPrim = [&](const Gfx* g) {
+            return !custom && g - source == row.primAt && (uint8_t)(g->words.w0 >> 24) == (uint8_t)G_SETPRIMCOLOR;
+        };
         // Pass 1: the light, the material's mean normal leaned toward the fingers.
         float light[3] = {};
         bool in = false;
@@ -381,13 +398,12 @@ static const Gfx* ShadedList(const RsMeshPatch& row, const Gfx* source) {
                 break;
             }
             if (op == (uint8_t)G_SETPRIMCOLOR) {
-                in = (uint32_t)g->words.w1 == row.prim;
+                in = isRowPrim(g);
             } else if (in && op == (uint8_t)G_VTX_OTR_HASH) {
-                const int32_t n = (int32_t)((g->words.w0 >> 12) & 0xFF);
-                const Vtx* v = HashVerts(g);
-                for (int32_t k = 0; v != nullptr && k < n; k++) {
+                const RsVtxLoad load = ReadVtxLoad(g);
+                for (int32_t k = 0; k < load.count; k++) {
                     for (int32_t c = 0; c < 3; c++) {
-                        light[c] += (float)(int8_t)v[k].n.n[c];
+                        light[c] += (float)(int8_t)load.verts[k].n.n[c];
                     }
                 }
             }
@@ -419,20 +435,20 @@ static const Gfx* ShadedList(const RsMeshPatch& row, const Gfx* source) {
                 break;
             }
             out.gfx.push_back(*g);
-            if (op == (uint8_t)G_SETPRIMCOLOR && (uint32_t)g->words.w1 == row.prim) {
+            NoteColour(out, source, g);
+            if (isRowPrim(g)) {
                 in = true;
                 found = true;
                 out.gfx.push_back(gsSPClearGeometryMode(reflect));
                 out.gfx.push_back(gsDPSetCombineLERP(PRIMITIVE, 0, SHADE, 0, 0, 0, 0, 1, 0, 0, 0, COMBINED, 0, 0, 0, 1));
             } else if (in && op == (uint8_t)G_VTX_OTR_HASH) {
-                const int32_t n = (int32_t)((g->words.w0 >> 12) & 0xFF);
-                const Vtx* v = HashVerts(g);
-                if (v != nullptr) {
-                    std::unique_ptr<Vtx[]> copy(new Vtx[n]);
-                    std::memcpy(copy.get(), v, n * sizeof(Vtx));
-                    for (int32_t k = 0; k < n; k++) {
-                        float nrm[3] = { (float)(int8_t)v[k].n.n[0], (float)(int8_t)v[k].n.n[1],
-                                         (float)(int8_t)v[k].n.n[2] };
+                const RsVtxLoad load = ReadVtxLoad(g);
+                if (load.count > 0) {
+                    std::unique_ptr<Vtx[]> copy(new Vtx[load.count]);
+                    std::memcpy(copy.get(), load.verts, load.count * sizeof(Vtx));
+                    for (int32_t k = 0; k < load.count; k++) {
+                        const auto& n = load.verts[k].n.n;
+                        float nrm[3] = { (float)(int8_t)n[0], (float)(int8_t)n[1], (float)(int8_t)n[2] };
                         normalize(nrm);
                         const float dot =
                             std::max(0.0f, nrm[0] * light[0] + nrm[1] * light[1] + nrm[2] * light[2]);
@@ -452,17 +468,16 @@ static const Gfx* ShadedList(const RsMeshPatch& row, const Gfx* source) {
         out.changed = found ? 1 : 0;
         it = sShaded.find(key);
     }
-    return it->second.changed != 0 ? it->second.gfx.data() : source;
+    return DrawnCopy(it->second, source);
 }
 
 // FILL: its own three vertices in slots the hands' loads never reach (they use up to 32 of the interpreter's 64), both
 // windings so one survives the cull.
 int32_t EmitFill(GraphicsContext* gfxCtx, const RsMeshFill& fill, const Gfx* load, Gfx* out) {
-    const Vtx* v = HashVerts(load);
-    const int32_t nv = (int32_t)((load->words.w0 >> 12) & 0xFF);
+    const auto [v, nv, first] = ReadVtxLoad(load);
     int32_t ia = -1;
     int32_t ib = -1;
-    for (int32_t k = 0; v != nullptr && k < nv; k++) {
+    for (int32_t k = 0; k < nv; k++) {
         const short* ob = v[k].v.ob;
         if (ob[0] == fill.apex[0] && ob[1] == fill.apex[1] && ob[2] == fill.apex[2]) {
             ia = k;

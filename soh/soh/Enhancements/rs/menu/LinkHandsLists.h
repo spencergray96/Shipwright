@@ -39,6 +39,29 @@ inline const Vtx* HashVerts(const Gfx* g) {
     return base != nullptr ? (const Vtx*)(base + offset) : nullptr;
 }
 
+// A vertex load: its vertices, and the vertex buffer slot each lands in. `count` is 0 when they did not resolve.
+struct RsVtxLoad {
+    const Vtx* verts;
+    int32_t count;
+    int32_t first;
+    int32_t Slot(int32_t k) const {
+        return (first + k) & 63;
+    }
+};
+inline RsVtxLoad ReadVtxLoad(const Gfx* g) {
+    const int32_t count = (int32_t)((g->words.w0 >> 12) & 0xFF);
+    const Vtx* verts = HashVerts(g);
+    return { verts, verts != nullptr ? count : 0, (int32_t)((g->words.w0 >> 1) & 0x7F) - count };
+}
+
+// The vertex buffer slots of a triangle's corners, from the word that holds it: a G_TRI1's w0, or either of a G_TRI2's.
+struct RsTriSlots {
+    int32_t a, b, c;
+};
+inline RsTriSlots ReadTri(uintptr_t w) {
+    return { (int32_t)((w >> 16) & 0xFF) / 2 & 63, (int32_t)((w >> 8) & 0xFF) / 2 & 63, (int32_t)(w & 0xFF) / 2 & 63 };
+}
+
 // The 128-bit forms (DisplayListFactory.cpp): the command's second word is part of it.
 inline bool IsWide(uint8_t op) {
     return op == (uint8_t)G_VTX_OTR_HASH || op == (uint8_t)G_SETTIMG_OTR_HASH || op == (uint8_t)G_DL_OTR_HASH ||
