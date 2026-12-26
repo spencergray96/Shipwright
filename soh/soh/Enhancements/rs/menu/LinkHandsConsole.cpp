@@ -300,9 +300,8 @@ int32_t RsLinkHands_Console(const std::vector<std::string>& args, std::vector<st
         bool inGeo = false;
         std::snprintf(buf, sizeof(buf), "op=hand mesh list=%s", name);
         lines.push_back(buf);
-        auto tri = [&](uint32_t w) {
-            const int32_t a = (int32_t)((w >> 16) & 0xFF) / 2 & 63, b = (int32_t)((w >> 8) & 0xFF) / 2 & 63,
-                          c = (int32_t)(w & 0xFF) / 2 & 63;
+        auto tri = [&](uintptr_t w) {
+            const auto [a, b, c] = ReadTri(w);
             std::snprintf(buf, sizeof(buf), "t %d %d %d %d blk=%d", ntris++, vb[a], vb[b], vb[c], block);
             lines.push_back(buf);
         };
@@ -320,21 +319,19 @@ int32_t RsLinkHands_Console(const std::vector<std::string>& args, std::vector<st
             if (op == (uint8_t)G_MTX) {
                 slot = (int8_t)SlotOf(g->words.w1);
             } else if (op == (uint8_t)G_VTX_OTR_HASH) {
-                const int32_t nv = (int32_t)((g->words.w0 >> 12) & 0xFF);
-                const int32_t v0 = (int32_t)((g->words.w0 >> 1) & 0x7F) - nv;
-                const Vtx* v = HashVerts(g);
-                for (int32_t k = 0; v != nullptr && k < nv; k++) {
-                    vb[(v0 + k) & 63] = nverts;
-                    std::snprintf(buf, sizeof(buf), "v %d slot=%d %d %d %d n=%d,%d,%d", nverts++, slot, v[k].v.ob[0],
-                                  v[k].v.ob[1], v[k].v.ob[2], (int8_t)v[k].n.n[0], (int8_t)v[k].n.n[1],
-                                  (int8_t)v[k].n.n[2]);
+                const RsVtxLoad load = ReadVtxLoad(g);
+                for (int32_t k = 0; k < load.count; k++) {
+                    const Vtx& v = load.verts[k];
+                    vb[load.Slot(k)] = nverts;
+                    std::snprintf(buf, sizeof(buf), "v %d slot=%d %d %d %d n=%d,%d,%d", nverts++, slot, v.v.ob[0],
+                                  v.v.ob[1], v.v.ob[2], (int8_t)v.n.n[0], (int8_t)v.n.n[1], (int8_t)v.n.n[2]);
                     lines.push_back(buf);
                 }
             } else if (op == (uint8_t)G_TRI1) {
-                tri((uint32_t)g->words.w0);
+                tri(g->words.w0);
             } else if (op == (uint8_t)G_TRI2) {
-                tri((uint32_t)g->words.w0);
-                tri((uint32_t)g->words.w1);
+                tri(g->words.w0);
+                tri(g->words.w1);
             }
             if (IsWide(op)) {
                 g++;

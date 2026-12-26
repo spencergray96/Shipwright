@@ -232,12 +232,11 @@ static const Gfx* MovedList(const RsMeshPatch& row, const Gfx* source, int32_t* 
                 break;
             }
             if (op == (uint8_t)G_VTX_OTR_HASH) {
-                const int32_t n = (int32_t)((g->words.w0 >> 12) & 0xFF);
-                const Vtx* v = HashVerts(g);
-                if (v != nullptr) {
-                    std::unique_ptr<Vtx[]> copy(new Vtx[n]);
-                    std::memcpy(copy.get(), v, n * sizeof(Vtx));
-                    for (int32_t k = 0; k < n; k++) {
+                const RsVtxLoad load = ReadVtxLoad(g);
+                if (load.count > 0) {
+                    std::unique_ptr<Vtx[]> copy(new Vtx[load.count]);
+                    std::memcpy(copy.get(), load.verts, load.count * sizeof(Vtx));
+                    for (int32_t k = 0; k < load.count; k++) {
                         Vtx& c = copy[k];
                         if (c.v.ob[0] == row.from.x && c.v.ob[1] == row.from.y && c.v.ob[2] == row.from.z) {
                             c.v.ob[0] = row.to.x;
@@ -290,9 +289,8 @@ static const Gfx* CappedList(const Gfx* source, int32_t ownSlot, float depth) {
             }
             ringN++;
         };
-        auto tri = [&](uint32_t w) {
-            const int32_t a = (int32_t)((w >> 16) & 0xFF) / 2 & 63, b = (int32_t)((w >> 8) & 0xFF) / 2 & 63,
-                          c = (int32_t)(w & 0xFF) / 2 & 63;
+        auto tri = [&](uintptr_t w) {
+            const auto [a, b, c] = ReadTri(w);
             const int32_t v[3] = { a, b, c };
             bool foreign = false;
             for (int32_t k : v) {
@@ -314,20 +312,18 @@ static const Gfx* CappedList(const Gfx* source, int32_t ownSlot, float depth) {
             if (op == (uint8_t)G_MTX) {
                 slot = SlotOf(g->words.w1);
             } else if (op == (uint8_t)G_VTX_OTR_HASH) {
-                const int32_t nv = (int32_t)((g->words.w0 >> 12) & 0xFF);
-                const int32_t v0 = (int32_t)((g->words.w0 >> 1) & 0x7F) - nv;
-                const Vtx* v = HashVerts(g);
-                for (int32_t k = 0; v != nullptr && k < nv; k++) {
-                    vbSlot[(v0 + k) & 63] = slot;
+                const RsVtxLoad load = ReadVtxLoad(g);
+                for (int32_t k = 0; k < load.count; k++) {
+                    vbSlot[load.Slot(k)] = slot;
                     for (int32_t c = 0; c < 3; c++) {
-                        vbPos[(v0 + k) & 63][c] = v[k].v.ob[c];
+                        vbPos[load.Slot(k)][c] = load.verts[k].v.ob[c];
                     }
                 }
             } else if (op == (uint8_t)G_TRI1) {
-                tri((uint32_t)g->words.w0);
+                tri(g->words.w0);
             } else if (op == (uint8_t)G_TRI2) {
-                tri((uint32_t)g->words.w0);
-                tri((uint32_t)g->words.w1);
+                tri(g->words.w0);
+                tri(g->words.w1);
             }
             if (IsWide(op)) {
                 g++;
@@ -352,12 +348,11 @@ static const Gfx* CappedList(const Gfx* source, int32_t ownSlot, float depth) {
                                               (g->words.w1 & 1);
                 }
             } else if (op == (uint8_t)G_VTX_OTR_HASH && ringN > 0 && slot >= 0 && slot != ownSlot) {
-                const int32_t n = (int32_t)((g->words.w0 >> 12) & 0xFF);
-                const Vtx* v = HashVerts(g);
-                if (v != nullptr) {
-                    std::unique_ptr<Vtx[]> copy(new Vtx[n]);
-                    std::memcpy(copy.get(), v, n * sizeof(Vtx));
-                    for (int32_t k = 0; k < n; k++) {
+                const RsVtxLoad load = ReadVtxLoad(g);
+                if (load.count > 0) {
+                    std::unique_ptr<Vtx[]> copy(new Vtx[load.count]);
+                    std::memcpy(copy.get(), load.verts, load.count * sizeof(Vtx));
+                    for (int32_t k = 0; k < load.count; k++) {
                         for (int32_t c = 0; c < 3; c++) {
                             copy[k].v.ob[c] = (s16)std::lround(cap[c]);
                         }
@@ -405,11 +400,10 @@ static const Gfx* ShadedList(const RsMeshPatch& row, const Gfx* source) {
             if (op == (uint8_t)G_SETPRIMCOLOR) {
                 in = isRowPrim(g);
             } else if (in && op == (uint8_t)G_VTX_OTR_HASH) {
-                const int32_t n = (int32_t)((g->words.w0 >> 12) & 0xFF);
-                const Vtx* v = HashVerts(g);
-                for (int32_t k = 0; v != nullptr && k < n; k++) {
+                const RsVtxLoad load = ReadVtxLoad(g);
+                for (int32_t k = 0; k < load.count; k++) {
                     for (int32_t c = 0; c < 3; c++) {
-                        light[c] += (float)(int8_t)v[k].n.n[c];
+                        light[c] += (float)(int8_t)load.verts[k].n.n[c];
                     }
                 }
             }
@@ -448,14 +442,13 @@ static const Gfx* ShadedList(const RsMeshPatch& row, const Gfx* source) {
                 out.gfx.push_back(gsSPClearGeometryMode(reflect));
                 out.gfx.push_back(gsDPSetCombineLERP(PRIMITIVE, 0, SHADE, 0, 0, 0, 0, 1, 0, 0, 0, COMBINED, 0, 0, 0, 1));
             } else if (in && op == (uint8_t)G_VTX_OTR_HASH) {
-                const int32_t n = (int32_t)((g->words.w0 >> 12) & 0xFF);
-                const Vtx* v = HashVerts(g);
-                if (v != nullptr) {
-                    std::unique_ptr<Vtx[]> copy(new Vtx[n]);
-                    std::memcpy(copy.get(), v, n * sizeof(Vtx));
-                    for (int32_t k = 0; k < n; k++) {
-                        float nrm[3] = { (float)(int8_t)v[k].n.n[0], (float)(int8_t)v[k].n.n[1],
-                                         (float)(int8_t)v[k].n.n[2] };
+                const RsVtxLoad load = ReadVtxLoad(g);
+                if (load.count > 0) {
+                    std::unique_ptr<Vtx[]> copy(new Vtx[load.count]);
+                    std::memcpy(copy.get(), load.verts, load.count * sizeof(Vtx));
+                    for (int32_t k = 0; k < load.count; k++) {
+                        const auto& n = load.verts[k].n.n;
+                        float nrm[3] = { (float)(int8_t)n[0], (float)(int8_t)n[1], (float)(int8_t)n[2] };
                         normalize(nrm);
                         const float dot =
                             std::max(0.0f, nrm[0] * light[0] + nrm[1] * light[1] + nrm[2] * light[2]);
@@ -481,11 +474,10 @@ static const Gfx* ShadedList(const RsMeshPatch& row, const Gfx* source) {
 // FILL: its own three vertices in slots the hands' loads never reach (they use up to 32 of the interpreter's 64), both
 // windings so one survives the cull.
 int32_t EmitFill(GraphicsContext* gfxCtx, const RsMeshFill& fill, const Gfx* load, Gfx* out) {
-    const Vtx* v = HashVerts(load);
-    const int32_t nv = (int32_t)((load->words.w0 >> 12) & 0xFF);
+    const auto [v, nv, first] = ReadVtxLoad(load);
     int32_t ia = -1;
     int32_t ib = -1;
-    for (int32_t k = 0; v != nullptr && k < nv; k++) {
+    for (int32_t k = 0; k < nv; k++) {
         const short* ob = v[k].v.ob;
         if (ob[0] == fill.apex[0] && ob[1] == fill.apex[1] && ob[2] == fill.apex[2]) {
             ia = k;
