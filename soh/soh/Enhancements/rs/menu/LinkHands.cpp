@@ -293,7 +293,6 @@ static const RsListVerts& ListVerts(const Gfx* list) {
 static RsLinkHandsStatus sStatus = [] {
     RsLinkHandsStatus s{};
     s.set = "none";
-    s.grip = kGripNames[kDefaultGrip];
     s.variant = "none";
     return s;
 }();
@@ -395,7 +394,7 @@ bool RsLinkHands_PushOccluderState(std::vector<Gfx>& dl, bool textured) {
 }
 
 // THE PER-TRIANGLE SPLIT (owner look 2, GREEN). A copy of a hand list, made each frame in frame memory, keeping only
-// the triangles of one pass: BACK keeps those whose centre is behind z 0 (screen space, after the paper knob's step
+// the triangles of one pass: BACK keeps those whose centre is behind z 0 (screen space, after the paper value's step
 // back), FRONT the rest. So the cut runs along the model's own edges - no depth-aliased staircase across a finger - and
 // is picked again from the pose every frame, so no table goes stale when the owner turns a hand. Link's hand lists draw
 // with G_TRI2 only (21 in the adult open hand); a TRI2 whose two halves fall on different sides becomes the one TRI1
@@ -660,11 +659,11 @@ void RsLinkHands_Draw(PlayState* play, GraphicsContext* gfxCtx, std::vector<Gfx>
     };
 
     Matrix_Push();
-    // The paper knob moves the hand, not the paper: the scroll's depth is z 0 wherever it is drawn, so a hand set
+    // The paper value moves the hand, not the paper: the scroll's depth is z 0 wherever it is drawn, so a hand set
     // back by `paper` puts that much more of itself behind it. Always emitted, 0 or not.
     // The offset and paper for this tick of the level gesture, from the side's key tables.
     float key[4];
-    KeyAt(side, keyUp, keyTick, pose, key);
+    KeyAt(side, keyUp, keyTick, key);
     // ANCHOR MODE (look 9): a per-tick offset is in the hand's turned frame, so a step in it kinks the grip's
     // path on screen. Here the grip is pinned to a point in ITS ROLL'S frame, moved from a flat anchor to an upright
     // one on the turn's own eased curve; the hand's turn is still the swivel. Both points come from the key table's two
@@ -674,9 +673,9 @@ void RsLinkHands_Draw(PlayState* play, GraphicsContext* gfxCtx, std::vector<Gfx>
         float endKey[4];
         float derivedFlat[2];
         float derivedUp[2];
-        KeyAt(side, false, 0, pose, endKey);
+        KeyAt(side, false, 0, endKey);
         RollPointForOffset(endKey, frame.slideFlat, 0.0f, derivedFlat);
-        KeyAt(side, false, kKeyTicks - 1, pose, endKey);
+        KeyAt(side, false, kKeyTicks - 1, endKey);
         RollPointForOffset(endKey, frame.slideUpright, frame.swivelUpright, derivedUp);
         float flat[2];
         float up[2];
@@ -801,10 +800,7 @@ void RsLinkHands_Draw(PlayState* play, GraphicsContext* gfxCtx, std::vector<Gfx>
     Matrix_Pop();
 
     sStatus.set = hs.id;
-    sStatus.grip = kGripNames[grip];
-    sStatus.upper = Upper();
     sStatus.scale = scale;
-    sStatus.pose[side] = pose;
     sStatus.keyTick = keyTick;
     sStatus.keyUp = keyUp;
     for (int32_t i = 0; i < 4; i++) {
@@ -816,10 +812,6 @@ void RsLinkHands_Draw(PlayState* play, GraphicsContext* gfxCtx, std::vector<Gfx>
     sStatus.limbSlot[side][2] = slotHand;
     sStatus.loads = sSkelLoads;
     ReadLight(sStatus.light, &sStatus.ambient);
-    sStatus.occlude = Occlude();
-    sStatus.paper = paper;
-    sStatus.reach = reach;
-    sStatus.trim = PatchOn("trim");
     sStatus.trimmed[side] = 0;
     if (!loaded || slotHand < 0 || slotFore < 0 || slotUpper < 0) {
         sStatus.dlists[side] = 0;

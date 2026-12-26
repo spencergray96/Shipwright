@@ -91,12 +91,13 @@ float SideReach(int32_t side, const char* field, float shared, float lo, float h
 // One side's field; the child's own where he has one, else shared between the ages.
 float SideFloat(int32_t side, const char* field, float fallback);
 void SetSideFloat(int32_t side, const char* field, float value);
+void ClearSideFloat(int32_t side, const char* field); // back to the drawn age's default
 RsLinkHandPose ReadPose(int32_t side);
 int32_t Grip();
 bool AnchorMode(int32_t side);
 float AnchorCurve(int32_t side);
 // The offset x, y, paper and roll depth for one side at one tick of one direction.
-void KeyAt(int32_t side, bool up, int32_t tick, const RsLinkHandPose& pose, float out[4]);
+void KeyAt(int32_t side, bool up, int32_t tick, float out[4]);
 void SetKeyCVar(int32_t side, bool up, int32_t tick, char comp, float v);
 // The per-tick offset added to the anchor's.
 void NudgeAt(int32_t side, bool up, int32_t tick, float out[2]);
@@ -110,7 +111,6 @@ bool UpperTwoSided();
 bool Occlude();
 int32_t Cut();
 int32_t CutAlpha();
-float Paper();
 float RollRadius();
 bool PartsByRegion();
 bool ThumbFront();

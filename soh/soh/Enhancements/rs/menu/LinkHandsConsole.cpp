@@ -2,7 +2,8 @@
  * LinkHandsConsole.cpp - `menu hand ...`, the scroll hands' console (sturdy-bassoon#334, split out of LinkHands.cpp).
  *
  * Every setting it writes is a CVar that LinkHandsTuning.cpp or LinkHandsPatches.cpp reads, so a change shows on the
- * next frame. A new or renamed word also goes in the hint tree in MenuConsole.cpp (menuHints), in the same commit.
+ * next frame. A new or renamed word also goes in MenuConsole.cpp's three help texts, in the same commit: the hint tree
+ * (menuHints), kUsage and menuCommand's description.
  */
 
 #include "LinkHandsDraw.h"
@@ -32,14 +33,14 @@ std::string RsLinkHands_Describe() {
     char buf[2048];
     int32_t n = std::snprintf(buf, sizeof(buf),
                               "set=%s drawn=%s grip=%s variant=%s upper=%d scale=%.4f slots=%d loads=%d "
-                              "light=%.0f,%.0f,%.0f ambient=%d occlude=%d cut=%s roll=%.1f paper=%.1f reach=%.2f overlap=%.1f girth=%.2f "
+                              "light=%.0f,%.0f,%.0f ambient=%d occlude=%d cut=%s roll=%.1f reach=%.2f overlap=%.1f girth=%.2f "
                               "trim=%d trimmed=%d,%d tris_front=%d,%d tris_back=%d,%d straddle=%d,%d tris_fingers=%d,%d skip=%d cutalpha=%d scrollfilter=%s rollinset=%.2f "
                               "key_tick=%d key_dir=%s age=%s strength=%s parts=%s platedepth=%d web=%d forereach=%.2f heel=%.0f armback=%.1f "
                               "sleevecap=%.0f gem=%s platecuff=%.1f",
                               UseBoxes() ? "boxes" : kHandSets[HandSet()].id, s.set, kGripNames[Grip()],
                               s.variant.c_str(), Upper() ? 1 : 0,
                               s.scale, s.slots, s.loads, s.light[0], s.light[1], s.light[2], s.ambient,
-                              Occlude() ? 1 : 0, kCutNames[Cut()], RollRadius(), Paper(), Reach(), Overlap(), Girth(),
+                              Occlude() ? 1 : 0, kCutNames[Cut()], RollRadius(), Reach(), Overlap(), Girth(),
                               PatchOn("trim") ? 1 : 0, s.trimmed[0], s.trimmed[1], s.tris[0][0], s.tris[1][0],
                               s.tris[0][1], s.tris[1][1], s.straddle[0], s.straddle[1], s.fingerTris[0], s.fingerTris[1], SkipTri(),
                               CutAlpha(),
@@ -53,9 +54,9 @@ std::string RsLinkHands_Describe() {
         const RsLinkHandPose p = ReadPose(side);
         const char* k = side == 0 ? "l" : "r";
         n += std::snprintf(buf + n, sizeof(buf) - n,
-                           " %s_rot=%.1f,%.1f,%.1f %s_offset=%.1f,%.1f %s_wrist=%.1f,%.1f,%.1f %s_elbow=%.1f "
+                           " %s_rot=%.1f,%.1f,%.1f %s_wrist=%.1f,%.1f,%.1f %s_elbow=%.1f "
                            "%s_vturn=%.1f %s_turnbend=%.1f %s_key=%.1f,%.1f %s_keypaper=%.1f %s_keyroll=%.1f %s_thumb=%s %s_fingers=%s %s_knuckle=%s %s_mode=%s %s_anchor=%.1f,%.1f %s_nudge=%.1f,%.1f %s_lists=%d %s_verts=%d %s_extent=%.1f,%.1f,%.1f,%.1f %s_slots=%d,%d,%d",
-                           k, p.rot[0], p.rot[1], p.rot[2], k, p.offset[0], p.offset[1], k, p.wrist[0], p.wrist[1],
+                           k, p.rot[0], p.rot[1], p.rot[2], k, p.wrist[0], p.wrist[1],
                            p.wrist[2], k, p.elbow, k, p.vturn, k, p.turnBend, k, s.key[side][0], s.key[side][1], k,
                            s.key[side][2], k, s.key[side][3], k, s.thumb[side] ? s.thumb[side] : "none", k,
                            s.fingers[side] ? s.fingers[side] : "none", k, kKnuckleNames[KnuckleClass(side)], k,
@@ -361,16 +362,6 @@ int32_t RsLinkHands_Console(const std::vector<std::string>& args, std::vector<st
         Addl(lines, "trim", 0, nullptr);
         return 0;
     }
-    if (verb == "paper" && args.size() == 2) {
-        float v = 0.0f;
-        if (!ParseFloat(args[1], &v)) {
-            Addl(lines, "paper", 1, "not_a_number");
-            return 1;
-        }
-        CVarSetFloat(CVAR_RS_HAND("Paper"), v);
-        Addl(lines, "paper", 0, nullptr);
-        return 0;
-    }
     if (verb == "scale" && args.size() == 3 && (args[1] == "adult" || args[1] == "child")) {
         float v = 0.0f;
         if (!ParseFloat(args[2], &v) || v <= 0.0f) {
@@ -388,10 +379,6 @@ int32_t RsLinkHands_Console(const std::vector<std::string>& args, std::vector<st
     if (verb == "wrist") {
         static const char* const f[] = { "WristX", "WristY", "WristZ" };
         return SetSideFields(args, "wrist", f, 3, lines);
-    }
-    if (verb == "offset") {
-        static const char* const f[] = { "OffsetX", "OffsetY" };
-        return SetSideFields(args, "offset", f, 2, lines);
     }
     if (verb == "elbow") {
         static const char* const f[] = { "Elbow" };
@@ -481,13 +468,12 @@ int32_t RsLinkHands_Console(const std::vector<std::string>& args, std::vector<st
     // keys: every entry in force, one line per side and direction, `t<tick>=dx,dy/paper`.
     if (verb == "keys" && args.size() == 1) {
         for (int32_t side = 0; side < 2; side++) {
-            const RsLinkHandPose pose = ReadPose(side);
             for (int32_t up = 0; up < 2; up++) {
                 std::string line = std::string("op=hand keys side=") + (side == 0 ? "l" : "r") +
                                    " dir=" + (up ? "up" : "down");
                 for (int32_t t = 0; t < kKeyTicks; t++) {
                     float k[4];
-                    KeyAt(side, up != 0, t, pose, k);
+                    KeyAt(side, up != 0, t, k);
                     char cell[64];
                     std::snprintf(cell, sizeof(cell), " t%d=%g,%g/%g/%g", t, k[0], k[1], k[2], k[3]);
                     line += cell;
@@ -569,9 +555,7 @@ int32_t RsLinkHands_Console(const std::vector<std::string>& args, std::vector<st
                 SetSideFloat(side, "AnchorRigid", args[3] == "on" ? 1.0f : 0.0f);
             } else {
                 for (const char* f : { "AnchorFlatAlong", "AnchorFlatIn", "AnchorUpAlong", "AnchorUpIn" }) {
-                    char name[96];
-                    std::snprintf(name, sizeof(name), CVAR_RS_HAND("%s.%s"), kSideKey[side], f);
-                    CVarClear(name);
+                    ClearSideFloat(side, f);
                 }
             }
         }
