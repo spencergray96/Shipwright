@@ -58,4 +58,5 @@
 #include "../tempor_tantrum/CustomTemporTantrumScene.h" // world tempor_tantrum_289 name tempor_tantrum
 #include "../scene_314_rs_npc_line_up/CustomScene314RsNpcLineUpScene.h" // project a3140000-0314-4000-8000-000000000314 name scene_314_rs_npc_line_up
 #include "../scene_335_rs_npc_line_up_limbs_only/CustomScene335RsNpcLineUpLimbsOnlyScene.h" // project c03b1226-24d9-4017-8045-f9b674f6e1a7 name scene_335_rs_npc_line_up_limbs_only
+#include "../characters_333/CustomCharacters333Scene.h" // project 33300000-0333-4000-8000-000000000333 name characters_333
 // END GRID TOOL EXPORTS
