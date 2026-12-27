@@ -29,6 +29,7 @@ extern "C" {
 #include "macros.h"
 #include "functions.h"
 #include "variables.h"
+#include "overlays/actors/ovl_En_Arrow/z_en_arrow.h"
 }
 
 using ConsoleSink::Addf;
@@ -36,17 +37,28 @@ using ConsoleSink::Addf;
 namespace {
 
 constexpr int kAges = 2; // LINK_AGE_ADULT, LINK_AGE_CHILD: the order of the arrays below
-constexpr int kStringVerts = 16;
-constexpr float kStringHalf = 10.0f; // half the string's width in limb units, vanilla's own
-constexpr float kStringLeast = 0.05f; // of a full draw: below it the string is not drawn, as RS draws none
+constexpr s16 kStringHalf = 10; // half the string's width in limb units, vanilla's own
+constexpr s16 kStringLong = 1000; // sStringHalf's length: the matrix scales it to the half's
+
+// How the first-person arm's thumb folds round the item: equip_fit.py's THUMB, in its order.
+struct Thumb {
+    float turn, lean, start, end;
+    Vec3f about;
+    float mostY;
+};
 
 struct Wield {
     std::shared_ptr<Fast::DisplayList> list; // held: its address is stable only while the resource lives
     bool hasFit[kAges] = {};
     MtxF fit[kAges] = {};
     bool hasString[kAges] = {};
-    Vec3f stringAt[kAges] = {};              // the middle of the line between the nocks, in the hand limb's space
-    Vtx string[kAges][kStringVerts] = {};    // about that point, at full draw: the matrix scales y by the draw
+    Vec3f string[kAges][3] = {}; // the two nocks and the point it is drawn back to, in the hand limb's space
+    bool hasArrow[kAges] = {};
+    float arrowY[kAges] = {}; // a nocked arrow passes the wood at this limb y,
+    float arrowZ[kAges] = {}; // and no nearer the wood than this limb z
+    Vec3f first[kAges] = {};  // what moves all of it into the first-person arm's hand
+    bool hasThumb[kAges] = {};
+    Thumb thumb[kAges] = {};
 
     bool Ready() const {
         return list != nullptr && hasFit[LINK_AGE_ADULT] && hasFit[LINK_AGE_CHILD];
@@ -60,42 +72,32 @@ struct {
     int32_t fists = 0;
     int32_t firstPerson = 0;
     int32_t strings = 0;
+    int32_t arrows = 0;
+    Vec3f arrowAt = {};      // where the last nocked arrow passed the wood before it was turned, in the limb's space
+    float arrowMoved = 0.0f; // and how far that moved it
 } sDrawn;
 
 int AgeOf(const std::string& name) {
     return name == "adult" ? LINK_AGE_ADULT : name == "child" ? LINK_AGE_CHILD : -1;
 }
 
-Vtx StringVertex(float x, float y, float z) {
-    Vtx v = {};
-    v.v.ob[0] = (s16)lroundf(x);
-    v.v.ob[1] = (s16)lroundf(y);
-    v.v.ob[2] = (s16)lroundf(z);
-    v.v.cn[0] = v.v.cn[1] = v.v.cn[2] = v.v.cn[3] = 255;
-    return v;
+// One string half lying along x, two crossed ribbons so it shows from any side.
+#define STRING_VERTEX(x, y, z) { { { x, y, z }, 0, { 0, 0 }, { 255, 255, 255, 255 } } }
+Vtx sStringHalf[] = {
+    STRING_VERTEX(0, -kStringHalf, 0), STRING_VERTEX(0, kStringHalf, 0),
+    STRING_VERTEX(kStringLong, kStringHalf, 0), STRING_VERTEX(kStringLong, -kStringHalf, 0),
+    STRING_VERTEX(0, 0, -kStringHalf), STRING_VERTEX(0, 0, kStringHalf),
+    STRING_VERTEX(kStringLong, 0, kStringHalf), STRING_VERTEX(kStringLong, 0, -kStringHalf),
+};
+
+int NumbersOf(const std::string& what) {
+    static const std::map<std::string, int> sCounts = { { "fit", 12 },  { "string", 9 }, { "arrow", 2 },
+                                                        { "first", 3 }, { "thumb", 8 } };
+    auto found = sCounts.find(what);
+    return found == sCounts.end() ? 0 : found->second;
 }
 
-// Two crossed ribbons a half, from each nock to the point the string is drawn back to, so it shows from any side.
-void BuildString(Wield& w, int age, const float n[9]) {
-    Vec3f at = { (n[0] + n[3]) / 2, (n[1] + n[4]) / 2, (n[2] + n[5]) / 2 };
-    w.stringAt[age] = at;
-    const Vec3f back = { n[6] - at.x, n[7] - at.y, n[8] - at.z };
-    Vtx* v = w.string[age];
-    for (int half = 0; half < 2; half++) {
-        const Vec3f nock = { n[half * 3] - at.x, n[half * 3 + 1] - at.y, n[half * 3 + 2] - at.z };
-        for (int across = 0; across < 2; across++) {
-            const float dx = across ? kStringHalf : 0.0f;
-            const float dz = across ? 0.0f : kStringHalf;
-            *v++ = StringVertex(nock.x - dx, nock.y, nock.z - dz);
-            *v++ = StringVertex(nock.x + dx, nock.y, nock.z + dz);
-            *v++ = StringVertex(back.x + dx, back.y, back.z + dz);
-            *v++ = StringVertex(back.x - dx, back.y, back.z - dz);
-        }
-    }
-    w.hasString[age] = true;
-}
-
-// equip_fit.py's .fit: `hand <right|left>`, `fit <age> <12, row-major 3x4>`, `string <age> <nock, nock, drawn back>`.
+// equip_fit.py's .fit, whose docstring says what each line is.
 bool ReadFit(Wield& w, const std::string& text) {
     std::istringstream lines(text);
     std::string line;
@@ -112,7 +114,7 @@ bool ReadFit(Wield& w, const std::string& text) {
             continue;
         }
         const int age = AgeOf(name);
-        const int count = what == "fit" ? 12 : what == "string" ? 9 : 0;
+        const int count = NumbersOf(what);
         if (age < 0 || count == 0) {
             return false;
         }
@@ -122,8 +124,26 @@ bool ReadFit(Wield& w, const std::string& text) {
                 return false;
             }
         }
-        if (count == 9) {
-            BuildString(w, age, n);
+        if (what == "string") {
+            for (int i = 0; i < 3; i++) {
+                w.string[age][i] = { n[i * 3], n[i * 3 + 1], n[i * 3 + 2] };
+            }
+            w.hasString[age] = true;
+            continue;
+        }
+        if (what == "arrow") {
+            w.arrowY[age] = n[0];
+            w.arrowZ[age] = n[1];
+            w.hasArrow[age] = true;
+            continue;
+        }
+        if (what == "first") {
+            w.first[age] = { n[0], n[1], n[2] };
+            continue;
+        }
+        if (what == "thumb") {
+            w.thumb[age] = { n[0], n[1], n[2], n[3], { n[4], n[5], n[6] }, n[7] };
+            w.hasThumb[age] = true;
             continue;
         }
         MtxF& m = w.fit[age];
@@ -181,11 +201,62 @@ const Wield* HeldBow(Player* player, PlayState* play) {
     return w;
 }
 
+bool IsFirstPerson(const Player* player) {
+    return player->unk_6AD == 2;
+}
+
+// equip_fit.py's fold_thumb, which the offline render uses: the thumb's tip turns the whole way, its root none.
+void FoldThumb(const Thumb& t, Vtx& v) {
+    const float x = v.v.ob[0], y = v.v.ob[1];
+    if (x <= t.start || y > t.mostY) {
+        return;
+    }
+    const float turn = (float)DEG_TO_RAD(t.turn) * fminf(1.0f, (x - t.start) / (t.end - t.start));
+    const float s = sinf(turn), c = cosf(turn);
+    const float ty = cosf((float)DEG_TO_RAD(t.lean)), tz = sinf((float)DEG_TO_RAD(t.lean));
+    const auto fold = [&](Vec3f p) {
+        const float to = p.y * ty + p.z * tz;
+        const float more = p.x * s + to * c - to;
+        return Vec3f{ p.x * c - to * s, p.y + more * ty, p.z + more * tz };
+    };
+    const Vec3f at = fold({ x - t.about.x, y - t.about.y, v.v.ob[2] - t.about.z });
+    v.v.ob[0] = (s16)lroundf(at.x + t.about.x);
+    v.v.ob[1] = (s16)lroundf(at.y + t.about.y);
+    v.v.ob[2] = (s16)lroundf(at.z + t.about.z);
+    const Vec3f normal = fold({ (float)v.n.n[0], (float)v.n.n[1], (float)v.n.n[2] });
+    v.n.n[0] = (s8)CLAMP(lroundf(normal.x), -127, 127);
+    v.n.n[1] = (s8)CLAMP(lroundf(normal.y), -127, 127);
+    v.n.n[2] = (s8)CLAMP(lroundf(normal.z), -127, 127);
+}
+
+// Points a copied vertex load at a copy with the thumb folded. The interpreter takes an offset this large for a
+// pointer.
+void FoldThumbOf(PlayState* play, Gfx* load, const Thumb& thumb) {
+    const int count = (load[0].words.w0 >> 12) & 0xFF;
+    const uintptr_t at = load[0].words.w1;
+    const Vtx* from = (const Vtx*)at;
+    if (at <= 0xFFFFF) {
+        const uint64_t hash = ((uint64_t)load[1].words.w0 << 32) + load[1].words.w1;
+        const char* first =
+            (const char*)Ship::Context::GetRawInstance()->GetResourceManager()->GetResourceRawPointer(hash);
+        if (first == nullptr) {
+            return;
+        }
+        from = (const Vtx*)(first + at);
+    }
+    Vtx* folded = (Vtx*)Graph_Alloc(play->state.gfxCtx, count * sizeof(Vtx));
+    for (int i = 0; i < count; i++) {
+        folded[i] = from[i];
+        FoldThumb(thumb, folded[i]);
+    }
+    load[0].words.w1 = (uintptr_t)folded;
+}
+
 // Vanilla's first-person arm without its weapon, by age. Its lists draw the weapon's triangles first and then the hand
 // (the child's, his whole arm), finer than the third-person fist, so a copy with the first `weapon` triangles blanked
 // is the arm alone. Copied for each draw: a kept copy would hold vertex pointers the interpreter resolved into it, past
-// an unload of the list they came from. A list with another count is not vanilla's (a pack's own mesh): null, and the fist
-// stands in.
+// an unload of the list they came from. A list with another count is not vanilla's (a pack's own mesh): null, and the
+// fist stands in.
 struct FirstPersonArm {
     const char* path;
     int weapon;
@@ -193,7 +264,7 @@ struct FirstPersonArm {
 };
 constexpr int kArmMost = 400; // commands; vanilla's longer list is 176
 
-Gfx* FirstPersonArmOf(PlayState* play) {
+Gfx* FirstPersonArmOf(PlayState* play, const Wield& w) {
     static const FirstPersonArm sArms[kAges] = {
         { gLinkAdultRightHandHoldingBowFirstPersonDL, 62, 172 },
         { gLinkChildRightArmStretchedSlingshotDL, 22, 196 },
@@ -219,6 +290,9 @@ Gfx* FirstPersonArmOf(PlayState* play) {
             op == (uint8_t)G_MARKER) {
             i++;
             arm[i] = from[i];
+            if (op == (uint8_t)G_VTX_OTR_HASH && w.hasThumb[gSaveContext.linkAge]) {
+                FoldThumbOf(play, &arm[i - 1], w.thumb[gSaveContext.linkAge]);
+            }
         }
     }
     return nullptr;
@@ -226,9 +300,13 @@ Gfx* FirstPersonArmOf(PlayState* play) {
 
 // The hand, then the item under its fit. The item's materials set modes the limbs after it do not reset, so the
 // setup every limb starts from is put back behind it.
-Gfx* HandWithItem(PlayState* play, Gfx* hand, const Wield& w) {
+Gfx* HandWithItem(PlayState* play, Gfx* hand, const Wield& w, const Vec3f& moved) {
+    MtxF at = w.fit[gSaveContext.linkAge];
+    at.xw += moved.x;
+    at.yw += moved.y;
+    at.zw += moved.z;
     Mtx* fit = (Mtx*)Graph_Alloc(play->state.gfxCtx, sizeof(Mtx));
-    Matrix_MtxFToMtx((MtxF*)&w.fit[gSaveContext.linkAge], fit);
+    Matrix_MtxFToMtx(&at, fit);
     Gfx* list = (Gfx*)Graph_Alloc(play->state.gfxCtx, 16 * sizeof(Gfx));
     Gfx* p = list;
     gSPDisplayList(p++, hand);
@@ -248,15 +326,85 @@ void DrawLimb(s32 limb, Gfx** dList, Player* player, PlayState* play) {
     if (limb != PLAYER_LIMB_R_HAND || *dList == nullptr) {
         return;
     }
-    const bool firstPerson = player->unk_6AD == 2;
-    Gfx* hand = firstPerson ? FirstPersonArmOf(play) : nullptr;
+    const bool firstPerson = IsFirstPerson(player);
+    Gfx* hand = firstPerson ? FirstPersonArmOf(play, *w) : nullptr;
+    const Vec3f moved = hand != nullptr ? w->first[gSaveContext.linkAge] : Vec3f{};
     if (hand == nullptr) {
         hand = ResourceMgr_LoadGfxByName(LINK_IS_ADULT ? gLinkAdultRightHandClosedNearDL
                                                        : gLinkChildRightHandClosedNearDL);
     }
-    *dList = HandWithItem(play, hand, *w);
+    *dList = HandWithItem(play, hand, *w, moved);
     sDrawn.fists++;
     sDrawn.firstPerson += firstPerson;
+}
+
+// The arrow's own draw and place, put back once the turned arrow is drawn.
+ActorFunc sArrowDraw = nullptr;
+Vec3f sArrowPos;
+
+// The arrow is turned for this draw only: it is loosed from where, and flies the way, Player put it.
+void DrawTurnedArrow(Actor* arrow, PlayState* play) {
+    arrow->draw = sArrowDraw;
+    arrow->draw(arrow, play);
+    arrow->shape.rot = arrow->world.rot;
+    arrow->world.pos = sArrowPos;
+}
+
+// Turns a nocked arrow about its place on the string until it passes beside the wood. Vanilla's lies near the middle of
+// the hand, where vanilla's thin bow only just clears it. The matrix is the hand limb's, moved to `limbAt`, and the
+// arrow has already been put in his other hand, which draws first.
+void TurnArrow(Player* player, const Wield& w, const Vec3f& limbAt) {
+    const int age = gSaveContext.linkAge;
+    Actor* arrow = player->heldActor;
+    if (!w.hasArrow[age] || !w.hasString[age] || !(player->stateFlags1 & PLAYER_STATE1_READY_TO_FIRE) ||
+        arrow == nullptr || arrow->id != ACTOR_EN_ARROW || arrow->params > ARROW_0E || arrow->draw == nullptr) {
+        return;
+    }
+    MtxF m;
+    Matrix_Get(&m);
+    const Vec3f axes[3] = { { m.xx, m.yx, m.zx }, { m.xy, m.yy, m.zy }, { m.xz, m.yz, m.zz } };
+    const auto toLimb = [&](const Vec3f& v) {
+        float out[3];
+        for (int i = 0; i < 3; i++) {
+            const Vec3f& a = axes[i];
+            out[i] = (v.x * a.x + v.y * a.y + v.z * a.z) / (a.x * a.x + a.y * a.y + a.z * a.z);
+        }
+        return Vec3f{ out[0], out[1], out[2] };
+    };
+    const Vec3s& rot = arrow->world.rot;
+    const Vec3f way = toLimb({ Math_SinS(rot.y) * Math_CosS(rot.x), -Math_SinS(rot.x),
+                               Math_CosS(rot.y) * Math_CosS(rot.x) });
+    Vec3f at = toLimb({ arrow->world.pos.x - m.xw, arrow->world.pos.y - m.yw, arrow->world.pos.z - m.zw });
+    at.x += limbAt.x;
+    at.y += limbAt.y;
+    at.z += limbAt.z;
+    const Vec3f moved = IsFirstPerson(player) ? w.first[age] : Vec3f{};
+    const float woodY = w.arrowY[age] + moved.y, stringY = w.string[age][2].y + moved.y;
+    if (way.y <= 0.0f || at.y >= woodY) {
+        return; // the hands are not yet apart, one behind the other
+    }
+    // Along its line, from the arrow's own origin: how far to the string, behind it, and to the wood, ahead.
+    const float back = (stringY - at.y) / way.y, ahead = (woodY - at.y) / way.y;
+    const float aside = fmaxf(0.0f, w.arrowZ[age] + moved.z - (at.z + way.z * ahead));
+    sDrawn.arrowAt = { at.x + way.x * ahead, woodY, at.z + way.z * ahead };
+    sDrawn.arrowMoved = aside;
+    if (aside == 0.0f) {
+        return;
+    }
+    // Its line now leans by `lean` toward the palm's side, and its origin, between the two, goes over with it.
+    const float lean = aside / (ahead - back), over = -back * lean;
+    const float z = way.z + lean;
+    const Vec3f to = { m.xx * way.x + m.xy * way.y + m.xz * z, m.yx * way.x + m.yy * way.y + m.yz * z,
+                       m.zx * way.x + m.zy * way.y + m.zz * z };
+    sArrowPos = arrow->world.pos;
+    arrow->world.pos = { sArrowPos.x + m.xz * over, sArrowPos.y + m.yz * over, sArrowPos.z + m.zz * over };
+    arrow->shape.rot.x = Math_Atan2S(sqrtf(to.x * to.x + to.z * to.z), -to.y);
+    arrow->shape.rot.y = Math_Atan2S(to.z, to.x);
+    if (arrow->draw != DrawTurnedArrow) {
+        sArrowDraw = arrow->draw;
+        arrow->draw = DrawTurnedArrow;
+    }
+    sDrawn.arrows++;
 }
 
 } // namespace
@@ -268,27 +416,43 @@ static bool DrawString(Player* player, PlayState* play, const Vec3f& vanillaAt) 
     if (w == nullptr) {
         return false;
     }
+    TurnArrow(player, *w, vanillaAt);
     const int age = gSaveContext.linkAge;
-    const float drawn = player->unk_858;
-    if (!w->hasString[age] || drawn < kStringLeast) {
+    if (!w->hasString[age]) {
         return true;
     }
+    const Vec3f* nocks = w->string[age];
+    const Vec3f& back = w->string[age][2];
+    // Straight between the nocks at rest; just loosed, it swings a little past that, as vanilla's does.
+    const float drawn = player->unk_858;
+    const Vec3f rest = { (nocks[0].x + nocks[1].x) / 2, (nocks[0].y + nocks[1].y) / 2, (nocks[0].z + nocks[1].z) / 2 };
+    const Vec3f held = { rest.x + (back.x - rest.x) * drawn, rest.y + (back.y - rest.y) * drawn,
+                         rest.z + (back.z - rest.z) * drawn };
+    const Vec3f moved = IsFirstPerson(player) ? w->first[age] : Vec3f{};
     OPEN_DISPS(play->state.gfxCtx);
-    Matrix_Push();
-    Matrix_Translate(w->stringAt[age].x - vanillaAt.x, w->stringAt[age].y - vanillaAt.y,
-                     w->stringAt[age].z - vanillaAt.z, MTXMODE_APPLY);
-    Matrix_Scale(1.0f, drawn, 1.0f, MTXMODE_APPLY);
     Gfx_SetupDL_25Xlu(play->state.gfxCtx);
-    gSPMatrix(POLY_XLU_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
     gSPClearGeometryMode(POLY_XLU_DISP++, G_CULL_BOTH | G_LIGHTING); // the fog stays: the blender reads it
     gSPTexture(POLY_XLU_DISP++, 0, 0, 0, G_TX_RENDERTILE, G_OFF);
     gDPSetCombineMode(POLY_XLU_DISP++, G_CC_PRIMITIVE, G_CC_PRIMITIVE);
     gDPSetPrimColor(POLY_XLU_DISP++, 0, 0, 225, 220, 205, 255);
-    gSPVertex(POLY_XLU_DISP++, (uintptr_t)w->string[age], kStringVerts, 0);
-    for (int v = 0; v < kStringVerts; v += 4) {
-        gSP2Triangles(POLY_XLU_DISP++, v, v + 1, v + 2, 0, v, v + 2, v + 3, 0);
+    for (int half = 0; half < 2; half++) {
+        // Both halves run toward +x: neither angle is near the half turn, where a frame between two ticks would spin.
+        const Vec3f& from = half == 0 ? nocks[0] : held;
+        const Vec3f& to = half == 0 ? held : nocks[1];
+        const float dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
+        const float flat = sqrtf(dx * dx + dy * dy);
+        Matrix_Push();
+        Matrix_Translate(from.x + moved.x - vanillaAt.x, from.y + moved.y - vanillaAt.y,
+                         from.z + moved.z - vanillaAt.z, MTXMODE_APPLY);
+        Matrix_RotateZ(atan2f(dy, dx), MTXMODE_APPLY);
+        Matrix_RotateY(-atan2f(dz, flat), MTXMODE_APPLY);
+        Matrix_Scale(sqrtf(flat * flat + dz * dz) / kStringLong, 1.0f, 1.0f, MTXMODE_APPLY);
+        gSPMatrix(POLY_XLU_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
+        gSPVertex(POLY_XLU_DISP++, (uintptr_t)sStringHalf, ARRAY_COUNT(sStringHalf), 0);
+        gSP2Triangles(POLY_XLU_DISP++, 0, 1, 2, 0, 0, 2, 3, 0);
+        gSP2Triangles(POLY_XLU_DISP++, 4, 5, 6, 0, 4, 6, 7, 0);
+        Matrix_Pop();
     }
-    Matrix_Pop();
     CLOSE_DISPS(play->state.gfxCtx);
     sDrawn.strings++;
     return true;
@@ -334,9 +498,11 @@ int32_t RsWieldConsole_Run(const std::vector<std::string>& args, std::vector<std
     const std::string sub = args.empty() ? "status" : args[0];
     if (sub == "status") {
         const std::string token = CVarGetString(CVAR_RS_WIELD_BOW, "");
-        Addf(lines, "op=status result=ok bow=%s loaded=%d fists=%d first_person=%d strings=%d",
+        Addf(lines, "op=status result=ok bow=%s loaded=%d fists=%d first_person=%d strings=%d arrows=%d "
+             "arrow_at=%.0f,%.0f,%.0f arrow_moved=%.0f",
              token.empty() ? "vanilla" : token.c_str(), !token.empty() && WieldOf(token) != nullptr, sDrawn.fists,
-             sDrawn.firstPerson, sDrawn.strings);
+             sDrawn.firstPerson, sDrawn.strings, sDrawn.arrows, sDrawn.arrowAt.x, sDrawn.arrowAt.y, sDrawn.arrowAt.z,
+             sDrawn.arrowMoved);
         return 0;
     }
     if (sub == "bow" && args.size() == 2) {

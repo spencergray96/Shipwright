@@ -8,10 +8,11 @@
  "equip": {
   "hand": "right",
   "fit": {
-   "adult": { "scale": 32, "tilt": 18.9 },
-   "child": { "scale": 22, "tilt": 18.9 }
+   "adult": { "scale": 32, "tilt": 18.9, "nudge": [0, 0, -64] },
+   "child": { "scale": 22, "tilt": 18.9, "nudge": [0, 0, -44] }
   },
-  "string": { "adult": 1735, "child": 1260 }
+  "string": { "adult": 1735, "child": 1260 },
+  "arrow": { "adult": 220, "child": 150 }
  },
  "props": [
   {
