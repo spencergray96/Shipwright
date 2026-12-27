@@ -377,7 +377,11 @@ void DrawLimb(s32 limb, Gfx** dList, Player* player, PlayState* play) {
     const bool firstPerson = IsFirstPerson(player);
     const int pose = (player->stateFlags1 & PLAYER_STATE1_READY_TO_FIRE) ? kDrawn : firstPerson ? kAimed : kCarried;
     Math_SmoothStepToF(&sRoll, RollOf(*w, pose), kRollShare, kRollMost, kRollLeast);
-    Math_SmoothStepToF(&sLowerRoll, RollOf(*w, pose == kAimed ? kString : pose), kRollShare, kRollMost, kRollLeast);
+    if (pose == kAimed) {
+        sLowerRoll = RollOf(*w, kString); // at once: unseen, and just after a shot the string would cross his hand
+    } else {
+        Math_SmoothStepToF(&sLowerRoll, RollOf(*w, pose), kRollShare, kRollMost, kRollLeast);
+    }
     Gfx* hand = firstPerson ? FirstPersonArmOf(play, *w) : nullptr;
     const Vec3f moved = hand != nullptr ? w->first[gSaveContext.linkAge] : Vec3f{};
     if (hand == nullptr) {
