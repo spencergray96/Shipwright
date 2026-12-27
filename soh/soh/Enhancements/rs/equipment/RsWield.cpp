@@ -48,6 +48,12 @@ constexpr s16 kStringLong = 1000; // sStringHalf's length: the matrix scales it 
 enum RollName { kCarried, kAimed, kDrawn, kString, kRolls };
 const char* const kRollNames[kRolls] = { "carried", "aimed", "drawn", "string" };
 
+// How first person reshapes the item: equip_fit.py's SHAPE, in its order. Percent longer along the grip, and degrees
+// each arm is turned back toward him.
+enum ShapeName { kStretch, kBend, kShapes };
+const char* const kShapeNames[kShapes] = { "stretch", "bend" };
+constexpr float kShapeMost = 45.0f;
+
 // How the first-person arm's thumb folds round the item: equip_fit.py's THUMB, in its order.
 struct Thumb {
     float turn, lean, start, end;
@@ -67,6 +73,8 @@ struct Wield {
     float roll[kAges][kRolls] = {}; // degrees the item is turned about the grip,
     float gripY[kAges] = {}; // which runs along limb x through here
     float gripZ[kAges] = {};
+    float shape[kAges][kShapes] = {};
+    float armsFrom[kAges] = {}; // how far along limb x from the grip the arms start
     Vec3f first[kAges] = {};  // what moves all of it into the first-person arm's hand
     bool hasThumb[kAges] = {};
     Thumb thumb[kAges] = {};
@@ -93,6 +101,8 @@ struct {
 // takes about half a second to straighten.
 bool sTryingRoll[kRolls] = {};
 float sTriedRoll[kRolls] = {};
+bool sTryingShape[kShapes] = {}; // the same for `wield stretch` and `wield bend`
+float sTriedShape[kShapes] = {};
 float sRoll = 0.0f;
 float sLowerRoll = 0.0f;
 constexpr float kRollShare = 0.25f;
@@ -114,7 +124,8 @@ Vtx sStringHalf[] = {
 
 int NumbersOf(const std::string& what) {
     static const std::map<std::string, int> sCounts = { { "fit", 12 },  { "string", 9 }, { "arrow", 2 },
-                                                        { "roll", kRolls + 2 }, { "first", 3 },  { "thumb", 8 } };
+                                                        { "roll", kRolls + 2 }, { "first", 3 },  { "thumb", 8 },
+                                                        { "shape", kShapes + 1 } };
     auto found = sCounts.find(what);
     return found == sCounts.end() ? 0 : found->second;
 }
@@ -165,6 +176,13 @@ bool ReadFit(Wield& w, const std::string& text) {
             }
             w.gripY[age] = n[kRolls];
             w.gripZ[age] = n[kRolls + 1];
+            continue;
+        }
+        if (what == "shape") {
+            for (int i = 0; i < kShapes; i++) {
+                w.shape[age][i] = n[i];
+            }
+            w.armsFrom[age] = n[kShapes];
             continue;
         }
         if (what == "first") {
@@ -343,10 +361,124 @@ Vec3f Roll(const Wield& w, float degrees, const Vec3f& p, bool turnOnly = false)
     return { p.x, y + c * dy + s * dz, z - s * dy + c * dz };
 }
 
+float ShapeOf(const Wield& w, int name) {
+    return sTryingShape[name] ? sTriedShape[name] : w.shape[gSaveContext.linkAge][name];
+}
+
+// The item's shape in first person, or as RS made it. In the hand limb's space, before any roll: equip_fit.py's reshape.
+struct Shape {
+    float stretch = 1.0f, s = 0.0f, c = 1.0f, armsFrom = 0.0f, gripY = 0.0f;
+    bool changes = false;
+};
+
+Shape ShapeNow(const Wield& w, bool firstPerson) {
+    const float stretch = ShapeOf(w, kStretch), bend = ShapeOf(w, kBend);
+    if (!firstPerson || (stretch == 0.0f && bend == 0.0f)) {
+        return {};
+    }
+    const int age = gSaveContext.linkAge;
+    const float a = (float)DEG_TO_RAD(bend);
+    const float from = w.armsFrom[age] > 0.0f ? w.armsFrom[age] : LINK_IS_ADULT ? 200.0f : 145.0f; // GRIP_HALF
+    return { 1.0f + stretch / 100.0f, sinf(a), cosf(a), from, w.gripY[age], true };
+}
+
+Vec3f Reshape(const Shape& to, const Vec3f& p, Vec3f* normal = nullptr) {
+    const float side = p.x < 0.0f ? -1.0f : 1.0f;
+    const float x = fabsf(p.x) * to.stretch, out = x - to.armsFrom;
+    if (!to.changes || out <= 0.0f) {
+        return { side * x, p.y, p.z };
+    }
+    if (normal != nullptr) {
+        const float nx = side * normal->x, ny = normal->y;
+        normal->x = side * (nx * to.c + ny * to.s);
+        normal->y = ny * to.c - nx * to.s;
+    }
+    const float dy = p.y - to.gripY;
+    return { side * (to.armsFrom + out * to.c + dy * to.s), to.gripY - out * to.s + dy * to.c, p.z };
+}
+
+// A copy of one of the item's triangle lists whose vertices are in the hand limb's space, reshaped: the archive's own
+// are whole RS units, too coarse to bend. Null when the list loads no vertices (a material), which is drawn as it is.
+// Copied for each draw, as FirstPersonArmOf's is.
+Gfx* ReshapedTriangles(PlayState* play, const Wield& w, const Shape& to, const char* path) {
+    auto resources = Ship::Context::GetRawInstance()->GetResourceManager();
+    auto list = std::dynamic_pointer_cast<Fast::DisplayList>(resources->LoadResource(path, true));
+    if (list == nullptr) {
+        return nullptr;
+    }
+    const auto& from = list->Instructions;
+    const auto isLoad = [](const Gfx& g) { return (uint8_t)(g.words.w0 >> 24) == (uint8_t)G_VTX_OTR_FILEPATH; };
+    if (std::none_of(from.begin(), from.end(), isLoad)) {
+        return nullptr;
+    }
+    const MtxF& m = w.fit[gSaveContext.linkAge];
+    Gfx* copy = (Gfx*)Graph_Alloc(play->state.gfxCtx, from.size() * sizeof(Gfx));
+    for (size_t i = 0; i < from.size(); i++) {
+        copy[i] = from[i];
+        if (!isLoad(from[i]) || i + 1 == from.size()) {
+            continue;
+        }
+        // Two commands: the path, then how many, where they go and which is the first.
+        const Vtx* vertices = (const Vtx*)resources->GetResourceRawPointer((const char*)from[i].words.w1);
+        const Gfx& what = from[i + 1];
+        const int count = (int)what.words.w0, into = (int)(what.words.w1 >> 16);
+        const Gfx skip = gsDPPipeSync();
+        copy[i] = skip;
+        copy[++i] = skip;
+        if (vertices == nullptr) {
+            continue;
+        }
+        vertices += what.words.w1 & 0xFFFF;
+        Vtx* moved = (Vtx*)Graph_Alloc(play->state.gfxCtx, count * sizeof(Vtx));
+        for (int k = 0; k < count; k++) {
+            moved[k] = vertices[k];
+            const auto& p = vertices[k].v.ob;
+            const auto& n = vertices[k].n.n;
+            Vec3f normal = { m.xx * n[0] + m.xy * n[1] + m.xz * n[2], m.yx * n[0] + m.yy * n[1] + m.yz * n[2],
+                             m.zx * n[0] + m.zy * n[1] + m.zz * n[2] };
+            const Vec3f at = Reshape(to, { m.xx * p[0] + m.xy * p[1] + m.xz * p[2] + m.xw,
+                                           m.yx * p[0] + m.yy * p[1] + m.yz * p[2] + m.yw,
+                                           m.zx * p[0] + m.zy * p[1] + m.zz * p[2] + m.zw }, &normal);
+            const float size = sqrtf(normal.x * normal.x + normal.y * normal.y + normal.z * normal.z);
+            const float unit = size > 0.0f ? 127.0f / size : 0.0f;
+            moved[k].v.ob[0] = (s16)lroundf(at.x);
+            moved[k].v.ob[1] = (s16)lroundf(at.y);
+            moved[k].v.ob[2] = (s16)lroundf(at.z);
+            moved[k].n.n[0] = (s8)lroundf(normal.x * unit);
+            moved[k].n.n[1] = (s8)lroundf(normal.y * unit);
+            moved[k].n.n[2] = (s8)lroundf(normal.z * unit);
+        }
+        Gfx* load = &copy[i];
+        gSPVertex(load, (uintptr_t)moved, count, into);
+    }
+    return copy;
+}
+
+// The item's own list, its triangle lists swapped for reshaped ones.
+Gfx* ReshapedItem(PlayState* play, const Wield& w, const Shape& to) {
+    const auto& from = w.list->Instructions;
+    Gfx* copy = (Gfx*)Graph_Alloc(play->state.gfxCtx, from.size() * sizeof(Gfx));
+    for (size_t i = 0; i < from.size(); i++) {
+        copy[i] = from[i];
+        if ((uint8_t)(from[i].words.w0 >> 24) == (uint8_t)G_DL_OTR_FILEPATH) {
+            Gfx* triangles = ReshapedTriangles(play, w, to, (const char*)from[i].words.w1);
+            if (triangles != nullptr) {
+                Gfx* call = &copy[i];
+                gSPDisplayList(call, triangles);
+            }
+        }
+    }
+    return copy;
+}
+
 // The hand, then the item under its fit. The item's materials set modes the limbs after it do not reset, so the
 // setup every limb starts from is put back behind it.
-Gfx* HandWithItem(PlayState* play, Gfx* hand, const Wield& w, const Vec3f& moved) {
+Gfx* HandWithItem(PlayState* play, Gfx* hand, const Wield& w, const Vec3f& moved, const Shape& shape) {
     MtxF at = w.fit[gSaveContext.linkAge];
+    if (shape.changes) { // its vertices are already where the fit puts them
+        at = {};
+        at.xx = at.yy = at.zz = at.ww = 1.0f;
+    }
     const Vec3f x = Roll(w, sRoll, { at.xx, at.yx, at.zx }, true), y = Roll(w, sRoll, { at.xy, at.yy, at.zy }, true),
                 z = Roll(w, sRoll, { at.xz, at.yz, at.zz }, true), o = Roll(w, sRoll, { at.xw, at.yw, at.zw });
     at.xx = x.x, at.yx = x.y, at.zx = x.z;
@@ -359,7 +491,7 @@ Gfx* HandWithItem(PlayState* play, Gfx* hand, const Wield& w, const Vec3f& moved
     Gfx* p = list;
     gSPDisplayList(p++, hand);
     gSPMatrix(p++, fit, G_MTX_PUSH | G_MTX_MUL | G_MTX_MODELVIEW);
-    gSPDisplayList(p++, (Gfx*)w.list->Instructions.data());
+    gSPDisplayList(p++, shape.changes ? ReshapedItem(play, w, shape) : (Gfx*)w.list->Instructions.data());
     gSPPopMatrix(p++, G_MTX_MODELVIEW);
     p = Gfx_SetupDL(p, SETUPDL_25);
     gSPEndDisplayList(p++);
@@ -388,7 +520,7 @@ void DrawLimb(s32 limb, Gfx** dList, Player* player, PlayState* play) {
         hand = ResourceMgr_LoadGfxByName(LINK_IS_ADULT ? gLinkAdultRightHandClosedNearDL
                                                        : gLinkChildRightHandClosedNearDL);
     }
-    *dList = HandWithItem(play, hand, *w, moved);
+    *dList = HandWithItem(play, hand, *w, moved, ShapeNow(*w, firstPerson));
     sDrawn.fists++;
     sDrawn.firstPerson += firstPerson;
 }
@@ -476,8 +608,10 @@ static bool DrawString(Player* player, PlayState* play, const Vec3f& vanillaAt) 
     if (!w->hasString[age]) {
         return true;
     }
-    // The ends turn with the bow. The middle, where his other hand holds it, does not.
-    const Vec3f nocks[2] = { Roll(*w, sLowerRoll, w->string[age][0]), Roll(*w, sRoll, w->string[age][1]) };
+    // The ends go with the bow's arms and turn with them. The middle, where his other hand holds it, does not.
+    const Shape shape = ShapeNow(*w, IsFirstPerson(player));
+    const Vec3f nocks[2] = { Roll(*w, sLowerRoll, Reshape(shape, w->string[age][0])),
+                             Roll(*w, sRoll, Reshape(shape, w->string[age][1])) };
     const Vec3f& back = w->string[age][2];
     // Straight between the nocks at rest; just loosed, it swings a little past that, as vanilla's does.
     const float drawn = player->unk_858;
@@ -555,16 +689,19 @@ int32_t RsWieldConsole_Run(const std::vector<std::string>& args, std::vector<std
     if (sub == "status") {
         const std::string token = CVarGetString(CVAR_RS_WIELD_BOW, "");
         const Wield* w = token.empty() ? nullptr : WieldOf(token);
+        const auto shape = [&](int name) { return w != nullptr ? ShapeOf(*w, name) : 0.0f; };
         const auto roll = [&](int name) { return w != nullptr ? RollOf(*w, name) : 0.0f; };
         Addf(lines, "op=status result=ok bow=%s loaded=%d fists=%d first_person=%d strings=%d arrows=%d "
-             "arrow_at=%.0f,%.0f,%.0f arrow_moved=%.0f roll=%.0f,%.0f,%.0f,%.0f roll_now=%.0f",
+             "arrow_at=%.0f,%.0f,%.0f arrow_moved=%.0f roll=%.0f,%.0f,%.0f,%.0f roll_now=%.0f stretch=%.0f bend=%.0f",
              token.empty() ? "vanilla" : token.c_str(), w != nullptr, sDrawn.fists,
              sDrawn.firstPerson, sDrawn.strings, sDrawn.arrows, sDrawn.arrowAt.x, sDrawn.arrowAt.y, sDrawn.arrowAt.z,
-             sDrawn.arrowMoved, roll(kCarried), roll(kAimed), roll(kDrawn), roll(kString), sRoll);
+             sDrawn.arrowMoved, roll(kCarried), roll(kAimed), roll(kDrawn), roll(kString), sRoll,
+             shape(kStretch), shape(kBend));
         return 0;
     }
     if (sub == "roll" && args.size() == 2 && args[1] == "list") {
         std::fill(std::begin(sTryingRoll), std::end(sTryingRoll), false);
+        std::fill(std::begin(sTryingShape), std::end(sTryingShape), false);
         Addf(lines, "op=roll result=ok roll=list");
         return 0;
     }
@@ -583,6 +720,20 @@ int32_t RsWieldConsole_Run(const std::vector<std::string>& args, std::vector<std
         Addf(lines, "op=roll result=ok name=%s roll=%s", *name, args[2].c_str());
         return 0;
     }
+    const auto shaped = std::find(std::begin(kShapeNames), std::end(kShapeNames), sub);
+    if (shaped != std::end(kShapeNames) && args.size() == 2) {
+        float by = 0.0f;
+        std::istringstream in(args[1]);
+        if (!(in >> by) || !in.eof() || !(fabsf(by) <= kShapeMost)) {
+            Addf(lines, "op=%s result=error error=bad_number", sub.c_str());
+            return 1;
+        }
+        const auto at = shaped - std::begin(kShapeNames);
+        sTryingShape[at] = true;
+        sTriedShape[at] = by;
+        Addf(lines, "op=%s result=ok by=%s", sub.c_str(), args[1].c_str());
+        return 0;
+    }
     if (sub == "bow" && args.size() == 2) {
         const bool vanilla = args[1] == "vanilla";
         if (!vanilla && WieldOf(args[1]) == nullptr) {
@@ -593,11 +744,12 @@ int32_t RsWieldConsole_Run(const std::vector<std::string>& args, std::vector<std
         CVarSave();
         sDrawn = {};
         std::fill(std::begin(sTryingRoll), std::end(sTryingRoll), false);
+        std::fill(std::begin(sTryingShape), std::end(sTryingShape), false);
         Addf(lines, "op=bow result=ok bow=%s", args[1].c_str());
         return 0;
     }
-    Addf(lines, "op=%s result=error error=usage usage=status|bow_<token>|bow_vanilla|roll_<carried|aimed|drawn|string>_<degrees>|roll_list",
-         sub == "bow" || sub == "roll" ? sub.c_str() : "unknown");
+    Addf(lines, "op=%s result=error error=usage usage=status|bow_<token>|bow_vanilla|roll_<carried|aimed|drawn|string>_<degrees>|roll_list|stretch_<percent>|bend_<degrees>",
+         sub == "bow" || sub == "roll" || shaped != std::end(kShapeNames) ? sub.c_str() : "unknown");
     return 1;
 }
 
@@ -606,9 +758,9 @@ namespace {
 const ConsoleSink::Command wieldCommand(
     "wield", RsWieldConsole_Run,
     "An RS item in Link's hand in place of the vanilla one (sturdy-bassoon#340): status | bow <token> | bow vanilla | "
-    "roll carried|aimed|drawn|string <degrees> | roll list. "
+    "roll carried|aimed|drawn|string <degrees> | roll list | stretch <percent> | bend <degrees>. "
     "The item is mods/rs-props-rs_wield_<token>.o2r; try magic_shortbow.",
-    { { "status|bow|roll", Ship::ArgumentType::TEXT },
+    { { "status|bow|roll|stretch|bend", Ship::ArgumentType::TEXT },
       { "token|vanilla|carried|aimed|drawn|string|list", Ship::ArgumentType::TEXT, true },
       { "degrees", Ship::ArgumentType::TEXT, true } });
 
@@ -622,7 +774,9 @@ roll                turns the item about its grip, until a restart
   aimed             in first person with no arrow: then degrees
   drawn             with an arrow drawn back: then degrees
   string            the bowstring's lower end while aimed: then degrees
-  list              the item's own rolls again
+  list              the item's own rolls, stretch and bend again
+stretch             first person only, until a restart: percent longer
+bend                first person only, until a restart: degrees each arm is turned back toward him
 )");
 
 } // namespace

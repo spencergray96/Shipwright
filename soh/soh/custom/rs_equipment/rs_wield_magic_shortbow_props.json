@@ -8,8 +8,8 @@
  "equip": {
   "hand": "right",
   "fit": {
-   "adult": { "scale": 32, "tilt": 18.9, "nudge": [0, 0, -64], "roll": { "carried": 45, "aimed": 0, "drawn": 0, "string": 70 } },
-   "child": { "scale": 22, "tilt": 18.9, "nudge": [0, 0, -44], "roll": { "carried": 45, "aimed": 0, "drawn": 0, "string": 70 } }
+   "adult": { "scale": 32, "tilt": 18.9, "nudge": [0, 0, -64], "roll": { "carried": 45, "aimed": 0, "drawn": 0, "string": 25 }, "shape": { "bend": 8 } },
+   "child": { "scale": 22, "tilt": 18.9, "nudge": [0, 0, -44], "roll": { "carried": 45, "aimed": 0, "drawn": 0, "string": 35 }, "shape": { "bend": 8 } }
   },
   "string": { "adult": 1735, "child": 1260 },
   "arrow": { "adult": 220, "child": 150 }

@@ -22,6 +22,7 @@
 // The `wield` console command, and `agenttest wield` (each line an `rs_wield <line>` marker). `args[0]`:
 //   status        op=status result=ok bow=<token|vanilla> loaded=<0|1> fists=<n> first_person=<n> strings=<n>
 //                 arrows=<n> arrow_at=<x>,<y>,<z> arrow_moved=<n> roll=<carried>,<aimed>,<drawn>,<string> roll_now=<degrees>
+//                 stretch=<percent> bend=<degrees>
 //                 `loaded` is whether the archive gave a list and a fit. The counts are draws since the item was last
 //                 chosen: the hand with the item, how many of those were in first person, the bowstring, and the
 //                 nocked arrows leaned clear of the wood. They are how a run with nobody watching tells that it drew.
@@ -36,7 +37,10 @@
 //                 next `bow`: to find a list's `roll` by eye. The name is carried (third person), aimed (first
 //                 person, no arrow) or drawn (an arrow back, in either); or string, the bowstring's lower end
 //                 while aimed. rc=1 error=bad_degrees otherwise
-//   roll list     the list's own rolls again
+//   roll list     the list's own rolls, stretch and bend again
+//   stretch <percent>, bend <degrees>
+//                 try another first-person shape than the list's `shape`, -45 to 45, for as long as a roll: the item
+//                 longer along the grip, and each arm turned back toward him. rc=1 error=bad_number otherwise
 // Returns 0 when it ran, 1 on a refusal.
 int32_t RsWieldConsole_Run(const std::vector<std::string>& args, std::vector<std::string>& lines);
 
