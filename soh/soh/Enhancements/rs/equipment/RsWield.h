@@ -25,7 +25,7 @@
 //                 stretch=<percent> bend=<degrees>
 //                 `loaded` is whether the archive gave a list and a fit. The counts are draws since the item was last
 //                 chosen: the hand with the item, how many of those were in first person, the bowstring, and the
-//                 nocked arrows leaned clear of the wood. They are how a run with nobody watching tells that it drew.
+//                 nocked arrows slid clear of the wood. They are how a run with nobody watching tells that it drew.
 //                 `arrow_at` is where the last nocked arrow passed the wood, in the hand limb's units, before it was
 //                 moved `arrow_moved` aside: what a list's `arrow` is set from. `roll` is this
 //                 age's, as `roll` below names them, and `roll_now` what was drawn last, which eases between them
@@ -37,10 +37,12 @@
 //                 next `bow`: to find a list's `roll` by eye. The name is carried (third person), aimed (first
 //                 person, no arrow) or drawn (an arrow back, in either); or string, the bowstring's lower end
 //                 while aimed. rc=1 error=bad_degrees otherwise
-//   roll list     the list's own rolls, stretch and bend again
+//   roll list     the list's own rolls, stretch, bend and arrow again
 //   stretch <percent>, bend <degrees>
 //                 try another first-person shape than the list's `shape`, -45 to 45, for as long as a roll: the item
 //                 longer along the grip, and each arm turned back toward him. rc=1 error=bad_number otherwise
+//   arrow <units> try another `arrow` than the list's, -600 to 600, for as long as a roll: how far to the palm's side
+//                 of the fist's middle a nocked arrow passes the wood. rc=1 error=bad_number otherwise
 // Returns 0 when it ran, 1 on a refusal.
 int32_t RsWieldConsole_Run(const std::vector<std::string>& args, std::vector<std::string>& lines);
 

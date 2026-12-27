@@ -92,7 +92,7 @@ struct {
     int32_t firstPerson = 0;
     int32_t strings = 0;
     int32_t arrows = 0;
-    Vec3f arrowAt = {};      // where the last nocked arrow passed the wood before it was turned, in the limb's space
+    Vec3f arrowAt = {};      // where the last nocked arrow passed the wood before it was slid, in the limb's space
     float arrowMoved = 0.0f; // and how far that moved it
 } sDrawn;
 
@@ -103,6 +103,9 @@ bool sTryingRoll[kRolls] = {};
 float sTriedRoll[kRolls] = {};
 bool sTryingShape[kShapes] = {}; // the same for `wield stretch` and `wield bend`
 float sTriedShape[kShapes] = {};
+bool sTryingArrow = false; // and for `wield arrow`
+float sTriedArrow = 0.0f;
+constexpr float kArrowMost = 600.0f;
 float sRoll = 0.0f;
 float sLowerRoll = 0.0f;
 constexpr float kRollShare = 0.25f;
@@ -525,27 +528,64 @@ void DrawLimb(s32 limb, Gfx** dList, Player* player, PlayState* play) {
     sDrawn.firstPerson += firstPerson;
 }
 
-// The arrow's own draw and place, put back once the turned arrow is drawn.
-ActorFunc sArrowDraw = nullptr;
-Vec3f sArrowPos;
+// The arrow being held or just loosed, and how far aside of its true place it is drawn, in the world's units. Only the
+// drawing moves: where the arrow is, and so where it flies, stays Player's.
+struct {
+    Actor* actor = nullptr;
+    ActorFunc draw = nullptr; // its own
+    Vec3f by = {};
+    bool placed = false; // since it was last drawn
+    bool loosed = false;
+    Vec3f from = {}; // where it was loosed
+} sArrow;
+constexpr float kArrowEase = 150.0f; // a loosed arrow is back on its true line this far on, less than a tick's flight
 
-// The arrow is turned for this draw only: it is loosed from where, and flies the way, Player put it.
-void DrawTurnedArrow(Actor* arrow, PlayState* play) {
-    arrow->draw = sArrowDraw;
-    arrow->draw(arrow, play);
-    arrow->shape.rot = arrow->world.rot;
-    arrow->world.pos = sArrowPos;
+// Beside the wood while nocked, and as it passes the bow once loosed: its trail starts from here too.
+void DrawArrowAside(Actor* arrow, PlayState* play) {
+    float share = 1.0f;
+    bool done = false;
+    if (arrow != sArrow.actor) {
+        done = true;
+    } else if (arrow->parent != nullptr) {
+        done = !sArrow.placed;
+    } else {
+        if (!sArrow.loosed) {
+            sArrow.loosed = true;
+            sArrow.from = arrow->world.pos;
+        }
+        const float flown = Math_Vec3f_DistXYZ(&sArrow.from, &arrow->world.pos);
+        share = fmaxf(0.0f, 1.0f - flown / kArrowEase);
+        // Some ticks after it is on its line: a frame between two ticks is drawn from the same matrix calls in both.
+        done = flown > 4.0f * kArrowEase;
+    }
+    sArrow.placed = false;
+    if (done) {
+        arrow->draw = sArrow.draw;
+    } else {
+        MtxF m;
+        Matrix_Get(&m);
+        const Vec3f by = { sArrow.by.x * share, sArrow.by.y * share, sArrow.by.z * share };
+        const auto along = [&](float x, float y, float z) {
+            return (by.x * x + by.y * y + by.z * z) / (x * x + y * y + z * z);
+        };
+        Matrix_Translate(along(m.xx, m.yx, m.zx), along(m.xy, m.yy, m.zy), along(m.xz, m.yz, m.zz), MTXMODE_APPLY);
+    }
+    sArrow.draw(arrow, play);
 }
 
-// Turns a nocked arrow about its place on the string until it passes beside the wood. Vanilla's lies near the middle of
-// the hand, where vanilla's thin bow only just clears it. The matrix is the hand limb's, moved to `limbAt`, and the
-// arrow has already been put in his other hand, which draws first.
-void TurnArrow(Player* player, const Wield& w, const Vec3f& limbAt) {
+float ArrowZOf(const Wield& w) {
+    return sTryingArrow ? w.gripZ[gSaveContext.linkAge] + sTriedArrow : w.arrowZ[gSaveContext.linkAge];
+}
+
+// Slides a nocked arrow, tip and tail alike, toward the palm's side until it passes beside the wood. Vanilla's lies near
+// the middle of the hand, where vanilla's thin bow only just clears it. The matrix is the hand limb's, moved to `limbAt`,
+// and the arrow has already been put in his other hand, which draws first. Returns how far, in the limb's units.
+float SlideArrow(Player* player, const Wield& w, const Vec3f& limbAt) {
     const int age = gSaveContext.linkAge;
     Actor* arrow = player->heldActor;
-    if (!w.hasArrow[age] || !w.hasString[age] || !(player->stateFlags1 & PLAYER_STATE1_READY_TO_FIRE) ||
-        arrow == nullptr || arrow->id != ACTOR_EN_ARROW || arrow->params > ARROW_0E || arrow->draw == nullptr) {
-        return;
+    if (!w.hasArrow[age] || !(player->stateFlags1 & PLAYER_STATE1_READY_TO_FIRE) || arrow == nullptr ||
+        arrow->id != ACTOR_EN_ARROW || arrow->params > ARROW_0E || arrow->draw == nullptr) {
+        return 0.0f;
     }
     MtxF m;
     Matrix_Get(&m);
@@ -566,32 +606,24 @@ void TurnArrow(Player* player, const Wield& w, const Vec3f& limbAt) {
     at.y += limbAt.y;
     at.z += limbAt.z;
     const Vec3f moved = IsFirstPerson(player) ? w.first[age] : Vec3f{};
-    const float woodY = w.arrowY[age] + moved.y, stringY = w.string[age][2].y + moved.y;
+    const float woodY = w.arrowY[age] + moved.y;
     if (way.y <= 0.0f || at.y >= woodY) {
-        return; // the hands are not yet apart, one behind the other
+        return 0.0f; // the hands are not yet apart, one behind the other
     }
-    // Along its line, from the arrow's own origin: how far to the string, behind it, and to the wood, ahead.
-    const float back = (stringY - at.y) / way.y, ahead = (woodY - at.y) / way.y;
-    const float aside = fmaxf(0.0f, w.arrowZ[age] + moved.z - (at.z + way.z * ahead));
+    const float ahead = (woodY - at.y) / way.y;
+    const float aside = fmaxf(0.0f, ArrowZOf(w) + moved.z - (at.z + way.z * ahead));
     sDrawn.arrowAt = { at.x + way.x * ahead, woodY, at.z + way.z * ahead };
     sDrawn.arrowMoved = aside;
-    if (aside == 0.0f) {
-        return;
+    if (arrow != sArrow.actor || arrow->draw != DrawArrowAside) {
+        sArrow.actor = arrow;
+        sArrow.draw = arrow->draw != DrawArrowAside ? arrow->draw : sArrow.draw;
+        arrow->draw = DrawArrowAside;
     }
-    // Its line now leans by `lean` toward the palm's side, and its origin, between the two, goes over with it.
-    const float lean = aside / (ahead - back), over = -back * lean;
-    const float z = way.z + lean;
-    const Vec3f to = { m.xx * way.x + m.xy * way.y + m.xz * z, m.yx * way.x + m.yy * way.y + m.yz * z,
-                       m.zx * way.x + m.zy * way.y + m.zz * z };
-    sArrowPos = arrow->world.pos;
-    arrow->world.pos = { sArrowPos.x + m.xz * over, sArrowPos.y + m.yz * over, sArrowPos.z + m.zz * over };
-    arrow->shape.rot.x = Math_Atan2S(sqrtf(to.x * to.x + to.z * to.z), -to.y);
-    arrow->shape.rot.y = Math_Atan2S(to.z, to.x);
-    if (arrow->draw != DrawTurnedArrow) {
-        sArrowDraw = arrow->draw;
-        arrow->draw = DrawTurnedArrow;
-    }
-    sDrawn.arrows++;
+    sArrow.loosed = false;
+    sArrow.placed = true;
+    sArrow.by = { m.xz * aside, m.yz * aside, m.zz * aside };
+    sDrawn.arrows += aside > 0.0f;
+    return aside;
 }
 
 } // namespace
@@ -603,16 +635,16 @@ static bool DrawString(Player* player, PlayState* play, const Vec3f& vanillaAt) 
     if (w == nullptr) {
         return false;
     }
-    TurnArrow(player, *w, vanillaAt);
+    const float aside = SlideArrow(player, *w, vanillaAt);
     const int age = gSaveContext.linkAge;
     if (!w->hasString[age]) {
         return true;
     }
-    // The ends go with the bow's arms and turn with them. The middle, where his other hand holds it, does not.
+    // The ends go with the bow's arms and turn with them. The middle, where his other hand holds it, goes with the arrow.
     const Shape shape = ShapeNow(*w, IsFirstPerson(player));
     const Vec3f nocks[2] = { Roll(*w, sLowerRoll, Reshape(shape, w->string[age][0])),
                              Roll(*w, sRoll, Reshape(shape, w->string[age][1])) };
-    const Vec3f& back = w->string[age][2];
+    const Vec3f back = { w->string[age][2].x, w->string[age][2].y, w->string[age][2].z + aside };
     // Straight between the nocks at rest; just loosed, it swings a little past that, as vanilla's does.
     const float drawn = player->unk_858;
     const Vec3f rest = { (nocks[0].x + nocks[1].x) / 2, (nocks[0].y + nocks[1].y) / 2, (nocks[0].z + nocks[1].z) / 2 };
@@ -702,6 +734,7 @@ int32_t RsWieldConsole_Run(const std::vector<std::string>& args, std::vector<std
     if (sub == "roll" && args.size() == 2 && args[1] == "list") {
         std::fill(std::begin(sTryingRoll), std::end(sTryingRoll), false);
         std::fill(std::begin(sTryingShape), std::end(sTryingShape), false);
+        sTryingArrow = false;
         Addf(lines, "op=roll result=ok roll=list");
         return 0;
     }
@@ -734,6 +767,18 @@ int32_t RsWieldConsole_Run(const std::vector<std::string>& args, std::vector<std
         Addf(lines, "op=%s result=ok by=%s", sub.c_str(), args[1].c_str());
         return 0;
     }
+    if (sub == "arrow" && args.size() == 2) {
+        float by = 0.0f;
+        std::istringstream in(args[1]);
+        if (!(in >> by) || !in.eof() || !(fabsf(by) <= kArrowMost)) {
+            Addf(lines, "op=arrow result=error error=bad_number");
+            return 1;
+        }
+        sTryingArrow = true;
+        sTriedArrow = by;
+        Addf(lines, "op=arrow result=ok by=%s", args[1].c_str());
+        return 0;
+    }
     if (sub == "bow" && args.size() == 2) {
         const bool vanilla = args[1] == "vanilla";
         if (!vanilla && WieldOf(args[1]) == nullptr) {
@@ -745,11 +790,12 @@ int32_t RsWieldConsole_Run(const std::vector<std::string>& args, std::vector<std
         sDrawn = {};
         std::fill(std::begin(sTryingRoll), std::end(sTryingRoll), false);
         std::fill(std::begin(sTryingShape), std::end(sTryingShape), false);
+        sTryingArrow = false;
         Addf(lines, "op=bow result=ok bow=%s", args[1].c_str());
         return 0;
     }
-    Addf(lines, "op=%s result=error error=usage usage=status|bow_<token>|bow_vanilla|roll_<carried|aimed|drawn|string>_<degrees>|roll_list|stretch_<percent>|bend_<degrees>",
-         sub == "bow" || sub == "roll" || shaped != std::end(kShapeNames) ? sub.c_str() : "unknown");
+    Addf(lines, "op=%s result=error error=usage usage=status|bow_<token>|bow_vanilla|roll_<carried|aimed|drawn|string>_<degrees>|roll_list|stretch_<percent>|bend_<degrees>|arrow_<units>",
+         sub == "bow" || sub == "roll" || sub == "arrow" || shaped != std::end(kShapeNames) ? sub.c_str() : "unknown");
     return 1;
 }
 
@@ -758,9 +804,10 @@ namespace {
 const ConsoleSink::Command wieldCommand(
     "wield", RsWieldConsole_Run,
     "An RS item in Link's hand in place of the vanilla one (sturdy-bassoon#340): status | bow <token> | bow vanilla | "
-    "roll carried|aimed|drawn|string <degrees> | roll list | stretch <percent> | bend <degrees>. "
+    "roll carried|aimed|drawn|string <degrees> | roll list | stretch <percent> | bend <degrees> | "
+    "arrow <units>. "
     "The item is mods/rs-props-rs_wield_<token>.o2r; try magic_shortbow.",
-    { { "status|bow|roll|stretch|bend", Ship::ArgumentType::TEXT },
+    { { "status|bow|roll|stretch|bend|arrow", Ship::ArgumentType::TEXT },
       { "token|vanilla|carried|aimed|drawn|string|list", Ship::ArgumentType::TEXT, true },
       { "degrees", Ship::ArgumentType::TEXT, true } });
 
@@ -774,9 +821,10 @@ roll                turns the item about its grip, until a restart
   aimed             in first person with no arrow: then degrees
   drawn             with an arrow drawn back: then degrees
   string            the bowstring's lower end while aimed: then degrees
-  list              the item's own rolls, stretch and bend again
+  list              the item's own rolls, stretch, bend and arrow again
 stretch             first person only, until a restart: percent longer
 bend                first person only, until a restart: degrees each arm is turned back toward him
+arrow               until a restart: how far to the side of his fist's middle a nocked arrow lies
 )");
 
 } // namespace

@@ -626,7 +626,7 @@
  *                                          the round HUD minimap in RS scenes (sturdy-bassoon#306): one
  *                                          `rs_minimap op=...` marker a line, as RsMinimapConsole.h lists
  *   agenttest wield [status]|bow <token>|bow vanilla|roll <name> <degrees>|roll list|
- *             stretch <percent>|bend <degrees>
+ *             stretch <percent>|bend <degrees>|arrow <units>
  *                                          an RS item in Link's hand (sturdy-bassoon#340): one `rs_wield op=...`
  *                                          marker, as RsWield.h lists. status counts the draws
  *   agenttest region get|set <uk|us>|toggle|expand <text...>|overlay [on|off]
@@ -3434,7 +3434,7 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
               "force <id>|reset <id>|debugwipe | "
               "npc list|dump <id>|resolve <id>|actors|badcheck | "
               "region get|set <uk|us>|toggle|expand <text...>|overlay [on|off] | "
-              "wield [status]|bow <token>|bow vanilla|roll carried|aimed|drawn|string <degrees>|roll list|stretch <percent>|bend <degrees> | "
+              "wield [status]|bow <token>|bow vanilla|roll carried|aimed|drawn|string <degrees>|roll list|stretch <percent>|bend <degrees>|arrow <units> | "
               "worldctx get|set <unset|solo|0xNN>|pick <map>|scenes <map> | "
               "worldmap [status]|storey ground|all|current|below|debug off|whole|link|block <w> <h>|pixel <x> <z> | "
               "rssprite [status]|info <token>|show <token> <x> <y> [<w> [<h>]]|layout|filter bilerp|point|"
@@ -3634,7 +3634,7 @@ void RegisterAgentTest() {
               "force <id>|reset <id>|debugwipe | "
               "npc list|dump <id>|resolve <id>|actors|badcheck | "
               "region get|set <uk|us>|toggle|expand <text...>|overlay [on|off] | "
-              "wield [status]|bow <token>|bow vanilla|roll carried|aimed|drawn|string <degrees>|roll list|stretch <percent>|bend <degrees> | "
+              "wield [status]|bow <token>|bow vanilla|roll carried|aimed|drawn|string <degrees>|roll list|stretch <percent>|bend <degrees>|arrow <units> | "
               "worldctx get|set <unset|solo|0xNN>|pick <map>|scenes <map> | "
               "worldmap [status]|storey ground|all|current|below|debug off|whole|link|block <w> <h>|pixel <x> <z> | "
               "rssprite [status]|info <token>|show <token> <x> <y> [<w> [<h>]]|layout|filter bilerp|point|"
