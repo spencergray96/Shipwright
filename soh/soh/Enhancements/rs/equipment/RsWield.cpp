@@ -56,6 +56,9 @@ struct Wield {
     bool hasArrow[kAges] = {};
     float arrowY[kAges] = {}; // a nocked arrow passes the wood at this limb y,
     float arrowZ[kAges] = {}; // and no nearer the wood than this limb z
+    float roll[kAges] = {}; // degrees the carried item is turned about the grip,
+    float gripY[kAges] = {}; // which runs along limb x through here
+    float gripZ[kAges] = {};
     Vec3f first[kAges] = {};  // what moves all of it into the first-person arm's hand
     bool hasThumb[kAges] = {};
     Thumb thumb[kAges] = {};
@@ -77,6 +80,13 @@ struct {
     float arrowMoved = 0.0f; // and how far that moved it
 } sDrawn;
 
+// The roll `wield roll` is trying in place of the fit's own, and how much of the roll is in: 1 carried, 0 aiming with an
+// arrow. Drawn hands run once a tick, so it eases by a step a draw.
+bool sTryingRoll = false;
+float sTriedRoll = 0.0f;
+float sRollIn = 1.0f;
+constexpr float kRollStep = 0.25f;
+
 int AgeOf(const std::string& name) {
     return name == "adult" ? LINK_AGE_ADULT : name == "child" ? LINK_AGE_CHILD : -1;
 }
@@ -92,7 +102,7 @@ Vtx sStringHalf[] = {
 
 int NumbersOf(const std::string& what) {
     static const std::map<std::string, int> sCounts = { { "fit", 12 },  { "string", 9 }, { "arrow", 2 },
-                                                        { "first", 3 }, { "thumb", 8 } };
+                                                        { "roll", 3 }, { "first", 3 },  { "thumb", 8 } };
     auto found = sCounts.find(what);
     return found == sCounts.end() ? 0 : found->second;
 }
@@ -135,6 +145,12 @@ bool ReadFit(Wield& w, const std::string& text) {
             w.arrowY[age] = n[0];
             w.arrowZ[age] = n[1];
             w.hasArrow[age] = true;
+            continue;
+        }
+        if (what == "roll") {
+            w.roll[age] = n[0];
+            w.gripY[age] = n[1];
+            w.gripZ[age] = n[2];
             continue;
         }
         if (what == "first") {
@@ -298,13 +314,31 @@ Gfx* FirstPersonArmOf(PlayState* play, const Wield& w) {
     return nullptr;
 }
 
+float RollOf(const Wield& w) {
+    return sTryingRoll ? sTriedRoll : w.roll[gSaveContext.linkAge];
+}
+
+// A point of the hand limb's space turned as the carried item is: equip_fit.py's roll_about. With `turnOnly` it is a
+// direction, which has no place to turn about.
+Vec3f Roll(const Wield& w, const Vec3f& p, bool turnOnly = false) {
+    const int age = gSaveContext.linkAge;
+    const float a = (float)DEG_TO_RAD(RollOf(w) * sRollIn);
+    const float s = sinf(a), c = cosf(a);
+    const float y = turnOnly ? 0.0f : w.gripY[age], z = turnOnly ? 0.0f : w.gripZ[age];
+    const float dy = p.y - y, dz = p.z - z;
+    return { p.x, y + c * dy + s * dz, z - s * dy + c * dz };
+}
+
 // The hand, then the item under its fit. The item's materials set modes the limbs after it do not reset, so the
 // setup every limb starts from is put back behind it.
 Gfx* HandWithItem(PlayState* play, Gfx* hand, const Wield& w, const Vec3f& moved) {
     MtxF at = w.fit[gSaveContext.linkAge];
-    at.xw += moved.x;
-    at.yw += moved.y;
-    at.zw += moved.z;
+    const Vec3f x = Roll(w, { at.xx, at.yx, at.zx }, true), y = Roll(w, { at.xy, at.yy, at.zy }, true),
+                z = Roll(w, { at.xz, at.yz, at.zz }, true), o = Roll(w, { at.xw, at.yw, at.zw });
+    at.xx = x.x, at.yx = x.y, at.zx = x.z;
+    at.xy = y.x, at.yy = y.y, at.zy = y.z;
+    at.xz = z.x, at.yz = z.y, at.zz = z.z;
+    at.xw = o.x + moved.x, at.yw = o.y + moved.y, at.zw = o.z + moved.z;
     Mtx* fit = (Mtx*)Graph_Alloc(play->state.gfxCtx, sizeof(Mtx));
     Matrix_MtxFToMtx(&at, fit);
     Gfx* list = (Gfx*)Graph_Alloc(play->state.gfxCtx, 16 * sizeof(Gfx));
@@ -326,6 +360,7 @@ void DrawLimb(s32 limb, Gfx** dList, Player* player, PlayState* play) {
     if (limb != PLAYER_LIMB_R_HAND || *dList == nullptr) {
         return;
     }
+    Math_StepToF(&sRollIn, (player->stateFlags1 & PLAYER_STATE1_READY_TO_FIRE) ? 0.0f : 1.0f, kRollStep);
     const bool firstPerson = IsFirstPerson(player);
     Gfx* hand = firstPerson ? FirstPersonArmOf(play, *w) : nullptr;
     const Vec3f moved = hand != nullptr ? w->first[gSaveContext.linkAge] : Vec3f{};
@@ -421,7 +456,7 @@ static bool DrawString(Player* player, PlayState* play, const Vec3f& vanillaAt) 
     if (!w->hasString[age]) {
         return true;
     }
-    const Vec3f* nocks = w->string[age];
+    const Vec3f nocks[2] = { Roll(*w, w->string[age][0]), Roll(*w, w->string[age][1]) };
     const Vec3f& back = w->string[age][2];
     // Straight between the nocks at rest; just loosed, it swings a little past that, as vanilla's does.
     const float drawn = player->unk_858;
@@ -499,10 +534,23 @@ int32_t RsWieldConsole_Run(const std::vector<std::string>& args, std::vector<std
     if (sub == "status") {
         const std::string token = CVarGetString(CVAR_RS_WIELD_BOW, "");
         Addf(lines, "op=status result=ok bow=%s loaded=%d fists=%d first_person=%d strings=%d arrows=%d "
-             "arrow_at=%.0f,%.0f,%.0f arrow_moved=%.0f",
+             "arrow_at=%.0f,%.0f,%.0f arrow_moved=%.0f roll=%.0f",
              token.empty() ? "vanilla" : token.c_str(), !token.empty() && WieldOf(token) != nullptr, sDrawn.fists,
              sDrawn.firstPerson, sDrawn.strings, sDrawn.arrows, sDrawn.arrowAt.x, sDrawn.arrowAt.y, sDrawn.arrowAt.z,
-             sDrawn.arrowMoved);
+             sDrawn.arrowMoved, !token.empty() && WieldOf(token) != nullptr ? RollOf(*WieldOf(token)) : 0.0f);
+        return 0;
+    }
+    if (sub == "roll" && args.size() == 2) {
+        float degrees = 0.0f;
+        std::istringstream in(args[1]);
+        const bool list = args[1] == "list";
+        if (!list && (!(in >> degrees) || !in.eof() || !(fabsf(degrees) <= 180.0f))) {
+            Addf(lines, "op=roll result=error error=bad_degrees");
+            return 1;
+        }
+        sTryingRoll = !list;
+        sTriedRoll = degrees;
+        Addf(lines, "op=roll result=ok roll=%s", args[1].c_str());
         return 0;
     }
     if (sub == "bow" && args.size() == 2) {
@@ -514,11 +562,12 @@ int32_t RsWieldConsole_Run(const std::vector<std::string>& args, std::vector<std
         CVarSetString(CVAR_RS_WIELD_BOW, vanilla ? "" : args[1].c_str());
         CVarSave();
         sDrawn = {};
+        sTryingRoll = false;
         Addf(lines, "op=bow result=ok bow=%s", args[1].c_str());
         return 0;
     }
-    Addf(lines, "op=%s result=error error=usage usage=status|bow_<token>|bow_vanilla",
-         sub == "bow" ? "bow" : "unknown");
+    Addf(lines, "op=%s result=error error=usage usage=status|bow_<token>|bow_vanilla|roll_<degrees>|roll_list",
+         sub == "bow" || sub == "roll" ? sub.c_str() : "unknown");
     return 1;
 }
 
@@ -526,15 +575,19 @@ namespace {
 
 const ConsoleSink::Command wieldCommand(
     "wield", RsWieldConsole_Run,
-    "An RS item in Link's hand in place of the vanilla one (sturdy-bassoon#340): status | bow <token> | bow vanilla. "
+    "An RS item in Link's hand in place of the vanilla one (sturdy-bassoon#340): status | bow <token> | bow vanilla | "
+    "roll <degrees> | roll list. "
     "The item is mods/rs-props-rs_wield_<token>.o2r; try magic_shortbow.",
-    { { "status|bow", Ship::ArgumentType::TEXT }, { "token|vanilla", Ship::ArgumentType::TEXT, true } });
+    { { "status|bow|roll", Ship::ArgumentType::TEXT },
+      { "token|vanilla|degrees|list", Ship::ArgumentType::TEXT, true } });
 
 const ConsoleSink::Hints wieldHints("wield", R"(
 status              what Link holds, and how often it drew
 bow                 what replaces the bow and the slingshot
   magic_shortbow    the RS magic shortbow
   vanilla           the game's own bow and slingshot
+roll                turns the carried item about its grip, until a restart
+  list              the item's own roll again
 )");
 
 } // namespace
