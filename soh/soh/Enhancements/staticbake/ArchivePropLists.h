@@ -171,6 +171,11 @@ namespace ArchiveProps {
 // group is offered again under the same key, which the bake reads as already held.
 uint32_t OfferRoom(s32 sceneNum, s32 roomNum);
 
+// Registers the textures `<path>.scroll` and `.scroll1` name, for a list an actor draws and holds itself
+// (RsBoatModel.cpp; an RS NPC's scrolling texture, sturdy-bassoon#352). Call it before the list is offered to
+// the bake or drawn. Idempotent; returns how many lines registered, 0 for a list with no scroll file.
+uint32_t RegisterListScrolls(const char* path);
+
 // The bake group was reset: drop every held list. They are resolved again when a room offers them.
 void ReleaseHeld();
 
