@@ -93,7 +93,8 @@ struct {
     int32_t strings = 0;
     int32_t arrows = 0;
     Vec3f arrowAt = {};      // where the last nocked arrow passed the wood before it was slid, in the limb's space
-    float arrowMoved = 0.0f; // and how far that moved it
+    float arrowMoved = 0.0f; // and how far that moved it to the palm's side,
+    float arrowUp = 0.0f;    // and up along the grip
 } sDrawn;
 
 // The rolls `wield roll` is trying in place of the fit's own, and the ones drawn now, the item's and the string's lower
@@ -368,6 +369,12 @@ float ShapeOf(const Wield& w, int name) {
     return sTryingShape[name] ? sTriedShape[name] : w.shape[gSaveContext.linkAge][name];
 }
 
+// Half the width of his fist along the grip: where a list's `shape` starts the arms, equip_fit.py's GRIP_HALF.
+float GripHalf(const Wield& w) {
+    const float given = w.armsFrom[gSaveContext.linkAge];
+    return given > 0.0f ? given : LINK_IS_ADULT ? 200.0f : 145.0f;
+}
+
 // The item's shape in first person, or as RS made it. In the hand limb's space, before any roll: equip_fit.py's reshape.
 struct Shape {
     float stretch = 1.0f, s = 0.0f, c = 1.0f, armsFrom = 0.0f, gripY = 0.0f;
@@ -381,8 +388,7 @@ Shape ShapeNow(const Wield& w, bool firstPerson) {
     }
     const int age = gSaveContext.linkAge;
     const float a = (float)DEG_TO_RAD(bend);
-    const float from = w.armsFrom[age] > 0.0f ? w.armsFrom[age] : LINK_IS_ADULT ? 200.0f : 145.0f; // GRIP_HALF
-    return { 1.0f + stretch / 100.0f, sinf(a), cosf(a), from, w.gripY[age], true };
+    return { 1.0f + stretch / 100.0f, sinf(a), cosf(a), GripHalf(w), w.gripY[age], true };
 }
 
 Vec3f Reshape(const Shape& to, const Vec3f& p, Vec3f* normal = nullptr) {
@@ -538,6 +544,7 @@ struct {
     bool loosed = false;
     Vec3f from = {}; // where it was loosed
 } sArrow;
+constexpr float kArrowAbove = 1.5f; // how far up the grip a nocked arrow passes, in halves of the fist's width
 constexpr float kArrowEase = 150.0f; // a loosed arrow is back on its true line this far on, less than a tick's flight
 
 // Beside the wood while nocked, and as it passes the bow once loosed: its trail starts from here too.
@@ -578,7 +585,8 @@ float ArrowZOf(const Wield& w) {
 }
 
 // Slides a nocked arrow, tip and tail alike, toward the palm's side until it passes beside the wood. Vanilla's lies near
-// the middle of the hand, where vanilla's thin bow only just clears it. The matrix is the hand limb's, moved to `limbAt`,
+// the middle of the hand, where vanilla's thin bow only just clears it. As his other hand first brings it to the bow,
+// vanilla's also runs through the fist, so it is slid up along the grip until it is above that. The matrix is the hand limb's, moved to `limbAt`,
 // and the arrow has already been put in his other hand, which draws first. Returns how far, in the limb's units.
 float SlideArrow(Player* player, const Wield& w, const Vec3f& limbAt) {
     const int age = gSaveContext.linkAge;
@@ -607,12 +615,17 @@ float SlideArrow(Player* player, const Wield& w, const Vec3f& limbAt) {
     at.z += limbAt.z;
     const Vec3f moved = IsFirstPerson(player) ? w.first[age] : Vec3f{};
     const float woodY = w.arrowY[age] + moved.y;
-    if (way.y <= 0.0f || at.y >= woodY) {
-        return 0.0f; // the hands are not yet apart, one behind the other
+    // Where its line passes the wood, ahead of its origin or, before it is drawn back, behind. On its way from the
+    // quiver it does not point past the bow yet, and is left where it is. It is still drawn through DrawArrowAside: the
+    // frames between two ticks need the same matrix calls in both.
+    float up = 0.0f, aside = 0.0f;
+    if (way.y > 0.5f * sqrtf(way.x * way.x + way.y * way.y + way.z * way.z)) {
+        const float ahead = (woodY - at.y) / way.y;
+        sDrawn.arrowAt = { at.x + way.x * ahead, woodY, at.z + way.z * ahead };
+        up = fmaxf(0.0f, kArrowAbove * GripHalf(w) + moved.x - sDrawn.arrowAt.x);
+        aside = fmaxf(0.0f, ArrowZOf(w) + moved.z - sDrawn.arrowAt.z);
     }
-    const float ahead = (woodY - at.y) / way.y;
-    const float aside = fmaxf(0.0f, ArrowZOf(w) + moved.z - (at.z + way.z * ahead));
-    sDrawn.arrowAt = { at.x + way.x * ahead, woodY, at.z + way.z * ahead };
+    sDrawn.arrowUp = up;
     sDrawn.arrowMoved = aside;
     if (arrow != sArrow.actor || arrow->draw != DrawArrowAside) {
         sArrow.actor = arrow;
@@ -621,7 +634,7 @@ float SlideArrow(Player* player, const Wield& w, const Vec3f& limbAt) {
     }
     sArrow.loosed = false;
     sArrow.placed = true;
-    sArrow.by = { m.xz * aside, m.yz * aside, m.zz * aside };
+    sArrow.by = { m.xx * up + m.xz * aside, m.yx * up + m.yz * aside, m.zx * up + m.zz * aside };
     sDrawn.arrows += aside > 0.0f;
     return aside;
 }
@@ -724,10 +737,10 @@ int32_t RsWieldConsole_Run(const std::vector<std::string>& args, std::vector<std
         const auto shape = [&](int name) { return w != nullptr ? ShapeOf(*w, name) : 0.0f; };
         const auto roll = [&](int name) { return w != nullptr ? RollOf(*w, name) : 0.0f; };
         Addf(lines, "op=status result=ok bow=%s loaded=%d fists=%d first_person=%d strings=%d arrows=%d "
-             "arrow_at=%.0f,%.0f,%.0f arrow_moved=%.0f roll=%.0f,%.0f,%.0f,%.0f roll_now=%.0f stretch=%.0f bend=%.0f",
+             "arrow_at=%.0f,%.0f,%.0f arrow_moved=%.0f arrow_up=%.0f roll=%.0f,%.0f,%.0f,%.0f roll_now=%.0f stretch=%.0f bend=%.0f",
              token.empty() ? "vanilla" : token.c_str(), w != nullptr, sDrawn.fists,
              sDrawn.firstPerson, sDrawn.strings, sDrawn.arrows, sDrawn.arrowAt.x, sDrawn.arrowAt.y, sDrawn.arrowAt.z,
-             sDrawn.arrowMoved, roll(kCarried), roll(kAimed), roll(kDrawn), roll(kString), sRoll,
+             sDrawn.arrowMoved, sDrawn.arrowUp, roll(kCarried), roll(kAimed), roll(kDrawn), roll(kString), sRoll,
              shape(kStretch), shape(kBend));
         return 0;
     }

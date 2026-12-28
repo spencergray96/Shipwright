@@ -21,13 +21,13 @@
 
 // The `wield` console command, and `agenttest wield` (each line an `rs_wield <line>` marker). `args[0]`:
 //   status        op=status result=ok bow=<token|vanilla> loaded=<0|1> fists=<n> first_person=<n> strings=<n>
-//                 arrows=<n> arrow_at=<x>,<y>,<z> arrow_moved=<n> roll=<carried>,<aimed>,<drawn>,<string> roll_now=<degrees>
+//                 arrows=<n> arrow_at=<x>,<y>,<z> arrow_moved=<n> arrow_up=<n> roll=<carried>,<aimed>,<drawn>,<string> roll_now=<degrees>
 //                 stretch=<percent> bend=<degrees>
 //                 `loaded` is whether the archive gave a list and a fit. The counts are draws since the item was last
 //                 chosen: the hand with the item, how many of those were in first person, the bowstring, and the
 //                 nocked arrows slid clear of the wood. They are how a run with nobody watching tells that it drew.
 //                 `arrow_at` is where the last nocked arrow passed the wood, in the hand limb's units, before it was
-//                 moved `arrow_moved` aside: what a list's `arrow` is set from. `roll` is this
+//                 moved `arrow_moved` aside and `arrow_up` up the grip: what a list's `arrow` is set from. `roll` is this
 //                 age's, as `roll` below names them, and `roll_now` what was drawn last, which eases between them
 //   bow <token>   hold that item in place of the bow and the slingshot, and save it. rc=1 error=not_found when no
 //                 mounted archive has it, and what was held stays
