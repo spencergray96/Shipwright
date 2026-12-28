@@ -11,6 +11,7 @@
 #include "objects/object_mizu_objects/object_mizu_objects.h"
 #include "objects/object_haka_door/object_haka_door.h"
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
+#include "soh/Enhancements/rs/dungeons/Dungeons.h" // sturdy-bassoon: our dungeons keep their own keys
 
 #define FLAGS ACTOR_FLAG_UPDATE_CULLING_DISABLED
 
@@ -204,7 +205,7 @@ void EnDoor_Idle(EnDoor* this, PlayState* play) {
                                    (player->stateFlags1 & PLAYER_STATE1_IN_WATER) ? 0.75f : 1.5f);
         if (this->lockTimer != 0) {
             if (GameInteractor_Should(VB_CONSUME_SMALL_KEY, true, this)) {
-                gSaveContext.inventory.dungeonKeys[gSaveContext.mapIndex]--;
+                (*RsDungeon_KeySlot())--;
                 Flags_SetSwitch(play, this->actor.params & 0x3F);
             }
             Audio_PlayActorSound2(&this->actor, NA_SE_EV_CHAIN_KEY_UNLOCK);
@@ -222,7 +223,7 @@ void EnDoor_Idle(EnDoor* this, PlayState* play) {
             if (ABS(phi_v0) < 0x3000) {
                 if (this->lockTimer != 0) {
                     if (GameInteractor_Should(VB_NOT_HAVE_SMALL_KEY,
-                                              gSaveContext.inventory.dungeonKeys[gSaveContext.mapIndex] <= 0, this)) {
+                                              *RsDungeon_KeySlot() <= 0, this)) {
                         Player* player2 = GET_PLAYER(play);
 
                         player2->naviTextId = -0x203;

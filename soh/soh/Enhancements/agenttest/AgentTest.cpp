@@ -826,7 +826,8 @@
 #include "soh/Enhancements/rs/maps/WorldMapConsole.h"
 #include "soh/Enhancements/rs/sprites/RsSpritesConsole.h"
 #include "soh/Enhancements/rs/maps/RsMinimapConsole.h"
-#include "soh/Enhancements/rs/maps/DungeonMap.h"
+#include "soh/Enhancements/rs/dungeons/DungeonMap.h"
+#include "soh/Enhancements/rs/dungeons/Dungeons.h"
 #include "soh/Enhancements/rs/swim/SwimConsole.h"
 #include "soh/Enhancements/rs/stairs/StairConsole.h"
 #include "soh/Enhancements/rs/interactions/InteractionConsole.h"
@@ -3207,10 +3208,21 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
             }
             return 1;
         }
-        SaveManager::Instance->LoadFile(static_cast<int>(fileNum));
+        // `loadsave <n> open` opens it as the file select does (Sram_OpenSave), so `entrance=` is where the file
+        // would start. The session keeps its own file number either way.
+        int32_t startsAt = -1;
+        if (args.size() >= 4 && args[3] == "open") {
+            const int32_t was = gSaveContext.fileNum;
+            gSaveContext.fileNum = static_cast<int32_t>(fileNum);
+            Sram_OpenSave();
+            gSaveContext.fileNum = was;
+            startsAt = gSaveContext.entranceIndex;
+        } else {
+            SaveManager::Instance->LoadFile(static_cast<int>(fileNum));
+        }
         char buf[128];
-        std::snprintf(buf, sizeof(buf), "loaded fileNum=%u slots=%d", fileNum,
-                      static_cast<int>(ARRAY_COUNT(gSaveContext.sceneFlags)));
+        std::snprintf(buf, sizeof(buf), "loaded fileNum=%u slots=%d entrance=0x%X", fileNum,
+                      static_cast<int>(ARRAY_COUNT(gSaveContext.sceneFlags)), startsAt);
         WriteMarker(buf);
         if (output) {
             *output += buf;
@@ -3273,7 +3285,12 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
         const std::vector<std::string> sub(args.begin() + 2, args.end());
         return ConsoleSink::RunToMarkers(RsMinimapConsole_Run, sub, "rs_minimap ", output, WriteMarker);
     }
-    // The dungeon map prototype (Varrock Sewers): `rs_dungeonmap op=...`; a bare `agenttest dungeonmap` is the status.
+    // Our dungeons (Dungeons.h): `rs_dungeon op=...`, their keys, items and flags; a bare `agenttest dungeon` is the status.
+    if (args.size() >= 2 && args[1] == "dungeon") {
+        const std::vector<std::string> sub(args.begin() + 2, args.end());
+        return ConsoleSink::RunToMarkers(RsDungeonConsole_Run, sub, "rs_dungeon ", output, WriteMarker);
+    }
+    // The map of the one Link is in: `rs_dungeonmap op=...`; a bare `agenttest dungeonmap` is the status.
     if (args.size() >= 2 && args[1] == "dungeonmap") {
         const std::vector<std::string> sub(args.begin() + 2, args.end());
         return ConsoleSink::RunToMarkers(RsDungeonMapConsole_Run, sub, "rs_dungeonmap ", output, WriteMarker);

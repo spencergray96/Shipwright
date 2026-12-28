@@ -7,3 +7,5 @@
 //   RS_GEN_WARP(map, tile, entry, room)
 //   RS_GEN_WARP_DEST(map, tile, toMap, toTile)
 
+RS_GEN_WARP(6, 1, RS_WARP_ENTRY_STEP, 0) // "To the test dungeon", level 0 at (84, 11), landing E
+RS_GEN_WARP_DEST(6, 1, 7, 1) // to "Test Dungeon"

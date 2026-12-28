@@ -11,7 +11,7 @@
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
 #include "soh/Enhancements/savestate_serialize.h"
 #include "soh/Enhancements/rs/maps/RsMinimap.h"
-#include "soh/Enhancements/rs/maps/DungeonMap.h"
+#include "soh/Enhancements/rs/dungeons/DungeonMap.h"
 
 MapData* gMapData;
 

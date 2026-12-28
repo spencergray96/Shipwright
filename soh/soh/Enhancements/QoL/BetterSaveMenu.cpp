@@ -1,4 +1,5 @@
 #include "soh/Enhancements/custom-message/CustomMessageManager.h"
+#include "soh/Enhancements/rs/dungeons/Dungeons.h" // sturdy-bassoon: our dungeons keep their own keys
 #include "soh/Enhancements/custom-message/CustomMessageTypes.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
@@ -56,7 +57,7 @@ bool IsSceneDungeon(int16_t scene) {
         case SCENE_INSIDE_GANONS_CASTLE_COLLAPSE:
             return true;
         default:
-            return false;
+            return RsDungeon_IsScene(scene);
     }
 }
 

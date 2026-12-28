@@ -192,4 +192,5 @@
 /* 0xAF */ DEFINE_SCENE(scene_314_rs_npc_line_up_scene, none, SCENE_SCENE_314_RS_NPC_LINE_UP, SDC_DEFAULT, 0, 0) // project a3140000-0314-4000-8000-000000000314 name scene_314_rs_npc_line_up
 /* 0xB0 */ DEFINE_SCENE(scene_335_rs_npc_line_up_limbs_only_scene, none, SCENE_SCENE_335_RS_NPC_LINE_UP_LIMBS_ONLY, SDC_DEFAULT, 0, 0) // project c03b1226-24d9-4017-8045-f9b674f6e1a7 name scene_335_rs_npc_line_up_limbs_only
 /* 0xB1 */ DEFINE_SCENE(varrock_sewers_scene, none, SCENE_VARROCK_SEWERS, SDC_DEFAULT, 0, 0) // project 5e3e2500-0000-4000-8000-0000000d0001 name varrock_sewers
+/* 0xB2 */ DEFINE_SCENE(test_dungeon_scene, none, SCENE_TEST_DUNGEON, SDC_DEFAULT, 0, 0) // project 5e3e2500-0000-4000-8000-0000000d0002 name test_dungeon
 // END GRID TOOL EXPORTS

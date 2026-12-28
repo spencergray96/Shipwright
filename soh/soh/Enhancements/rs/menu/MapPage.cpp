@@ -77,7 +77,7 @@
 #include <libultraship/bridge/consolevariablebridge.h>
 
 #include "soh/cvar_prefixes.h"
-#include "soh/Enhancements/rs/maps/DungeonMap.h"
+#include "soh/Enhancements/rs/dungeons/DungeonMap.h"
 #include "soh/Enhancements/rs/maps/WorldContext.h"
 #include "soh/Enhancements/rs/actors/RsVehicleMinimap.h"
 #include "soh/Enhancements/rs/maps/RsMapIcons.h"

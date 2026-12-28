@@ -1,4 +1,4 @@
-// Dungeon areas, their HUD and pause maps, and the doors between them: see DungeonMap.h.
+// Which area Link is in, and the HUD and pause maps drawn from it: see DungeonMap.h.
 #include "DungeonMap.h"
 
 #include <algorithm>
@@ -7,22 +7,18 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
-#include <nlohmann/json.hpp>
 #include <spdlog/spdlog.h>
 
 #include <libultraship/bridge/consolevariablebridge.h>
 #include <ship/Context.h>
 #include <ship/debug/Console.h>
 
-#include "RsMinimap.h"
+#include "Dungeons.h"
 #include "soh/Enhancements/console/ConsoleSink.h"
 #include "soh/Enhancements/cosmetics/cosmeticsTypes.h"
-#include "soh/Enhancements/game-interactor/GameInteractor.h"
-#include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
+#include "soh/Enhancements/rs/maps/RsMinimap.h"
 #include "soh/Enhancements/rs/menu/RsMenu.h"
 #include "soh/Enhancements/rs/menu/RsMenuRaw.h"
-#include "soh/SaveManager.h"
-#include "soh/ShipInit.hpp"
 #include "soh/cvar_prefixes.h"
 #include "soh/frame_interpolation.h"
 
@@ -39,136 +35,16 @@ float OTRGetDimensionFromRightEdge(float v);
 
 namespace {
 
-// --- the data -------------------------------------------------------------------------------------------------------
-// One JSON document (dungeonMap.ts, dungeonMapLines), read by one parser from either place: compiled in, or the live
-// file `dungeonmap reload` reads.
-struct Area {
-    std::string id;   // what a save file keeps
-    std::string name; // what the player reads
-    int32_t floor;
-    int32_t x0, y0, x1, y1; // bounds, tiles
-};
-struct Rect {
-    int32_t area, x0, y0, x1, y1;
-};
-struct Half {
-    int32_t area, x, y, shape;
-};
-struct Cut {
-    int32_t a, b; // the areas on the low and the high side
-    int32_t floor;
-    int32_t vertical; // 1: a line of constant x
-    int32_t at, from, to;
-    int32_t door;
-    int32_t doorX, doorZ; // scene units
-};
-struct Floor {
-    std::string label; // "B1"
-    float y;           // its floor's height, scene units
-    std::vector<uint8_t> tileArea; // area + 1, row 0 south
-};
-struct Dungeon {
-    std::string title;
-    int32_t width = 0, depth = 0;
-    float unitsPerTile = 40.0f;
-    std::vector<Floor> floors; // bottom first
-    std::vector<Area> areas;
-    std::vector<Rect> rects, walls;
-    std::vector<Half> halves;
-    std::vector<Cut> cuts;
-};
-namespace Sewers {
-#include "dungeons/varrock_sewers.inc"
-}
+using Area = RsDungeonArea;
+using Rect = RsDungeonRect;
+using Half = RsDungeonHalf;
+using Cut = RsDungeonCut;
 
-// One dungeon today. A second is a second .inc and a table here.
-constexpr int32_t kScene = SCENE_VARROCK_SEWERS;
-constexpr const char* kSlug = "varrock_sewers";
-constexpr int32_t kMaxAreas = 32; // visited is a u32
+// The dungeon the state below belongs to: the one Link is in, or was in last.
+RsDungeon* sDungeon = nullptr;
 
-// Every index is checked here, so nothing that draws has to.
-std::unique_ptr<Dungeon> Parse(const std::string& text, std::string* error) {
-    auto d = std::make_unique<Dungeon>();
-    try {
-        const nlohmann::json j = nlohmann::json::parse(text);
-        auto need = [](bool ok, const char* what) {
-            if (!ok) {
-                throw std::runtime_error(what);
-            }
-        };
-        need(j.at("slug").get<std::string>() == kSlug, "another dungeon's file");
-        d->title = j.at("title").get<std::string>();
-        d->width = j.at("width").get<int32_t>();
-        d->depth = j.at("depth").get<int32_t>();
-        d->unitsPerTile = j.at("unitsPerTile").get<float>();
-        need(d->width > 0 && d->width <= 255 && d->depth > 0 && d->depth <= 255 && d->unitsPerTile > 0, "bad size");
-        const auto& tiles = j.at("tiles");
-        const auto& floors = j.at("floors");
-        const auto& areas = j.at("areas");
-        need(!floors.empty() && floors.size() <= 8 && !areas.empty() && areas.size() <= kMaxAreas, "too many or no floors or areas");
-        need(tiles.size() == floors.size() * d->depth, "tile rows");
-        for (size_t f = 0; f < floors.size(); f++) {
-            Floor floor = { floors[f].at("label").get<std::string>(), floors[f].at("y").get<float>(), {} };
-            need(f == 0 || floor.y > d->floors[f - 1].y, "floors out of order");
-            for (int32_t y = 0; y < d->depth; y++) {
-                const std::string row = tiles[f * d->depth + y].get<std::string>();
-                need((int32_t)row.size() == d->width, "a tile row's length");
-                for (const char c : row) {
-                    need(c == '.' || (c > '0' && c <= '0' + (int32_t)areas.size()), "a tile's area");
-                    floor.tileArea.push_back(c == '.' ? 0 : (uint8_t)(c - '0'));
-                }
-            }
-            d->floors.push_back(std::move(floor));
-        }
-        for (const auto& a : areas) {
-            const auto box = a.at("box").get<std::vector<int32_t>>();
-            need(box.size() == 4 && box[0] < box[2] && box[1] < box[3], "an area's box");
-            const int32_t floor = a.at("floor").get<int32_t>();
-            need(floor >= 0 && floor < (int32_t)floors.size(), "an area's floor");
-            d->areas.push_back({ a.at("id").get<std::string>(), a.at("name").get<std::string>(), floor, box[0], box[1], box[2], box[3] });
-        }
-        auto rows = [&](const char* key, size_t n, auto&& each) {
-            for (const auto& r : j.at(key)) {
-                const auto v = r.get<std::vector<int32_t>>();
-                need(v.size() == n && v[0] >= 0 && v[0] < (int32_t)areas.size(), key);
-                each(v);
-            }
-        };
-        rows("rects", 5, [&](const auto& v) { d->rects.push_back({ v[0], v[1], v[2], v[3], v[4] }); });
-        rows("walls", 5, [&](const auto& v) { d->walls.push_back({ v[0], v[1], v[2], v[3], v[4] }); });
-        rows("halves", 4, [&](const auto& v) { d->halves.push_back({ v[0], v[1], v[2], v[3] }); });
-        rows("cuts", 10, [&](const auto& v) {
-            need(v[1] >= 0 && v[1] < (int32_t)areas.size() && v[2] >= 0 && v[2] < (int32_t)floors.size(), "cuts");
-            d->cuts.push_back({ v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9] });
-        });
-    } catch (const std::exception& e) {
-        *error = e.what();
-        return nullptr;
-    }
-    return d;
-}
-
-// The map in use. Never null. A replaced one is never freed: the save thread may be reading it, and only a developer's
-// reload replaces one.
-const Dungeon* sMap = nullptr;
-
-const Dungeon& Map() {
-    if (sMap == nullptr) {
-        std::string text, error;
-        for (const char* line : Sewers::kLines) {
-            text += line;
-            text += '\n';
-        }
-        sMap = Parse(text, &error).release();
-        if (sMap == nullptr) {
-            SPDLOG_CRITICAL("DungeonMap: the compiled-in map does not read: {}", error);
-            Dungeon* empty = new Dungeon();
-            empty->width = empty->depth = 1;
-            empty->floors.push_back({ "", 0.0f, { 0 } });
-            sMap = empty;
-        }
-    }
-    return *sMap;
+const RsDungeonLayout& Map() {
+    return *sDungeon->layout;
 }
 int32_t AreaCount() {
     return (int32_t)Map().areas.size();
@@ -207,15 +83,14 @@ int32_t sArea = -1;
 int32_t sFloor = 0;       // the floor of sArea
 int32_t sEntryFloor = 0;
 int32_t sViewFloor = -1;  // the pause page's floor; -1 follows Link
-int32_t sPlay = -1;        // the scene the state belongs to; -1 after a load
-uint32_t sVisited = 0;     // the loaded save file's, bit = area index: the save section below
+const PlayState* sPlay = nullptr; // the scene load the state belongs to
+uint32_t sPlayFrames = 0;
 float sEntryX = 0, sEntryZ = 0;
 s16 sEntryYaw = 0;
 int32_t sChanges = 0;
 int32_t sWords = 0;
 bool sDrawn = false;
 float sLinkAngle = 0.0f, sEntryAngle = 0.0f;
-TransitionActorEntry sDoors[64];
 
 struct P {
     float x, y;
@@ -223,12 +98,12 @@ struct P {
 
 // Scene units -> tiles, y north. The export mirrors x and recentres (geometry.ts, gridWorldToScene).
 P ToTile(float x, float z) {
-    const Dungeon& m = Map();
+    const RsDungeonLayout& m = Map();
     return { m.width / 2.0f - x / m.unitsPerTile, z / m.unitsPerTile + m.depth / 2.0f };
 }
 
 int32_t AreaAt(float x, float z, int32_t floor) {
-    const Dungeon& m = Map();
+    const RsDungeonLayout& m = Map();
     const P p = ToTile(x, z);
     const int32_t tx = (int32_t)std::floor(p.x), ty = (int32_t)std::floor(p.y);
     if (tx < 0 || ty < 0 || tx >= m.width || ty >= m.depth) {
@@ -248,11 +123,12 @@ int32_t FloorAt(float y, int32_t was) {
     return f;
 }
 
-// A bit per floor with a visited area.
+// A bit per floor the pause page can show: one with a visited area, or every one once the Map item is held.
 uint32_t VisitedFloors() {
     uint32_t floors = 0;
+    const bool map = sDungeon->items >> DUNGEON_MAP & 1;
     for (int32_t a = 0; a < AreaCount(); a++) {
-        if (sVisited >> a & 1) {
+        if (map || (sDungeon->visited >> a & 1)) {
             floors |= 1u << Map().areas[a].floor;
         }
     }
@@ -264,11 +140,17 @@ void PollLiveFile();
 void Track(PlayState* play) {
     const Player* player = GET_PLAYER(play);
     const float x = player->actor.world.pos.x, z = player->actor.world.pos.z;
-    if (sPlay != play->sceneNum) {
-        sPlay = play->sceneNum;
+    // A fresh load, even of the same scene: the area is worked out again and the red arrow starts at the spawn. A new
+    // PlayState may land at the old one's address, so its own clock running backwards tells too.
+    RsDungeon* dungeon = RsDungeon_Current();
+    if (sDungeon != dungeon || sPlay != play || play->state.frames < sPlayFrames) {
+        sDungeon = dungeon;
         sArea = -1;
-        sFloor = 0;
+        sFloor = sEntryFloor = 0;
+        sViewFloor = -1;
     }
+    sPlay = play;
+    sPlayFrames = play->state.frames;
     PollLiveFile();
     const int32_t floor = FloorAt(player->actor.world.pos.y, sArea < 0 ? 0 : sFloor);
     const int32_t here = AreaAt(x, z, floor);
@@ -276,7 +158,7 @@ void Track(PlayState* play) {
         return;
     }
     if (here == sArea) {
-        sVisited |= 1u << here; // a file loaded under him starts from its own areas, and he is standing in this one
+        sDungeon->visited |= 1u << here; // a file loaded under him starts from its own areas, and he is standing in this one
         return;
     }
     if (sArea >= 0) {
@@ -290,7 +172,7 @@ void Track(PlayState* play) {
     }
     sArea = here;
     sFloor = sEntryFloor = floor;
-    sVisited |= 1u << here;
+    sDungeon->visited |= 1u << here;
     sEntryX = x;
     sEntryZ = z;
     sEntryYaw = player->actor.shape.rot.y;
@@ -441,7 +323,7 @@ uint32_t VisitedOn(int32_t floor) {
     uint32_t bits = 0;
     for (int32_t a = 0; a < AreaCount(); a++) {
         if (Map().areas[a].floor == floor) {
-            bits |= sVisited & 1u << a;
+            bits |= sDungeon->visited & 1u << a;
         }
     }
     return bits;
@@ -468,6 +350,14 @@ void PaintFloor(Painter& p, int32_t floor, uint32_t frame, float px, float alpha
     for (int32_t a = 0; a < AreaCount(); a++) {
         if (shown >> a & 1) {
             p.Walls(a, 0.5f / px);
+        }
+    }
+    if (sDungeon->items >> DUNGEON_MAP & 1) { // the Map item: the rest of the floor, faint
+        p.Colour(line, alpha * 0.35f);
+        for (int32_t a = 0; a < AreaCount(); a++) {
+            if (!(shown >> a & 1) && Map().areas[a].floor == floor) {
+                p.Walls(a, 0.5f / px);
+            }
         }
     }
     p.Colour(kDoor, alpha);
@@ -535,7 +425,7 @@ P Centre(float left, float top, float w, float h) {
 } // namespace
 
 extern "C" bool RsDungeonMap_Handles(PlayState* play) {
-    return play != nullptr && play->sceneNum == kScene;
+    return play != nullptr && RsDungeon_IsScene(play->sceneNum);
 }
 
 // File-static, not in the anonymous namespace: OPEN_DISPS (RsMinimap.cpp says why).
@@ -547,7 +437,8 @@ extern "C" void RsDungeonMap_Draw(PlayState* play, bool visible) {
 
     const RsDungeonMapStyle style = Style();
     const float alpha = (float)(uint8_t)play->interfaceCtx.minimapAlpha;
-    const bool show = visible && alpha > 0 && sArea >= 0;
+    const bool held = !Map().needsMapItem || (sDungeon->items >> DUNGEON_MAP & 1);
+    const bool show = visible && held && alpha > 0 && sArea >= 0;
     const bool mirror = CVarGetInteger(CVAR_ENHANCEMENT("MirroredWorld"), 0) != 0;
     const Player* player = GET_PLAYER(play);
     const P link = ToTile(player->actor.world.pos.x, player->actor.world.pos.z);
@@ -577,7 +468,7 @@ extern "C" void RsDungeonMap_Draw(PlayState* play, bool visible) {
 
     // Keyed by area and style, so a change of either jumps instead of sliding across for one tick.
     static const char sKey = 0;
-    FrameInterpolation_RecordOpenChild(&sKey, style == RS_DUNGEON_MAP_ROOM ? sArea + 1 : 1000 + style * 10 + sFloor);
+    FrameInterpolation_RecordOpenChild(&sKey, sDungeon->scene * 10000 + (style == RS_DUNGEON_MAP_ROOM ? sArea + 1 : 1000 + style * 10 + sFloor));
     Matrix_Translate(at.x, at.y, 0.0f, MTXMODE_NEW);
     Matrix_Scale(flip * scale / kFix, scale / kFix, 1.0f, MTXMODE_APPLY);
     Matrix_Translate(-mid.x * kFix, -mid.y * kFix, 0.0f, MTXMODE_APPLY);
@@ -705,7 +596,7 @@ void RsDungeonMap_DrawPage(PlayState* play, float x0, float y0, float x1, float 
     if (!RsMenu_BeginRawDraw(&gfxCtx, &dl)) {
         return;
     }
-    const Dungeon& m = Map();
+    const RsDungeonLayout& m = Map();
     const int32_t view = ViewFloor();
     const PageBox box = PageLayout(x0, y0, x1, y1);
     const float scale = box.scale;
@@ -745,32 +636,24 @@ namespace {
 // --- the live file ---------------------------------------------------------------------------------------------------
 // dungeon-maps/<slug>.json beside the exe, written by gen-dungeon-map.ts --live. Never read until `dungeonmap reload`,
 // so a leftover one cannot hide what a build compiled in; from then on a newer one is picked up within a second.
+// It is one dungeon's at a time: the one the command was typed in.
 std::filesystem::file_time_type sLiveTime;
-bool sLive = false;
+const RsDungeon* sLive = nullptr;
 
 std::filesystem::path LivePath() {
-    return std::filesystem::path(Ship::Context::GetPathRelativeToAppDirectory("dungeon-maps")) / (std::string(kSlug) + ".json");
+    return std::filesystem::path(Ship::Context::GetPathRelativeToAppDirectory("dungeon-maps")) / (sDungeon->slug + ".json");
 }
 
-// Puts `next` in use. Visited areas and Link's own are carried by id, so a rename or a new order loses nothing.
-void Use(const Dungeon* next) {
-    const Dungeon* old = &Map();
-    auto carry = [&](int32_t area) {
-        for (size_t i = 0; area >= 0 && i < next->areas.size(); i++) {
-            if (next->areas[i].id == old->areas[area].id) {
-                return (int32_t)i;
-            }
+// Puts `next` in use. Link's own area is carried by id, as the visited ones are.
+void Use(const RsDungeonLayout* next) {
+    const std::string was = sArea >= 0 ? Map().areas[sArea].id : "";
+    RsDungeon_SetLayout(*sDungeon, next);
+    sArea = -1;
+    for (size_t i = 0; i < next->areas.size(); i++) {
+        if (next->areas[i].id == was) {
+            sArea = (int32_t)i;
         }
-        return -1;
-    };
-    uint32_t visited = 0;
-    for (int32_t a = 0; a < AreaCount(); a++) {
-        const int32_t to = sVisited >> a & 1 ? carry(a) : -1;
-        visited |= to >= 0 ? 1u << to : 0;
     }
-    sArea = carry(sArea);
-    sVisited = visited;
-    sMap = next;
     sFloor = sArea >= 0 ? next->areas[sArea].floor : 0;
     sEntryFloor = std::min(sEntryFloor, (int32_t)next->floors.size() - 1);
     sViewFloor = -1;
@@ -787,7 +670,7 @@ bool ReadLive(std::string* error) {
     }
     sLiveTime = time;
     const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    std::unique_ptr<Dungeon> next = Parse(text, error);
+    std::unique_ptr<RsDungeonLayout> next = RsDungeonLayout_Parse(sDungeon->slug, text, error);
     if (next == nullptr) {
         return false;
     }
@@ -797,7 +680,7 @@ bool ReadLive(std::string* error) {
 
 void PollLiveFile() {
     static int32_t sWait = 0;
-    if (!sLive || ++sWait < 20) {
+    if (sLive != sDungeon || ++sWait < 20) {
         return;
     }
     sWait = 0;
@@ -818,7 +701,10 @@ void PollLiveFile() {
 int32_t RsDungeonMapConsole_Run(const std::vector<std::string>& args, std::vector<std::string>& lines) {
     const std::string sub = args.empty() ? "status" : args[0];
     char buf[480];
-    int32_t rc = 0;
+    if (!RsDungeonMap_Handles(gPlayState) || sDungeon != RsDungeon_Current()) { // or not drawn there yet
+        lines.push_back("op=" + sub + " result=error error=not_in_a_dungeon");
+        return 1;
+    }
     if (sub == "style") {
         int32_t want = -1;
         for (int32_t i = 0; i < RS_DUNGEON_MAP_STYLES; i++) {
@@ -833,139 +719,53 @@ int32_t RsDungeonMapConsole_Run(const std::vector<std::string>& args, std::vecto
         CVarSetInteger(CVAR_RS_DUNGEON_MAP_STYLE, want);
         CVarSave();
     } else if (sub == "reveal") {
-        sVisited = (uint32_t)((1ull << AreaCount()) - 1);
+        sDungeon->visited = (uint32_t)((1ull << AreaCount()) - 1);
     } else if (sub == "fog") {
-        sVisited = sArea >= 0 ? 1u << sArea : 0;
+        sDungeon->visited = sArea >= 0 ? 1u << sArea : 0;
     } else if (sub == "areas") {
         for (int32_t a = 0; a < AreaCount(); a++) {
             std::snprintf(buf, sizeof(buf), "op=area index=%d id=%s floor=%s visited=%d here=%d name=\"%s\"", a,
                           Map().areas[a].id.c_str(), Map().floors[Map().areas[a].floor].label.c_str(),
-                          (int)(sVisited >> a & 1), a == sArea ? 1 : 0, Map().areas[a].name.c_str());
+                          (int)(sDungeon->visited >> a & 1), a == sArea ? 1 : 0, Map().areas[a].name.c_str());
             lines.push_back(buf);
         }
         return 0;
     } else if (sub == "reload") {
         std::string error;
         if (args.size() >= 2 && args[1] == "compiled") {
-            sLive = false;
-            const Dungeon* old = &Map();
-            sMap = nullptr;
-            const Dungeon* compiled = &Map();
-            sMap = old;
-            Use(compiled);
+            sLive = nullptr;
+            std::unique_ptr<RsDungeonLayout> compiled = RsDungeon_CompiledLayout(*sDungeon);
+            if (compiled != nullptr) {
+                Use(compiled.release());
+            }
         } else if (ReadLive(&error)) {
-            sLive = true;
+            sLive = sDungeon;
         } else {
-            lines.push_back("op=reload result=error error=\"" + error + "\" want=" + kSlug + ".json in dungeon-maps, by gen-dungeon-map.ts --live");
+            lines.push_back("op=reload result=error error=\"" + error + "\" want=" + sDungeon->slug + ".json in dungeon-maps, by gen-dungeon-map.ts --live");
             return 1;
         }
     } else if (sub != "status") {
         lines.push_back("usage: dungeonmap [status] | areas | style room|floor|round | reveal | fog | reload [compiled]");
         return 1;
     }
-    const bool on = RsDungeonMap_Handles(gPlayState);
-    P t = {};
-    if (on) {
-        const Player* player = GET_PLAYER(gPlayState);
-        t = ToTile(player->actor.world.pos.x, player->actor.world.pos.z);
-    }
+    const Player* player = GET_PLAYER(gPlayState);
+    const P t = ToTile(player->actor.world.pos.x, player->actor.world.pos.z);
     std::snprintf(buf, sizeof(buf),
-                  "op=status handled=%d drawn=%d style=%s area=%d name=\"%s\" visited=0x%X changes=%d tile=%.2f,%.2f "
+                  "op=status dungeon=%s drawn=%d style=%s area=%d name=\"%s\" visited=0x%X changes=%d tile=%.2f,%.2f "
                   "entry=%.0f,%.0f words=%d doors=%d floor=%s entry_floor=%s view=%s floors_visited=0x%X source=%s",
-                  on ? 1 : 0, on && sDrawn ? 1 : 0, StyleName(Style()), sArea, sArea >= 0 ? Map().areas[sArea].name.c_str() : "",
-                  sVisited, sChanges, t.x, t.y, sEntryX, sEntryZ, sWords, on ? gPlayState->transiActorCtx.numActors : 0,
+                  sDungeon->slug.c_str(), sDrawn ? 1 : 0, StyleName(Style()), sArea, sArea >= 0 ? Map().areas[sArea].name.c_str() : "",
+                  sDungeon->visited, sChanges, t.x, t.y, sEntryX, sEntryZ, sWords, gPlayState->transiActorCtx.numActors,
                   Map().floors[sFloor].label.c_str(), Map().floors[sEntryFloor].label.c_str(),
-                  Map().floors[ViewFloor()].label.c_str(), VisitedFloors(), sLive ? "live" : "compiled");
+                  Map().floors[ViewFloor()].label.c_str(), VisitedFloors(), sLive == sDungeon ? "live" : "compiled");
     lines.push_back(buf);
-    return rc;
+    return 0;
 }
 
 namespace {
 
-// Before the room spawns its transition actors, hand it the doors. The hook runs twice a load (InitScene, then
-// InitRoom once they are up); the list must not be rebuilt the second time, since a spawned door negates its id.
-void OnSceneCommands(int16_t scene) {
-    if (scene != kScene || gPlayState == nullptr || gPlayState->transiActorCtx.numActors != 0) {
-        return;
-    }
-    sPlay = -1; // a fresh load: the area is worked out again and the red arrow starts at the spawn
-    int32_t n = 0;
-    for (const Cut& c : Map().cuts) {
-        if (!c.door || n >= (int32_t)ARRAY_COUNT(sDoors)) {
-            continue;
-        }
-        TransitionActorEntry& e = sDoors[n++];
-        e = {};
-        e.sides[0].room = e.sides[1].room = 0;
-        e.sides[0].effects = e.sides[1].effects = -1; // no camera of its own
-        e.id = ACTOR_DOOR_SHUTTER;
-        e.pos = { (s16)c.doorX, (s16)Map().floors[c.floor].y, (s16)c.doorZ };
-        e.rotY = c.vertical ? 0x4000 : 0;
-        e.params = 0x3F; // SHUTTER, no switch flag
-    }
-    gPlayState->transiActorCtx.list = sDoors;
-    gPlayState->transiActorCtx.numActors = (u8)n;
-}
-
-// --- the save section ------------------------------------------------------------------------------------------------
-//
-// JSON shape, version 1, one key a dungeon:
-//   "rsDungeonMaps": { "varrockSewers": ["hall", "ring"] }
-//
-// The areas' IDS (dungeons/<name>.json), not the bits: an index moves whenever an area is added, and a name may change.
-// It is written when the game saves, like the rest of the file, and never on its own.
-constexpr const char* kSaveKey = "varrockSewers";
-
-// Every new game, and the top of every LoadFile: one file's areas cannot leak into the next.
-void DungeonMapsInitFile(bool isDebug) {
-    sVisited = 0;
-}
-
-void SaveDungeonMaps(SaveContext* saveContext, int sectionID, bool fullSave) {
-    const uint32_t visited = sVisited;
-    const std::vector<Area>& areas = Map().areas;
-    std::vector<std::string> names;
-    for (size_t a = 0; a < areas.size(); a++) {
-        if (visited >> a & 1) {
-            names.push_back(areas[a].id);
-        }
-    }
-    SaveManager::Instance->SaveData(kSaveKey, names);
-}
-
-void LoadDungeonMapsV1() {
-    std::vector<std::string> names;
-    SaveManager::Instance->LoadData(kSaveKey, names);
-    for (const std::string& name : names) {
-        int32_t a = 0;
-        while (a < AreaCount() && name != Map().areas[a].id) {
-            a++;
-        }
-        if (a < AreaCount()) {
-            sVisited |= 1u << a;
-        } else {
-            SPDLOG_WARN("DungeonMap: the save names an area this build does not have: {}", name);
-        }
-    }
-}
-
-void RegisterDungeonMap() {
-    COND_HOOK(AfterSceneCommands, true, OnSceneCommands);
-    // As RsPrefs.cpp: ShipInit re-runs, and AddSaveFunction asserts on a duplicate name.
-    static bool registered = false;
-    if (registered) {
-        return;
-    }
-    registered = true;
-    SaveManager::Instance->AddInitFunction(DungeonMapsInitFile);
-    SaveManager::Instance->AddSaveFunction("rsDungeonMaps", 1, SaveDungeonMaps, true, SECTION_PARENT_NONE);
-    SaveManager::Instance->AddLoadFunction("rsDungeonMaps", 1, LoadDungeonMapsV1);
-}
-RegisterShipInitFunc dungeonMapInitFunc(RegisterDungeonMap);
-
 const ConsoleSink::Command dungeonMapCommand(
     "dungeonmap", RsDungeonMapConsole_Run,
-    "The dungeon map (Varrock Sewers prototype): status | areas | style room|floor|round | reveal | fog | reload.",
+    "The map of the dungeon Link is in: status | areas | style room|floor|round | reveal | fog | reload.",
     { { "status|areas|style|reveal|fog|reload", Ship::ArgumentType::TEXT, true },
       { "argument", Ship::ArgumentType::TEXT, true } });
 
