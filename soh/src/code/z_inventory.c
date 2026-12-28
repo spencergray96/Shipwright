@@ -199,6 +199,11 @@ void* gItemIcons[] = {
     "", // ITEM_CUSTOM
     // Start custom items
     gRocsFeatherTex,
+    // ITEM_GEAR_FIRST to ITEM_GEAR_LAST: the stand-in where RsGear_DrawIcon has no icon
+    gItemIconBowTex, gItemIconBowTex, gItemIconBowTex, gItemIconBowTex,
+    gItemIconBowTex, gItemIconBowTex, gItemIconBowTex, gItemIconBowTex,
+    gItemIconBowTex, gItemIconBowTex, gItemIconBowTex, gItemIconBowTex,
+    gItemIconBowTex, gItemIconBowTex, gItemIconBowTex, gItemIconBowTex,
 };
 
 // Used to map item IDs to inventory slots

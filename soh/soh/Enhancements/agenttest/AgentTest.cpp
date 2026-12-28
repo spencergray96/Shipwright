@@ -625,9 +625,12 @@
  *   agenttest minimap [status]|icons|mode north|rotate|radius <tiles>|default|filter bilerp|point|snap on|off
  *                                          the round HUD minimap in RS scenes (sturdy-bassoon#306): one
  *                                          `rs_minimap op=...` marker a line, as RsMinimapConsole.h lists
- *   agenttest wield [status]|bow <token>|bow vanilla|roll <name> <degrees>|roll list|
+ *   agenttest gear [list]|give <token>|take <token>|equip <token> [cleft|cdown|cright]|unequip <token>
+ *                                          RS weapons that are items of their own (sturdy-bassoon#340): one
+ *                                          `rs_gear ...` marker a line, as RsGearConsole.h lists
+ *   agenttest wield [status]|roll <name> <degrees>|roll list|
  *             stretch <percent>|bend <degrees>|arrow <units>
- *                                          an RS item in Link's hand (sturdy-bassoon#340): one `rs_wield op=...`
+ *                                          how that gear is drawn (sturdy-bassoon#340): one `rs_wield op=...`
  *                                          marker, as RsWield.h lists. status counts the draws
  *   agenttest region get|set <uk|us>|toggle|expand <text...>|overlay [on|off]
  *                                          the save file's FLOOR CONVENTION (sturdy-bassoon#94), which
@@ -834,6 +837,7 @@
 #include "soh/Enhancements/rs/stairs/StairConsole.h"
 #include "soh/Enhancements/rs/interactions/InteractionConsole.h"
 #include "soh/Enhancements/rs/warps/WarpConsole.h"
+#include "soh/Enhancements/rs/equipment/RsGearConsole.h"
 #include "soh/Enhancements/rs/equipment/RsWield.h"
 #include "soh/Enhancements/rs/menu/MenuConsole.h"
 #include "soh/Enhancements/rs/menu/RsMenu.h"
@@ -3260,7 +3264,12 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
         const std::vector<std::string> sub(args.begin() + 2, args.end());
         return ConsoleSink::RunToMarkers(RsRegionConsole_Run, sub, "rs_region ", output, WriteMarker);
     }
-    // An RS item in Link's hand (sturdy-bassoon#340). `>= 2`, so a bare `agenttest wield` is the status read.
+    // RS gear (sturdy-bassoon#340): what he owns and which button, then how it is drawn. `>= 2`, so a bare
+    // `agenttest gear` is the list and a bare `agenttest wield` the status read.
+    if (args.size() >= 2 && args[1] == "gear") {
+        const std::vector<std::string> sub(args.begin() + 2, args.end());
+        return ConsoleSink::RunToMarkers(RsGearConsole_Run, sub, "rs_gear ", output, WriteMarker);
+    }
     if (args.size() >= 2 && args[1] == "wield") {
         const std::vector<std::string> sub(args.begin() + 2, args.end());
         return ConsoleSink::RunToMarkers(RsWieldConsole_Run, sub, "rs_wield ", output, WriteMarker);
@@ -3434,7 +3443,8 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
               "force <id>|reset <id>|debugwipe | "
               "npc list|dump <id>|resolve <id>|actors|badcheck | "
               "region get|set <uk|us>|toggle|expand <text...>|overlay [on|off] | "
-              "wield [status]|bow <token>|bow vanilla|roll carried|aimed|drawn|string <degrees>|roll list|stretch <percent>|bend <degrees>|arrow <units> | "
+              "gear [list]|give <token>|take <token>|equip <token> [cleft|cdown|cright]|unequip <token> | "
+              "wield [status]|roll carried|aimed|drawn|string <degrees>|roll list|stretch <percent>|bend <degrees>|arrow <units> | "
               "worldctx get|set <unset|solo|0xNN>|pick <map>|scenes <map> | "
               "worldmap [status]|storey ground|all|current|below|debug off|whole|link|block <w> <h>|pixel <x> <z> | "
               "rssprite [status]|info <token>|show <token> <x> <y> [<w> [<h>]]|layout|filter bilerp|point|"
@@ -3565,6 +3575,7 @@ questpred                evaluate one predicate, negate 0 or 1
 quest =quest             the quest command's options
 npc =npc                 the npc command's options
 region =region          the region command's options
+gear =gear              the gear command's options
 wield =wield            the wield command's options
 worldctx =worldctx       the worldctx command's options
 worldmap =worldmap       the world map image: size, storey, Link's pixel
@@ -3634,7 +3645,8 @@ void RegisterAgentTest() {
               "force <id>|reset <id>|debugwipe | "
               "npc list|dump <id>|resolve <id>|actors|badcheck | "
               "region get|set <uk|us>|toggle|expand <text...>|overlay [on|off] | "
-              "wield [status]|bow <token>|bow vanilla|roll carried|aimed|drawn|string <degrees>|roll list|stretch <percent>|bend <degrees>|arrow <units> | "
+              "gear [list]|give <token>|take <token>|equip <token> [cleft|cdown|cright]|unequip <token> | "
+              "wield [status]|roll carried|aimed|drawn|string <degrees>|roll list|stretch <percent>|bend <degrees>|arrow <units> | "
               "worldctx get|set <unset|solo|0xNN>|pick <map>|scenes <map> | "
               "worldmap [status]|storey ground|all|current|below|debug off|whole|link|block <w> <h>|pixel <x> <z> | "
               "rssprite [status]|info <token>|show <token> <x> <y> [<w> [<h>]]|layout|filter bilerp|point|"

@@ -1,6 +1,7 @@
 // RsWield.cpp - an RS item in Link's hand (sturdy-bassoon#340). RsWield.h says how it is drawn and where it comes from.
 
 #include "RsWield.h"
+#include "RsGear.h"
 
 #include <algorithm>
 #include <cmath>
@@ -11,7 +12,6 @@
 #include <vector>
 
 #include <fast/resource/type/DisplayList.h>
-#include <libultraship/bridge/consolevariablebridge.h>
 #include <ship/Context.h>
 #include <ship/resource/ResourceManager.h>
 #include <ship/resource/archive/ArchiveManager.h>
@@ -24,7 +24,6 @@
 #include "soh/frame_interpolation.h"
 #include "soh/ResourceManagerHelpers.h"
 #include "soh/ShipInit.hpp"
-#include "soh/cvar_prefixes.h"
 
 extern "C" {
 #include "z64.h"
@@ -242,15 +241,14 @@ const Wield* WieldOf(const std::string& token) {
     return found->second->Ready() ? found->second.get() : nullptr;
 }
 
-// What this player holds in place of the bow or slingshot, or null: another item, another player, or vanilla's.
+// The gear bow in this player's hand, or null: another item, another player, or no archive for it.
 const Wield* HeldBow(Player* player, PlayState* play) {
     if (player != GET_PLAYER(play) || (player->rightHandType != PLAYER_MODELTYPE_RH_BOW_SLINGSHOT &&
                                        player->rightHandType != PLAYER_MODELTYPE_RH_BOW_SLINGSHOT_2)) {
         return nullptr;
     }
-    const char* token = CVarGetString(CVAR_RS_WIELD_BOW, "");
-    const Wield* w = token[0] != '\0' ? WieldOf(token) : nullptr;
-    return w;
+    const RsGearDef* gear = RsGear_HeldBy(player);
+    return gear != nullptr ? WieldOf(gear->token) : nullptr;
 }
 
 bool IsFirstPerson(const Player* player) {
@@ -710,7 +708,7 @@ void RegisterWield() {
     }
     sRegistered = true;
     // By filter, which runs after every hook registered by id: SoH's customequipment.cpp answers the same one for a
-    // pack's own bow, and the RS item has to win whichever registered first.
+    // pack's own bow, and the gear in his hand has to win whichever registered first.
     GameInteractor::Instance->RegisterGameHookForFilter<GameInteractor::OnVanillaBehavior>(
         [](GIVanillaBehavior flag, bool*, va_list) { return flag == VB_PLAYER_OVERRIDE_LIMB_DRAW; },
         [](GIVanillaBehavior, bool*, va_list original) {
@@ -739,13 +737,14 @@ RegisterShipInitFunc wieldInit(RegisterWield);
 int32_t RsWieldConsole_Run(const std::vector<std::string>& args, std::vector<std::string>& lines) {
     const std::string sub = args.empty() ? "status" : args[0];
     if (sub == "status") {
-        const std::string token = CVarGetString(CVAR_RS_WIELD_BOW, "");
-        const Wield* w = token.empty() ? nullptr : WieldOf(token);
+        Player* player = gPlayState != nullptr ? GET_PLAYER(gPlayState) : nullptr;
+        const RsGearDef* gear = player != nullptr ? RsGear_HeldBy(player) : nullptr;
+        const Wield* w = gear != nullptr ? WieldOf(gear->token) : nullptr;
         const auto shape = [&](int name) { return w != nullptr ? ShapeOf(*w, name) : 0.0f; };
         const auto roll = [&](int name) { return w != nullptr ? RollOf(*w, name) : 0.0f; };
-        Addf(lines, "op=status result=ok bow=%s loaded=%d fists=%d first_person=%d strings=%d arrows=%d "
+        Addf(lines, "op=status result=ok held=%s loaded=%d fists=%d first_person=%d strings=%d arrows=%d "
              "arrow_at=%.0f,%.0f,%.0f arrow_moved=%.0f arrow_up=%.0f roll=%.0f,%.0f,%.0f,%.0f roll_now=%.0f stretch=%.0f bend=%.0f",
-             token.empty() ? "vanilla" : token.c_str(), w != nullptr, sDrawn.fists,
+             gear != nullptr ? gear->token : "none", w != nullptr, sDrawn.fists,
              sDrawn.firstPerson, sDrawn.strings, sDrawn.arrows, sDrawn.arrowAt.x, sDrawn.arrowAt.y, sDrawn.arrowAt.z,
              sDrawn.arrowMoved, sDrawn.arrowUp, roll(kCarried), roll(kAimed), roll(kDrawn), roll(kString), sRoll,
              shape(kStretch), shape(kBend));
@@ -799,23 +798,8 @@ int32_t RsWieldConsole_Run(const std::vector<std::string>& args, std::vector<std
         Addf(lines, "op=arrow result=ok by=%s", args[1].c_str());
         return 0;
     }
-    if (sub == "bow" && args.size() == 2) {
-        const bool vanilla = args[1] == "vanilla";
-        if (!vanilla && WieldOf(args[1]) == nullptr) {
-            Addf(lines, "op=bow result=error error=not_found");
-            return 1;
-        }
-        CVarSetString(CVAR_RS_WIELD_BOW, vanilla ? "" : args[1].c_str());
-        CVarSave();
-        sDrawn = {};
-        std::fill(std::begin(sTryingRoll), std::end(sTryingRoll), false);
-        std::fill(std::begin(sTryingShape), std::end(sTryingShape), false);
-        sTryingArrow = false;
-        Addf(lines, "op=bow result=ok bow=%s", args[1].c_str());
-        return 0;
-    }
-    Addf(lines, "op=%s result=error error=usage usage=status|bow_<token>|bow_vanilla|roll_<carried|aimed|drawn|string>_<degrees>|roll_list|stretch_<percent>|bend_<degrees>|arrow_<units>",
-         sub == "bow" || sub == "roll" || sub == "arrow" || shaped != std::end(kShapeNames) ? sub.c_str() : "unknown");
+    Addf(lines, "op=%s result=error error=usage usage=status|roll_<carried|aimed|drawn|string>_<degrees>|roll_list|stretch_<percent>|bend_<degrees>|arrow_<units>",
+         sub == "roll" || sub == "arrow" || shaped != std::end(kShapeNames) ? sub.c_str() : "unknown");
     return 1;
 }
 
@@ -823,19 +807,15 @@ namespace {
 
 const ConsoleSink::Command wieldCommand(
     "wield", RsWieldConsole_Run,
-    "An RS item in Link's hand in place of the vanilla one (sturdy-bassoon#340): status | bow <token> | bow vanilla | "
+    "How the RS gear in Link's hand is drawn (sturdy-bassoon#340): status | "
     "roll carried|aimed|drawn|string <degrees> | roll list | stretch <percent> | bend <degrees> | "
-    "arrow <units>. "
-    "The item is mods/rs-props-rs_wield_<token>.o2r; try magic_shortbow.",
-    { { "status|bow|roll|stretch|bend|arrow", Ship::ArgumentType::TEXT },
-      { "token|vanilla|carried|aimed|drawn|string|list", Ship::ArgumentType::TEXT, true },
+    "arrow <units>. `gear equip` puts it on a button.",
+    { { "status|roll|stretch|bend|arrow", Ship::ArgumentType::TEXT },
+      { "carried|aimed|drawn|string|list", Ship::ArgumentType::TEXT, true },
       { "degrees", Ship::ArgumentType::TEXT, true } });
 
 const ConsoleSink::Hints wieldHints("wield", R"(
 status              what Link holds, and how often it drew
-bow                 what replaces the bow and the slingshot
-  magic_shortbow    the RS magic shortbow
-  vanilla           the game's own bow and slingshot
 roll                turns the item about its grip, until a restart
   carried           in third person: then degrees
   aimed             in first person with no arrow: then degrees

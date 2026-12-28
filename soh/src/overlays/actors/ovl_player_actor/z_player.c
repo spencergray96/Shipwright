@@ -37,6 +37,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include <assert.h>
+#include "soh/Enhancements/rs/equipment/RsGear.h"
 
 // Some player animations are played at this reduced speed, for reasons yet unclear.
 // This is called "adjusted" for now.
@@ -2234,6 +2235,8 @@ s8 Player_ItemToItemAction(s32 item) {
         return PLAYER_IA_SWORD_CS;
     } else if (item == ITEM_FISHING_POLE) {
         return PLAYER_IA_FISHING_POLE;
+    } else if (item >= ITEM_GEAR_FIRST && item <= ITEM_GEAR_LAST) {
+        return RsGear_ItemAction(item);
     } else {
         return sItemActions[item];
     }
@@ -2636,12 +2639,15 @@ s32 func_80834380(PlayState* play, Player* this, s32* itemPtr, s32* typePtr) {
     if (CVarGetInteger(CVAR_ENHANCEMENT("BowSlingshotAmmoFix"), 0)) {
         useBow = this->heldItemAction != PLAYER_IA_SLINGSHOT;
     }
+    // A gear bow is a bow at either age, and shoots plain arrows: its action's own type would be a magic one.
+    bool gearBow = this->heldItemAction == PLAYER_IA_GEAR_BOW;
+    useBow = useBow || gearBow;
     if (useBow) {
         *itemPtr = ITEM_BOW;
         if (this->stateFlags1 & PLAYER_STATE1_ON_HORSE) {
             *typePtr = ARROW_NORMAL_HORSE;
         } else {
-            *typePtr = this->heldItemAction - 6;
+            *typePtr = gearBow ? ARROW_NORMAL : this->heldItemAction - 6;
         }
     } else {
         *itemPtr = ITEM_SLINGSHOT;
@@ -2664,7 +2670,7 @@ s32 func_8083442C(Player* this, PlayState* play) {
     s32 magicArrowType;
 
     if ((this->heldItemAction >= PLAYER_IA_BOW_FIRE) && (this->heldItemAction <= PLAYER_IA_BOW_0E) &&
-        (gSaveContext.magicState != MAGIC_STATE_IDLE)) {
+        (this->heldItemAction != PLAYER_IA_GEAR_BOW) && (gSaveContext.magicState != MAGIC_STATE_IDLE)) {
         Sfx_PlaySfxCentered(NA_SE_SY_ERROR);
     } else {
         Player_SetUpperActionFunc(this, func_808351D4);

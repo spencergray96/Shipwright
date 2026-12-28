@@ -113,6 +113,7 @@ typedef enum PlayerItemAction {
     /* 0x0A */ PLAYER_IA_BOW_ICE,
     /* 0x0B */ PLAYER_IA_BOW_LIGHT,
     /* 0x0C */ PLAYER_IA_BOW_0C,
+    /* 0x0C */ PLAYER_IA_GEAR_BOW = PLAYER_IA_BOW_0C, // unused in vanilla: a gear bow, at either age (RsGear.h)
     /* 0x0D */ PLAYER_IA_BOW_0D,
     /* 0x0E */ PLAYER_IA_BOW_0E,
     /* 0x0F */ PLAYER_IA_SLINGSHOT,

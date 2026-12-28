@@ -311,6 +311,8 @@ typedef enum {
     /* 0x9B */ ITEM_NUT_UPGRADE_40,
     /* 0x9C */ ITEM_CUSTOM,
     /* 0x9D */ ITEM_ROCS_FEATHER,
+    /* 0x9E */ ITEM_GEAR_FIRST, // RuneScape gear, one number a piece: RsGear.cpp's list
+    /* 0xAD */ ITEM_GEAR_LAST = 0xAD,
     /* 0xFC */ ITEM_LAST_USED = 0xFC,
     /* 0xFE */ ITEM_NONE_FE = 0xFE,
     /* 0xFF */ ITEM_NONE = 0xFF

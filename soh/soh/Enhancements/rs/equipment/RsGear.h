@@ -1,0 +1,67 @@
+#ifndef SOH_RS_GEAR_H
+#define SOH_RS_GEAR_H
+
+#include <stdint.h>
+
+#include "z64.h"
+
+// GEAR: RuneScape weapons that are items of their own (sturdy-bassoon#340). A piece of gear is not a skin over a vanilla
+// item. It has its own item number, sits on a C button beside the vanilla bow or slingshot, and behaves as its row says
+// at BOTH ages: a gear bow is a bow in young Link's hands too. RsWield.h draws it.
+//
+// The engine asks here wherever it would index a table by item number or ask "is he an adult?" to choose between the bow
+// and the slingshot. Those calls are the whole footprint: z_player.c (what the item does, what it shoots), z_parameter.c
+// (its icon and count), z_en_item00.c (arrow drops), z_play.c (no age rule).
+//
+// GEAR BOWS SHARE LINK'S ARROWS (the owner, 2026-12-28): the count is the vanilla bow's. Being given one gives a quiver
+// too when he has none, and young Link then finds arrows as well as seeds.
+
+// What a gear item is, to Player.
+typedef enum RsGearBehaviour {
+    RS_GEAR_BOW, // aims, nocks and looses as the vanilla bow does, plain arrows only
+} RsGearBehaviour;
+
+typedef struct RsGearDef {
+    int32_t item;       // its item number. IN SAVES, on the C buttons: append only, never renumber or reuse
+    const char* token;  // the save's key, the console's word, its held model's (rs_wield_<token>) and its icon's
+    const char* name;   // RS's own name
+    int32_t behaviour;  // RsGearBehaviour
+} RsGearDef;
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+int32_t RsGear_Count(void);
+const RsGearDef* RsGear_At(int32_t index);      // NULL out of range
+const RsGearDef* RsGear_Def(int32_t item);      // NULL when that item number is no gear
+const RsGearDef* RsGear_ByToken(const char* token);
+
+int32_t RsGear_Owned(int32_t item);
+// Owned from now on. A bow brings a full quiver when Link has none.
+void RsGear_Give(int32_t item);
+// Off every button at both ages.
+void RsGear_Unequip(int32_t item);
+// That, and no longer owned.
+void RsGear_Take(int32_t item);
+// Puts it on a button (1 C-left, 2 C-down, 3 C-right) of the age Link is now, off any other. Each age keeps its own
+// buttons, as with vanilla items. 0 when he does not own it or there is no such button.
+int32_t RsGear_Equip(int32_t item, int32_t button);
+
+// The PLAYER_IA_ that Player holds it as; PLAYER_IA_NONE when it is no gear.
+int32_t RsGear_ItemAction(int32_t item);
+int32_t RsGear_IsBow(int32_t item);
+// The gear in this player's hand, or NULL.
+const RsGearDef* RsGear_HeldBy(Player* player);
+// Whether Link owns a gear bow, so arrows are of use to him whatever his age.
+int32_t RsGear_UsesArrows(void);
+
+// Draws a button's icon at x, y, `width` square, in the HUD's overlay list, with the colour and alpha already set. 0 when
+// it is no gear or its icon is not packed (mods/rs-items.o2r): the caller draws gItemIcons' stand-in.
+int32_t RsGear_DrawIcon(PlayState* play, int32_t item, int32_t x, int32_t y, int32_t width);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif // SOH_RS_GEAR_H

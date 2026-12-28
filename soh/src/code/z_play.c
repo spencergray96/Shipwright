@@ -618,6 +618,9 @@ void Play_Init(GameState* thisx) {
 
     // Handle Rocs Feather requirement
     gItemAgeReqs[ITEM_ROCS_FEATHER] = AGE_REQ_NONE;
+    for (int i = ITEM_GEAR_FIRST; i <= ITEM_GEAR_LAST; i++) {
+        gItemAgeReqs[i] = AGE_REQ_NONE;
+    }
     gSlotAgeReqs[SLOT_NAYRUS_LOVE] = AGE_REQ_NONE;
 
     Actor_InitContext(play, &play->actorCtx, play->linkActorEntry);
