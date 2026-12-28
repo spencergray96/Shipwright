@@ -5,5 +5,5 @@
 // slug, role, scene, entrance, music (-1: the scene's own), indoors, layout
 const Compiled kCompiled[] = {
     { "test_dungeon", "test", SCENE_TEST_DUNGEON, ENTR_TEST_DUNGEON_0, NA_BGM_FIRE_TEMPLE, true, kLines_test_dungeon, ARRAY_COUNT(kLines_test_dungeon) },
-    { "varrock_sewers", "game", SCENE_VARROCK_SEWERS, ENTR_VARROCK_SEWERS_0, -1, false, kLines_varrock_sewers, ARRAY_COUNT(kLines_varrock_sewers) },
+    { "varrock_sewers", "game", SCENE_VARROCK_SEWERS, ENTR_VARROCK_SEWERS_0, NA_BGM_DUNGEON, true, kLines_varrock_sewers, ARRAY_COUNT(kLines_varrock_sewers) },
 };
