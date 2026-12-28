@@ -544,7 +544,12 @@ struct {
     bool loosed = false;
     Vec3f from = {}; // where it was loosed
 } sArrow;
-constexpr float kArrowAbove = 1.5f; // how far up the grip a nocked arrow passes, in halves of the fist's width
+// How far up the grip a nocked arrow passes at least, in halves of the fist's width. With his hands together it is over
+// the fist and still in his other hand, higher and its feathers come out of the back of that. Drawn back it is over the
+// fingertips too, where the adult's reach 1.8, and just under where a fully drawn arrow lies, 2.27.
+constexpr float kArrowAboveTogether = 1.5f;
+constexpr float kArrowAboveDrawn = 2.25f;
+constexpr float kArrowDrawn = 400.0f; // how far behind the wood its origin is by then, in the limb's units
 constexpr float kArrowEase = 150.0f; // a loosed arrow is back on its true line this far on, less than a tick's flight
 
 // Beside the wood while nocked, and as it passes the bow once loosed: its trail starts from here too.
@@ -622,7 +627,9 @@ float SlideArrow(Player* player, const Wield& w, const Vec3f& limbAt) {
     if (way.y > 0.5f * sqrtf(way.x * way.x + way.y * way.y + way.z * way.z)) {
         const float ahead = (woodY - at.y) / way.y;
         sDrawn.arrowAt = { at.x + way.x * ahead, woodY, at.z + way.z * ahead };
-        up = fmaxf(0.0f, kArrowAbove * GripHalf(w) + moved.x - sDrawn.arrowAt.x);
+        const float drawn = CLAMP((woodY - at.y) / kArrowDrawn, 0.0f, 1.0f);
+        const float above = kArrowAboveTogether + (kArrowAboveDrawn - kArrowAboveTogether) * drawn;
+        up = fmaxf(0.0f, above * GripHalf(w) + moved.x - sDrawn.arrowAt.x);
         aside = fmaxf(0.0f, ArrowZOf(w) + moved.z - sDrawn.arrowAt.z);
     }
     sDrawn.arrowUp = up;
