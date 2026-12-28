@@ -1,5 +1,5 @@
 #include "soh/Enhancements/custom-message/CustomMessageManager.h"
-#include "soh/Enhancements/rs/dungeons/Dungeons.h" // sturdy-bassoon: our dungeons keep their own keys
+#include "soh/Enhancements/rs/dungeons/Dungeons.h" // sturdy-bassoon: ours count as dungeons too
 #include "soh/Enhancements/custom-message/CustomMessageTypes.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"

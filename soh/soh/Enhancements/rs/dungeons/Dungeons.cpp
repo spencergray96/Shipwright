@@ -6,6 +6,9 @@
 #include <iterator>
 #include <spdlog/spdlog.h>
 
+#include "DungeonDoor.h"
+#include "DungeonKey.h"
+#include "soh/ActorDB.h"
 #include "soh/Enhancements/console/ConsoleSink.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
@@ -18,7 +21,6 @@ extern "C" {
 #include "macros.h"
 #include "sequence.h"
 #include "variables.h"
-#include "overlays/actors/ovl_Door_Shutter/z_door_shutter.h"
 extern PlayState* gPlayState;
 }
 
@@ -109,7 +111,7 @@ void RsDungeon_SetLayout(RsDungeon& dungeon, const RsDungeonLayout* next) {
     dungeon.layout = next;
 }
 
-// --- what vanilla asks -----------------------------------------------------------------------------------------------
+// --- the one Link is in ---------------------------------------------------------------------------------------------
 
 extern "C" bool RsDungeon_Here(void) {
     return RsDungeon_Current() != nullptr;
@@ -120,23 +122,25 @@ extern "C" bool RsDungeon_Is(const char* slug) {
     return here != nullptr && here->slug == slug;
 }
 
-extern "C" int8_t* RsDungeon_KeySlot(void) {
-    RsDungeon* here = RsDungeon_Current();
-    return here != nullptr ? &here->keys : &gSaveContext.inventory.dungeonKeys[gSaveContext.mapIndex];
+extern "C" int32_t RsDungeon_Keys(void) {
+    const RsDungeon* here = RsDungeon_Current();
+    return here != nullptr ? here->keys : -1;
 }
 
-extern "C" uint8_t* RsDungeon_ItemSlot(void) {
-    RsDungeon* here = RsDungeon_Current();
-    return here != nullptr ? &here->items : &gSaveContext.inventory.dungeonItems[gSaveContext.mapIndex];
+extern "C" void RsDungeon_AddKey(void) {
+    if (RsDungeon* here = RsDungeon_Current()) {
+        here->keys = (int8_t)std::clamp(here->keys + 1, 1, 99);
+    }
+}
+
+extern "C" void RsDungeon_SpendKey(void) {
+    if (RsDungeon* here = RsDungeon_Current(); here != nullptr && here->keys > 0) {
+        here->keys--;
+    }
 }
 
 extern "C" bool RsDungeon_IsScene(int32_t scene) {
     return ByScene(scene) != nullptr;
-}
-
-extern "C" int32_t RsDungeon_EntranceForSave(int32_t scene) {
-    const RsDungeon* d = ByScene(scene);
-    return d != nullptr ? d->entrance : -1;
 }
 
 namespace {
@@ -145,8 +149,7 @@ namespace {
 TransitionActorEntry sDoors[64];
 std::vector<ActorEntry> sActors;
 
-// The small keys, vanilla's own pickup, on the end of the room's own actor list. One already taken kills itself (its
-// collectible flag). The room sets its list just before each run of the hook, so a run never adds to its own.
+// The small keys, on the end of the room's own actor list. One already taken kills itself. The room sets its list just before each run of the hook, so a run never adds to its own.
 void AddKeys(const RsDungeon& d) {
     if (d.layout->keys.empty()) {
         return;
@@ -159,16 +162,15 @@ void AddKeys(const RsDungeon& d) {
     for (const RsDungeonKey& k : d.layout->keys) {
         ActorEntry& e = sActors.emplace_back();
         e = {};
-        e.id = ACTOR_EN_ITEM00;
+        e.id = ACTOR_RS_DUNGEON_KEY;
         e.pos = { (s16)k.x, (s16)d.layout->floors[k.floor].y, (s16)k.z };
-        e.params = (s16)(k.flag << 8 | ITEM00_SMALL_KEY);
+        e.params = (s16)k.flag;
     }
     gPlayState->setupActorList = sActors.data();
     gPlayState->numSetupActors = (s16)sActors.size();
 }
 
-// The doors are vanilla's sliding dungeon door (Door_Shutter), both sides room 0, handed over before the room spawns
-// its transition actors. The hook runs twice a load (InitScene, then InitRoom once they are up); the door list must not
+// The doors, both sides room 0, are handed over before the room spawns its transition actors. The hook runs twice a load (InitScene, then InitRoom once they are up); the door list must not
 // be rebuilt the second time, since a spawned door negates its id.
 void OnSceneCommands(int16_t scene) {
     const RsDungeon* d = ByScene(scene);
@@ -188,10 +190,10 @@ void OnSceneCommands(int16_t scene) {
         e = {};
         e.sides[0].room = e.sides[1].room = 0;
         e.sides[0].effects = e.sides[1].effects = -1; // no camera of its own
-        e.id = ACTOR_DOOR_SHUTTER;
+        e.id = ACTOR_RS_DUNGEON_DOOR;
         e.pos = { (s16)c.doorX, (s16)d->layout->floors[c.floor].y, (s16)c.doorZ };
         e.rotY = c.vertical ? 0x4000 : 0;
-        e.params = c.lock >= 0 ? SHUTTER_KEY_LOCKED << 6 | c.lock : SHUTTER << 6 | 0x3F;
+        e.params = c.lock >= 0 ? RS_DUNGEON_DOOR_LOCKED | c.lock : 0;
     }
     gPlayState->transiActorCtx.list = sDoors;
     gPlayState->transiActorCtx.numActors = (u8)n;
@@ -286,14 +288,58 @@ void LoadV1() {
     }
 }
 
+// A file saved in a dungeon starts again at its entrance, as a dungeon should.
+void OnLoadGame(int32_t fileNum) {
+    if (const RsDungeon* d = ByScene(gSaveContext.savedSceneNum)) {
+        gSaveContext.entranceIndex = d->entrance;
+    }
+}
+
+void AddActors() {
+    ActorDBInit door = {
+        "Rs_DungeonDoor",
+        "RS dungeon door (sliding; plain, or locked with a small key)",
+        ACTOR_RS_DUNGEON_DOOR,
+        ACTORCAT_DOOR,
+        (u32)(ACTOR_FLAG_UPDATE_CULLING_DISABLED),
+        OBJECT_GAMEPLAY_KEEP,
+        sizeof(RsDungeonDoor),
+        (ActorFunc)RsDungeonDoor_Init,
+        (ActorFunc)RsDungeonDoor_Destroy,
+        (ActorFunc)RsDungeonDoor_Update,
+        (ActorFunc)RsDungeonDoor_Draw,
+        nullptr,
+    };
+    ActorDB::Instance->AddEntry(door);
+    ActorDBInit key = {
+        "Rs_DungeonKey",
+        "RS dungeon small key (lying on the floor)",
+        ACTOR_RS_DUNGEON_KEY,
+        ACTORCAT_MISC,
+        0,
+        OBJECT_GAMEPLAY_KEEP,
+        sizeof(RsDungeonKeyActor),
+        (ActorFunc)RsDungeonKey_Init,
+        (ActorFunc)RsDungeonKey_Destroy,
+        (ActorFunc)RsDungeonKey_Update,
+        (ActorFunc)RsDungeonKey_Draw,
+        nullptr,
+    };
+    ActorDB::Instance->AddEntry(key);
+}
+
 void RegisterDungeons() {
     COND_HOOK(AfterSceneCommands, true, OnSceneCommands);
-    // As RsPrefs.cpp: ShipInit re-runs, and AddSaveFunction asserts on a duplicate name.
+    COND_HOOK(OnLoadGame, true, OnLoadGame);
+    // Only the moment is vanilla's: it draws no counter in a scene off its own list.
+    COND_VB_SHOULD(VB_RENDER_KEY_COUNTER, true, { RsDungeonKey_DrawCounter(gPlayState); });
+    // As RsPrefs.cpp: ShipInit re-runs, and AddSaveFunction and AddEntry assert on a duplicate name.
     static bool registered = false;
     if (registered) {
         return;
     }
     registered = true;
+    AddActors();
     RsDungeon_All(); // read them now, so the save thread never does
     SaveManager::Instance->AddInitFunction(InitFile);
     SaveManager::Instance->AddSaveFunction("rsDungeons", 1, Save, true, SECTION_PARENT_NONE);
@@ -302,7 +348,10 @@ void RegisterDungeons() {
 RegisterShipInitFunc dungeonsInitFunc(RegisterDungeons);
 
 int32_t ItemBit(const std::string& word) {
-    return word == "bosskey" ? DUNGEON_KEY_BOSS : word == "compass" ? DUNGEON_COMPASS : word == "map" ? DUNGEON_MAP : -1;
+    return word == "bosskey" ? RS_DUNGEON_BOSS_KEY
+           : word == "compass" ? RS_DUNGEON_COMPASS
+           : word == "map" ? RS_DUNGEON_MAP
+           : -1;
 }
 
 } // namespace
@@ -354,12 +403,12 @@ int32_t RsDungeonConsole_Run(const std::vector<std::string>& args, std::vector<s
             lines.push_back("op=" + sub + " result=error error=bad_item want=key|map|compass|bosskey");
             return 1;
         }
-        if (give) { // vanilla's own way in, so this is a test of it
-            Item_Give(gPlayState, what == "key" ? ITEM_KEY_SMALL : ITEM_KEY_BOSS + bit);
-        } else if (bit >= 0) {
+        if (bit < 0) {
+            give ? RsDungeon_AddKey() : RsDungeon_SpendKey();
+        } else if (give) {
+            here->items |= 1 << bit;
+        } else {
             here->items &= ~(1 << bit);
-        } else if (here->keys > 0) {
-            here->keys--;
         }
     } else if (sub == "clear") {
         here->keys = -1;

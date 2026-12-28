@@ -126,7 +126,7 @@ int32_t FloorAt(float y, int32_t was) {
 // A bit per floor the pause page can show: one with a visited area, or every one once the Map item is held.
 uint32_t VisitedFloors() {
     uint32_t floors = 0;
-    const bool map = sDungeon->items >> DUNGEON_MAP & 1;
+    const bool map = sDungeon->items >> RS_DUNGEON_MAP & 1;
     for (int32_t a = 0; a < AreaCount(); a++) {
         if (map || (sDungeon->visited >> a & 1)) {
             floors |= 1u << Map().areas[a].floor;
@@ -352,7 +352,7 @@ void PaintFloor(Painter& p, int32_t floor, uint32_t frame, float px, float alpha
             p.Walls(a, 0.5f / px);
         }
     }
-    if (sDungeon->items >> DUNGEON_MAP & 1) { // the Map item: the rest of the floor, faint
+    if (sDungeon->items >> RS_DUNGEON_MAP & 1) { // the Map item: the rest of the floor, faint
         p.Colour(line, alpha * 0.35f);
         for (int32_t a = 0; a < AreaCount(); a++) {
             if (!(shown >> a & 1) && Map().areas[a].floor == floor) {
@@ -437,7 +437,7 @@ extern "C" void RsDungeonMap_Draw(PlayState* play, bool visible) {
 
     const RsDungeonMapStyle style = Style();
     const float alpha = (float)(uint8_t)play->interfaceCtx.minimapAlpha;
-    const bool held = !Map().needsMapItem || (sDungeon->items >> DUNGEON_MAP & 1);
+    const bool held = !Map().needsMapItem || (sDungeon->items >> RS_DUNGEON_MAP & 1);
     const bool show = visible && held && alpha > 0 && sArea >= 0;
     const bool mirror = CVarGetInteger(CVAR_ENHANCEMENT("MirroredWorld"), 0) != 0;
     const Player* player = GET_PLAYER(play);

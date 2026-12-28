@@ -7,7 +7,6 @@
 #include "z_door_gerudo.h"
 #include "objects/object_door_gerudo/object_door_gerudo.h"
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
-#include "soh/Enhancements/rs/dungeons/Dungeons.h" // sturdy-bassoon: our dungeons keep their own keys
 
 #define FLAGS 0
 
@@ -102,7 +101,7 @@ s32 func_80994750(DoorGerudo* this, PlayState* play) {
 void func_8099485C(DoorGerudo* this, PlayState* play) {
     if (this->unk_164 != 0) {
         this->actionFunc = func_8099496C;
-        *RsDungeon_KeySlot() -= 1;
+        gSaveContext.inventory.dungeonKeys[gSaveContext.mapIndex] -= 1;
         Flags_SetSwitch(play, this->dyna.actor.params & 0x3F);
         Audio_PlayActorSound2(&this->dyna.actor, NA_SE_EV_CHAIN_KEY_UNLOCK);
         GameInteractor_ExecuteOnDungeonKeyUsedHooks(gSaveContext.mapIndex);
@@ -112,7 +111,7 @@ void func_8099485C(DoorGerudo* this, PlayState* play) {
         if (direction != 0) {
             Player* player = GET_PLAYER(play);
 
-            if (*RsDungeon_KeySlot() <= 0) {
+            if (gSaveContext.inventory.dungeonKeys[gSaveContext.mapIndex] <= 0) {
                 player->naviTextId = -0x203;
             } else if (!Flags_GetCollectible(play, (this->dyna.actor.params >> 8) & 0x1F)) {
                 player->naviTextId = -0x225;

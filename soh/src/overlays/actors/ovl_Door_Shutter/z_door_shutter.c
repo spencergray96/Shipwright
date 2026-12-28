@@ -24,7 +24,6 @@
 #include "objects/object_demo_kekkai/object_demo_kekkai.h"
 #include "objects/object_ouke_haka/object_ouke_haka.h"
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
-#include "soh/Enhancements/rs/dungeons/Dungeons.h" // sturdy-bassoon: our dungeons keep their own keys
 
 #define FLAGS ACTOR_FLAG_UPDATE_CULLING_DISABLED
 
@@ -397,7 +396,7 @@ void DoorShutter_Idle(DoorShutter* this, PlayState* play) {
         if (this->unlockTimer != 0) {
             Flags_SetSwitch(play, this->dyna.actor.params & 0x3F);
             if (this->doorType != SHUTTER_BOSS) {
-                (*RsDungeon_KeySlot())--;
+                gSaveContext.inventory.dungeonKeys[gSaveContext.mapIndex]--;
                 Audio_PlayActorSound2(&this->dyna.actor, NA_SE_EV_CHAIN_KEY_UNLOCK);
                 GameInteractor_ExecuteOnDungeonKeyUsedHooks(gSaveContext.mapIndex);
             } else {
@@ -412,11 +411,11 @@ void DoorShutter_Idle(DoorShutter* this, PlayState* play) {
             if (GameInteractor_Should(VB_JABU_PREVENT_RUTO_REENTER_BIGOCTO, true, player, &this->dyna.actor)) {
                 if (this->unlockTimer != 0) {
                     if (this->doorType == SHUTTER_BOSS) {
-                        if (!(*RsDungeon_ItemSlot() & gBitFlags[DUNGEON_KEY_BOSS])) {
+                        if (!CHECK_DUNGEON_ITEM(DUNGEON_KEY_BOSS, gSaveContext.mapIndex)) {
                             player->naviTextId = -0x204;
                             return;
                         }
-                    } else if (*RsDungeon_KeySlot() <= 0) {
+                    } else if (gSaveContext.inventory.dungeonKeys[gSaveContext.mapIndex] <= 0) {
                         player->naviTextId = -0x203;
                         return;
                     }

@@ -6,7 +6,6 @@
 #include "soh_assets.h"
 
 #include "soh/Enhancements/gameplaystats.h"
-#include "soh/Enhancements/rs/dungeons/Dungeons.h" // sturdy-bassoon: our dungeons keep their own keys
 #include "soh/Enhancements/custom-message/CustomMessageInterfaceAddon.h"
 #include "soh/Enhancements/cosmetics/cosmeticsTypes.h"
 #include "soh/Enhancements/enhancementTypes.h"
@@ -1990,14 +1989,14 @@ u8 Item_Give(PlayState* play, u8 item) {
         gSaveContext.inventory.equipment |= OWNED_EQUIP_FLAG(EQUIP_TYPE_BOOTS, item - ITEM_BOOTS_KOKIRI);
         return Return_Item(item, MOD_NONE, ITEM_NONE);
     } else if ((item == ITEM_KEY_BOSS) || (item == ITEM_COMPASS) || (item == ITEM_DUNGEON_MAP)) {
-        *RsDungeon_ItemSlot() |= gBitFlags[item - ITEM_KEY_BOSS];
+        gSaveContext.inventory.dungeonItems[gSaveContext.mapIndex] |= gBitFlags[item - ITEM_KEY_BOSS];
         return Return_Item(item, MOD_NONE, ITEM_NONE);
     } else if (item == ITEM_KEY_SMALL) {
-        if (*RsDungeon_KeySlot() < 0) {
-            *RsDungeon_KeySlot() = 1;
+        if (gSaveContext.inventory.dungeonKeys[gSaveContext.mapIndex] < 0) {
+            gSaveContext.inventory.dungeonKeys[gSaveContext.mapIndex] = 1;
             return Return_Item(item, MOD_NONE, ITEM_NONE);
         } else {
-            (*RsDungeon_KeySlot())++;
+            gSaveContext.inventory.dungeonKeys[gSaveContext.mapIndex]++;
             return Return_Item(item, MOD_NONE, ITEM_NONE);
         }
     } else if ((item == ITEM_QUIVER_30) || (item == ITEM_BOW)) {
@@ -5305,9 +5304,7 @@ void Interface_Draw(PlayState* play) {
             }
 
             if (GameInteractor_Should(VB_RENDER_KEY_COUNTER, true)) {
-                // #region SOH [Fork] our dungeons are on no vanilla list, so they borrow a listed scene's case
-                switch (RsDungeon_Here() ? SCENE_FOREST_TEMPLE : play->sceneNum) {
-                    // #endregion
+                switch (play->sceneNum) {
                     case SCENE_FOREST_TEMPLE:
                     case SCENE_FIRE_TEMPLE:
                     case SCENE_WATER_TEMPLE:
@@ -5322,7 +5319,7 @@ void Interface_Draw(PlayState* play) {
                     case SCENE_GANONS_TOWER_COLLAPSE_INTERIOR:
                     case SCENE_INSIDE_GANONS_CASTLE_COLLAPSE:
                     case SCENE_TREASURE_BOX_SHOP:
-                        if (*RsDungeon_KeySlot() >= 0) {
+                        if (gSaveContext.inventory.dungeonKeys[gSaveContext.mapIndex] >= 0) {
                             s16 X_Margins_SKC;
                             s16 Y_Margins_SKC;
                             if (CVarGetInteger(CVAR_COSMETIC("HUD.SmallKey.UseMargins"), 0) != 0) {
@@ -5378,7 +5375,7 @@ void Interface_Draw(PlayState* play) {
                                               PRIMITIVE, TEXEL0, 0, PRIMITIVE, 0);
 
                             interfaceCtx->counterDigits[2] = 0;
-                            interfaceCtx->counterDigits[3] = *RsDungeon_KeySlot();
+                            interfaceCtx->counterDigits[3] = gSaveContext.inventory.dungeonKeys[gSaveContext.mapIndex];
 
                             while (interfaceCtx->counterDigits[3] >= 10) {
                                 interfaceCtx->counterDigits[2]++;

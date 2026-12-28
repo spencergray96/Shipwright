@@ -15,8 +15,8 @@
  * One entry holds what the loaded file has done there: small keys, the Map, the Compass, the boss key, the areas seen.
  * It is saved under the slug (section "rsDungeons"), never under a number, so scene ids may move between builds.
  *
- * VANILLA IS ASKED, NOT COPIED. Its own key, door and counter code runs in our dungeons. The only change is where it
- * looks: RsDungeon_KeySlot and RsDungeon_ItemSlot answer ours here, and vanilla's own array everywhere else.
+ * APART FROM VANILLA'S. Our dungeons have their own door (DungeonDoor.h) and small key with its counter (DungeonKey.h).
+ * Vanilla's key, door and counter code never runs for them, and nothing in this folder reads or writes vanilla's keys.
  *
  * ONE DUNGEON DIFFERS: a setting in its JSON when that is enough (music, indoors, needsMapItem), else code of its own
  * behind RsDungeon_Is("<slug>") in the ordinary hooks. Nothing in this folder names a dungeon.
@@ -32,11 +32,10 @@ extern "C" {
 bool RsDungeon_Here(void);
 // True while he is in this one.
 bool RsDungeon_Is(const char* slug);
-// The small-key count (-1: never had one) and the DUNGEON_* item bits of the dungeon Link is in, ours or vanilla's.
-int8_t* RsDungeon_KeySlot(void);
-uint8_t* RsDungeon_ItemSlot(void);
-// Where a file saved in `scene` starts again: the dungeon's entrance, as vanilla does. -1 if it is not one of ours.
-int32_t RsDungeon_EntranceForSave(int32_t scene);
+// The small keys of the dungeon Link is in: how many (-1: never had one, or he is in none), one more, one fewer.
+int32_t RsDungeon_Keys(void);
+void RsDungeon_AddKey(void);
+void RsDungeon_SpendKey(void);
 // Whether `scene` is one of our dungeons.
 bool RsDungeon_IsScene(int32_t scene);
 
@@ -48,6 +47,9 @@ bool RsDungeon_IsScene(int32_t scene);
 #include <vector>
 
 #include "DungeonLayout.h"
+
+// A dungeon's other items, a bit each of RsDungeon::items. Saved, so never renumbered.
+enum RsDungeonItem { RS_DUNGEON_BOSS_KEY = 0, RS_DUNGEON_COMPASS = 1, RS_DUNGEON_MAP = 2 };
 
 struct RsDungeon {
     // From the build.
@@ -62,7 +64,7 @@ struct RsDungeon {
     const RsDungeonLayout* layout;
     // From the loaded file. A new game, and the top of every load, clear these.
     int8_t keys = -1;
-    uint8_t items = 0;    // 1 << DUNGEON_KEY_BOSS / DUNGEON_COMPASS / DUNGEON_MAP
+    uint8_t items = 0;    // 1 << RsDungeonItem
     uint32_t visited = 0; // a bit an area of `layout`
 };
 

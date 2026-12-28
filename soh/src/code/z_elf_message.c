@@ -2,7 +2,6 @@
 #include "z64elf_message.h"
 #include <assert.h>
 #include "soh/OTRGlobals.h"
-#include "soh/Enhancements/rs/dungeons/Dungeons.h" // sturdy-bassoon: our dungeons keep their own keys
 
 ElfMessage sChildSariaMsgs[] = {
     ELF_MSG_STRENGTH_UPG(SKIP, 3, false, 0),
@@ -39,7 +38,7 @@ u32 ElfMessage_CheckCondition(ElfMessage* msg) {
             return ((msg->byte0 & 1) == 1) == ((flag & gSaveContext.eventChkInf[(msg->byte1 & 0xF0) >> 4]) != 0);
         case (ELF_MSG_CONDITION_DUNGEON_ITEM << 1):
             return ((msg->byte0 & 1) == 1) ==
-                   ((*RsDungeon_ItemSlot() & gBitFlags[msg->byte1 - ITEM_KEY_BOSS]) != 0);
+                   (CHECK_DUNGEON_ITEM(msg->byte1 - ITEM_KEY_BOSS, gSaveContext.mapIndex) != 0);
         case (ELF_MSG_CONDITION_ITEM << 1):
             return ((msg->byte0 & 1) == 1) == (msg->byte3 == INV_CONTENT(msg->byte1));
         case (ELF_MSG_CONDITION_OTHER << 1):

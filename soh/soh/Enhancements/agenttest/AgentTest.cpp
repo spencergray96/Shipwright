@@ -3208,13 +3208,14 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
             }
             return 1;
         }
-        // `loadsave <n> open` opens it as the file select does (Sram_OpenSave), so `entrance=` is where the file
+        // `loadsave <n> open` opens it as the file select does (Sram_OpenSave, then the OnLoadGame hooks), so `entrance=` is where the file
         // would start. The session keeps its own file number either way.
         int32_t startsAt = -1;
         if (args.size() >= 4 && args[3] == "open") {
             const int32_t was = gSaveContext.fileNum;
             gSaveContext.fileNum = static_cast<int32_t>(fileNum);
             Sram_OpenSave();
+            GameInteractor_ExecuteOnLoadGame(gSaveContext.fileNum);
             gSaveContext.fileNum = was;
             startsAt = gSaveContext.entranceIndex;
         } else {

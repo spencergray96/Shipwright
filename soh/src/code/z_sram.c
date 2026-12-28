@@ -7,7 +7,6 @@
 #include "soh/Enhancements/randomizer/savefile.h"
 #include "soh/OTRGlobals.h"
 #include "soh/SaveManager.h"
-#include "soh/Enhancements/rs/dungeons/Dungeons.h" // sturdy-bassoon: our dungeons keep their own keys
 #include "soh/ResourceManagerHelpers.h"
 
 #define NUM_DUNGEONS 8
@@ -129,13 +128,6 @@ void Sram_OpenSave() {
             break;
 
         default:
-            // #region SOH [Fork] a dungeon of ours starts again at its entrance, as vanilla's do above
-            if (RsDungeon_IsScene(gSaveContext.savedSceneNum)) {
-                gSaveContext.entranceIndex = RsDungeon_EntranceForSave(gSaveContext.savedSceneNum);
-                break;
-            }
-            // #endregion
-
             // Use the saved entrance value with remember save location, except when in grottos/fairy fountains
             if (CVarGetInteger(CVAR_ENHANCEMENT("RememberSaveLocation"), 0) &&
                 gSaveContext.savedSceneNum != SCENE_FAIRYS_FOUNTAIN && gSaveContext.savedSceneNum != SCENE_GROTTOS) {
