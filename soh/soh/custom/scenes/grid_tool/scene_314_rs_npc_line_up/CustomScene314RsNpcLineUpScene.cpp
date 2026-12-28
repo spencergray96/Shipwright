@@ -260,6 +260,10 @@ extern "C" void CustomScene314RsNpcLineUpScene_InitRoom(PlayState* play, RoomCon
         // Loops emerge (5, sequence 10180, which is his Freezing Gaze), the owner's pick 2026-12-07: his eye (model 49193)
         // rises into his mouth and looks about.
         { 0, { -650, 0, -520 }, { 0, 0, (5 << 12) | 1 }, 12166 },
+        // HAND EDIT (sturdy-bassoon#323, the done-when): the cow (2790), the owner's pick, imported with one click in the
+        // grid tool's RS characters tab: no hand-written manifest row or limb list. On blending limbs in the showcase
+        // (0x100), so it cycles stand, walk, attack, defend and death; facing +z like the Dukes, on the floor to their +x.
+        { 0, { 300, 0, -520 }, { 0, 0, 0x100 | 1 }, 2790 },
     };
     for (size_t i = 2; i < ARRAY_COUNT(sLineUpHylians); i++) {
         sLineUpHylians[i].id = (s16)ActorDB::Instance->RetrieveId("Rs_NpcModel");

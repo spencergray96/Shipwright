@@ -27,6 +27,7 @@
 #include "RsInteraction.h"
 #include "RsActorParams.h"
 #include "RsActors.h"
+#include "RsBoat.h"
 #include "global.h"
 #include "soh/Enhancements/rs/dialogue/NpcDialogue.h"
 #include "soh/Enhancements/rs/dialogue/NpcDialogueDef.h"
@@ -127,6 +128,11 @@ static void RsInteraction_Wait(RsInteraction* this, PlayState* play) {
         RsInteraction_Mark(this, "open");
         this->openWait = RS_TALK_OPEN_WAIT;
         this->actionFunc = RsInteraction_Talk;
+        return;
+    }
+    // A boat's tiller in reach has the A press: the boat takes it before Player updates, so an offer here would open
+    // the check as well. Next to a dock post, a step away from the helm brings the check back.
+    if (RsBoat_TillerInReach(play)) {
         return;
     }
     if (Actor_OfferTalkExchange(&this->actor, play, this->range, RS_INTERACTION_TALK_Y, EXCH_ITEM_NONE) &&

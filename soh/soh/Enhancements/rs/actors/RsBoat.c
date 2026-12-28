@@ -16,6 +16,7 @@
 #include "overlays/effects/ovl_Effect_Ss_G_Ripple/z_eff_ss_g_ripple.h" // the wake's rings and splash, spawned at
 #include "overlays/effects/ovl_Effect_Ss_G_Splash/z_eff_ss_g_splash.h" // its own priority
 #include "soh/frame_interpolation.h"
+#include "soh/frame_interpolation_watch.h" // `boat sway`
 #include "soh/Enhancements/rs/boats/RsBoatDock.h"
 #include "soh/Enhancements/rs/boats/RsBoatFit.h"
 #include "soh/Enhancements/rs/boats/RsBoatHealth.h"
@@ -106,7 +107,10 @@ f32 RsBoat_WakeTune(s32 knob) {
 #define RS_BOAT_PITCH_DIP 2.35f
 // The floor's lowest drawn point is kept this far over the water: when the bob and both rocks line up past the
 // deck's height (the skiff's stern corners went ~1.2 under, about one moment in ten), the hull is lifted by the
-// difference, as a tipping hull rises (RsBoat_FloorLow).
+// difference, as a tipping hull rises (RsBoat_FloorLow). With `boat smoothfloat` on (the default), the lift is one
+// constant a hull, the most its deepest dip needs (RsBoat_SmoothLift), so it never switches on and off: the lift
+// that did stopped the sloop dead at the bottom of every bob, a third of the time (2026-12-21, the
+// boat-sway-smoothness run record in sturdy-bassoon).
 #define RS_BOAT_FLOAT_MARGIN 1.0f
 
 // The wall probe runs this far above the surface: under the deck, above any lip a shore has at the waterline.
@@ -2505,7 +2509,27 @@ f32 RsBoat_RailHop(PlayState* play, const Player* player) {
     return 0.0f;
 }
 
-f32 RsBoat_ExactFloorY(PlayState* play, CollisionPoly* poly, s32 bgId, f32 x, f32 z, f32 truncated) {
+// A boat-space point in the world by exact sines, as RsBoat_SetHullMatrix draws it: scaled, then turned about z, x, y.
+static void RsBoat_ExactPoint(const ScaleRotPos* t, const Vec3s* in, Vec3f* out) {
+    const f32 rx = BINANG_TO_RAD(t->rot.x);
+    const f32 ry = BINANG_TO_RAD(t->rot.y);
+    const f32 rz = BINANG_TO_RAD(t->rot.z);
+    const f32 x = in->x * t->scale.x;
+    const f32 y = in->y * t->scale.y;
+    const f32 z = in->z * t->scale.z;
+    const f32 x1 = x * cosf(rz) - y * sinf(rz);
+    const f32 y1 = x * sinf(rz) + y * cosf(rz);
+    const f32 y2 = y1 * cosf(rx) - z * sinf(rx);
+    const f32 z2 = y1 * sinf(rx) + z * cosf(rx);
+
+    out->x = t->pos.x + x1 * cosf(ry) + z2 * sinf(ry);
+    out->y = t->pos.y + y2;
+    out->z = t->pos.z - x1 * sinf(ry) + z2 * cosf(ry);
+}
+
+// RsBoat_ExactFloorY, the hull turned by exact sines (`exactSines`) or by the engine's table.
+static f32 RsBoat_FloorYBy(PlayState* play, CollisionPoly* poly, s32 bgId, f32 x, f32 z, f32 truncated,
+                           s32 exactSines) {
     const RsBoat* boat;
     const BgActor* bg;
     const CollisionHeader* col;
@@ -2540,6 +2564,10 @@ f32 RsBoat_ExactFloorY(PlayState* play, CollisionPoly* poly, s32 bgId, f32 x, f3
     for (i = 0; i < 3; i++) {
         Vec3f in;
 
+        if (exactSines) {
+            RsBoat_ExactPoint(&bg->curTransform, src[i], &v[i]);
+            continue;
+        }
         Math_Vec3s_ToVec3f(&in, src[i]);
         SkinMatrix_Vec3fMtxFMultXYZ(&mtx, &in, &v[i]);
     }
@@ -2555,6 +2583,12 @@ f32 RsBoat_ExactFloorY(PlayState* play, CollisionPoly* poly, s32 bgId, f32 x, f3
         // The truncation is at most ~1.7 off (ENGINE_BUDGETS.md); anything further is not that.
         return (fabsf(y - truncated) <= RS_BOAT_SMOOTH_MAX) ? y : truncated;
     }
+}
+
+f32 RsBoat_ExactFloorY(PlayState* play, CollisionPoly* poly, s32 bgId, f32 x, f32 z, f32 truncated) {
+    // By the sines the hull is drawn with: by the table under a hull drawn exactly, Link's feet moved
+    // 0.56 against the sloop's stern rail as it pitched (`boat footing`; the owner saw it, 2026-12-25).
+    return RsBoat_FloorYBy(play, poly, bgId, x, z, truncated, gRsBoatSmoothRock);
 }
 
 // The gunwale's half-width at boat z, between the stations either side.
@@ -2703,6 +2737,9 @@ s32 RsBoat_ShotLineTest(PlayState* play, Vec3f* from, Vec3f* to, Vec3f* result, 
 }
 
 s32 gRsBoatStill = 0;
+s32 gRsBoatSmoothFloat = 1;
+s32 gRsBoatSmoothRock = 1;
+RsBoatFooting gRsBoatFooting = { 0 };
 RsBoatFadeTest gRsBoatFadeTest = { 0, RS_BOAT_FADE_BOTH };
 RsBoatCopiesTest gRsBoatCopiesTest = { 0, 0.0f, 0.0f };
 s32 gRsBoatCull = 1;
@@ -2835,12 +2872,12 @@ s32 RsBoat_SetHelm(RsBoat* this, PlayState* play, s32 on) {
 // roll about z and then the pitch about x, so a point (x, deck, z) lands at (x sin(roll) + deck cos(roll))
 // cos(pitch) - z sin(pitch). Both signs of each are taken: the floor is symmetric across, and whichever end the
 // pitch dips, the lowest point is found.
-static f32 RsBoat_FloorLow(const RsBoat* this, f32 bob) {
+static f32 RsBoat_FloorLowAt(const RsBoat* this, f32 bob, s16 roll, s16 pitch) {
     const RsBoatHull* hull = &sHulls[this->kind];
-    const f32 sr = fabsf(Math_SinS(this->roll));
-    const f32 cr = Math_CosS(this->roll);
-    const f32 sp = fabsf(Math_SinS(this->pitch));
-    const f32 cp = Math_CosS(this->pitch);
+    const f32 sr = fabsf(Math_SinS(roll));
+    const f32 cr = Math_CosS(roll);
+    const f32 sp = fabsf(Math_SinS(pitch));
+    const f32 cp = Math_CosS(pitch);
     f32 low = RsBoat_DeckY(this);
     s32 i;
 
@@ -2850,6 +2887,19 @@ static f32 RsBoat_FloorLow(const RsBoat* this, f32 bob) {
         low = MIN(low, y);
     }
     return bob + low;
+}
+
+static f32 RsBoat_FloorLow(const RsBoat* this, f32 bob) {
+    return RsBoat_FloorLowAt(this, bob, this->roll, this->pitch);
+}
+
+// The lift `boat smoothfloat` holds a hull at: what the floor needs at the bottom of the bob with the roll and the pitch
+// both at their widest (the floor dips more the more either tilts, either way), so no moment of the bob and rock is
+// deeper. Worked out each tick, as the deck's height is.
+static f32 RsBoat_SmoothLift(const RsBoat* this) {
+    const RsBoatHull* hull = &sHulls[this->kind];
+
+    return MAX(0.0f, RS_BOAT_FLOAT_MARGIN - RsBoat_FloorLowAt(this, -RS_BOAT_BOB_AMP, hull->rollAmp, hull->pitchAmp));
 }
 
 // --- capsizing (#284) -------------------------------------------------------------------------------
@@ -3584,7 +3634,8 @@ void RsBoat_Update(Actor* thisx, PlayState* play) {
         thisx->shape.rot.x = thisx->shape.rot.z = 0;
         bob = 0.0f;
     }
-    this->lift = MAX(0.0f, RS_BOAT_FLOAT_MARGIN - RsBoat_FloorLow(this, bob));
+    this->lift = gRsBoatSmoothFloat && !gRsBoatStill ? RsBoat_SmoothLift(this)
+                                                     : MAX(0.0f, RS_BOAT_FLOAT_MARGIN - RsBoat_FloorLow(this, bob));
     this->floorLow = RsBoat_FloorLow(this, bob) + this->lift;
     if (this->onWater) {
         thisx->world.pos.y = this->surfaceY + bob + this->lift;
@@ -3862,7 +3913,12 @@ static void RsBoat_DrawLists(RsBoat* this, PlayState* play, Gfx* model, s32 fade
             // after it.
             Matrix_Push();
             Matrix_Translate(0.0f, sRsBoatKinds[this->kind].modelY, sRsBoatKinds[this->kind].modelZ, MTXMODE_APPLY);
-            gSPMatrix((*dl)++, MATRIX_NEWMTX(gfxCtx), G_MTX_MODELVIEW | G_MTX_LOAD);
+            {
+                Mtx* mtx = MATRIX_NEWMTX(gfxCtx);
+
+                FrameInterpolation_WatchTilt(mtx, hull->bowZ); // `boat sway`
+                gSPMatrix((*dl)++, mtx, G_MTX_MODELVIEW | G_MTX_LOAD);
+            }
             gSPDisplayList((*dl)++, RsBoat_Bakeable(model, sRsBoatKinds[this->kind].list, NULL, colours));
             Matrix_Pop();
             RsBoat_SetupDL(gfxCtx, fade);
@@ -4003,6 +4059,80 @@ static void RsBoat_DrawLists(RsBoat* this, PlayState* play, Gfx* model, s32 fade
     CLOSE_DISPS(gfxCtx);
 }
 
+// The hull's matrix for its drawing, the actor's own moved by (dx, dz). With `boat smoothrock` on, from exact sines.
+// Matrix_SetTranslateRotateYXZ, which Actor_Draw uses, takes Math_SinS's: a table of 4096 angles a turn, 0.088 degrees
+// apart. The sloop pitches 0.8 degrees each way, so the table gives it 19 tilts in all, and the in-between frames,
+// which put their angle through the same table, drew the hull held at one and then snapped to the next.
+static void RsBoat_SetHullMatrix(const Actor* a, f32 dx, f32 dz) {
+    const f32 y = a->world.pos.y + a->shape.yOffset * a->scale.y;
+
+    if (gRsBoatSmoothRock) {
+        Matrix_Translate(a->world.pos.x + dx, y, a->world.pos.z + dz, MTXMODE_NEW);
+        Matrix_RotateY(BINANG_TO_RAD(a->shape.rot.y), MTXMODE_APPLY);
+        Matrix_RotateX(BINANG_TO_RAD(a->shape.rot.x), MTXMODE_APPLY);
+        Matrix_RotateZ(BINANG_TO_RAD(a->shape.rot.z), MTXMODE_APPLY);
+    } else {
+        Vec3s rot = a->shape.rot;
+
+        Matrix_SetTranslateRotateYXZ(a->world.pos.x + dx, y, a->world.pos.z + dz, &rot);
+    }
+    Matrix_Scale(a->scale.x, a->scale.y, a->scale.z, MTXMODE_APPLY);
+}
+
+// Around everything that draws the hull, inside the actor's interpolation scope. In world space (#254), the in-between
+// frames blend the two ticks' finished matrices, anchored to the actor's position. In the actor's space they would
+// rebuild its rotation from the table, and the steps would be back.
+static void RsBoat_HullMatrixBegin(const Actor* a) {
+    if (gRsBoatSmoothRock) {
+        FrameInterpolation_RecordWorldSpaceBegin();
+        Matrix_Push();
+        RsBoat_SetHullMatrix(a, 0.0f, 0.0f);
+    }
+}
+
+static void RsBoat_HullMatrixEnd(void) {
+    if (gRsBoatSmoothRock) {
+        Matrix_Pop();
+        FrameInterpolation_RecordWorldSpaceEnd();
+    }
+}
+
+// `boat footing`: where Link stands in the space of the matrix this hull is drawn with, the stack's top. Standing still,
+// he should not move in it at all. `tableY` is the height the engine's table would have stood him at.
+static void RsBoat_WatchFooting(const RsBoat* this, PlayState* play) {
+    RsBoatFooting* f = &gRsBoatFooting;
+    Player* player = GET_PLAYER(play);
+    MtxF hull;
+    MtxF inverse;
+    Vec3f world;
+    Vec3f at;
+    Vec3f table;
+    f32 v[RS_BOAT_FOOTING_AXES];
+    s32 i;
+
+    if (!f->on || player == NULL || !(player->actor.bgCheckFlags & BGCHECKFLAG_GROUND) ||
+        RsBoat_HullOf(play, player->actor.floorBgId) != this) {
+        return;
+    }
+    Matrix_Get(&hull);
+    if (SkinMatrix_Invert(&hull, &inverse) != 0) {
+        return;
+    }
+    world = player->actor.world.pos;
+    SkinMatrix_Vec3fMtxFMultXYZ(&inverse, &world, &at);
+    world.y = RsBoat_FloorYBy(play, player->actor.floorPoly, player->actor.floorBgId, world.x, world.z, world.y, 0);
+    SkinMatrix_Vec3fMtxFMultXYZ(&inverse, &world, &table);
+    v[RS_BOAT_FOOTING_X] = at.x;
+    v[RS_BOAT_FOOTING_Y] = at.y;
+    v[RS_BOAT_FOOTING_Z] = at.z;
+    v[RS_BOAT_FOOTING_TABLE_Y] = table.y;
+    for (i = 0; i < RS_BOAT_FOOTING_AXES; i++) {
+        f->lo[i] = f->ticks == 0 ? v[i] : MIN(f->lo[i], v[i]);
+        f->hi[i] = f->ticks == 0 ? v[i] : MAX(f->hi[i], v[i]);
+    }
+    f->ticks++;
+}
+
 // How far a boat is faded now, and with which passes: a sinking hull's fade, else `boat fade`'s (0: whole).
 static s32 RsBoat_Fade(const RsBoat* this, s32* passes) {
     *passes = this->sinkTicks > 0 ? RS_BOAT_FADE_BOTH : gRsBoatFadeTest.passes;
@@ -4029,7 +4159,9 @@ void RsBoat_DrawFaded(PlayState* play) {
         Matrix_SetTranslateRotateYXZ(a->world.pos.x, a->world.pos.y + a->shape.yOffset * a->scale.y, a->world.pos.z,
                                      &a->shape.rot);
         Matrix_Scale(a->scale.x, a->scale.y, a->scale.z, MTXMODE_APPLY);
+        RsBoat_HullMatrixBegin(a);
         RsBoat_DrawLists(boat, play, model, fade, passes);
+        RsBoat_HullMatrixEnd();
         FrameInterpolation_RecordCloseChild();
     }
 }
@@ -4052,6 +4184,8 @@ void RsBoat_Draw(Actor* thisx, PlayState* play) {
     if (this->culled) {
         return;
     }
+    RsBoat_HullMatrixBegin(thisx);
+    RsBoat_WatchFooting(this, play);
     // Faded (sinking, #284), its lists are drawn at the frame's end instead (RsBoat_DrawFaded): after every water,
     // the scene's, an actor's (Lake Hylia's is Bg_Spot06_Objects) and the scene water's sheet, so the faded hull
     // blends over the water rather than the water drawing over it or, behind its depth, leaving a hole.
@@ -4062,10 +4196,7 @@ void RsBoat_Draw(Actor* thisx, PlayState* play) {
         for (s32 k = 1; k <= gRsBoatCopiesTest.count; k++) {
             FrameInterpolation_RecordOpenChild(thisx, k);
             Matrix_Push();
-            Matrix_SetTranslateRotateYXZ(thisx->world.pos.x + gRsBoatCopiesTest.dx * k,
-                                         thisx->world.pos.y + thisx->shape.yOffset * thisx->scale.y,
-                                         thisx->world.pos.z + gRsBoatCopiesTest.dz * k, &thisx->shape.rot);
-            Matrix_Scale(thisx->scale.x, thisx->scale.y, thisx->scale.z, MTXMODE_APPLY);
+            RsBoat_SetHullMatrix(thisx, gRsBoatCopiesTest.dx * k, gRsBoatCopiesTest.dz * k);
             RsBoat_DrawLists(this, play, model, 0, passes);
             Matrix_Pop();
             FrameInterpolation_RecordCloseChild();
@@ -4094,6 +4225,8 @@ void RsBoat_Draw(Actor* thisx, PlayState* play) {
     OPEN_DISPS(gfxCtx);
     gSPSetGeometryMode(POLY_OPA_DISP++, G_CULL_BACK);
     CLOSE_DISPS(gfxCtx);
+
+    RsBoat_HullMatrixEnd();
 
     if (gRsBoatTestWater.active) {
         RsBoat_DrawTestWater(gfxCtx);

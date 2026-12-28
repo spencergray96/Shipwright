@@ -330,16 +330,17 @@ int32_t Cursor(const std::vector<std::string>& args, std::vector<std::string>& l
 // last drawn extent (x0,y0,x1,y1, screen, y down), `hud_shown=`/`b_shown=`/`b_moved=` what level 1 does to
 // START and A, and to B, and `detail_rect=` the journal's text band.
 std::string DescribeLevel(const RsMenuLevelState& level) {
-    char buf[512];
+    char buf[640];
     std::snprintf(buf, sizeof(buf),
                   "level=%d moving=%d loop=%d hold=%d tick=%d of=%d dir=%d pose=%d phase=%s sep=%.1f angle=%.1f "
                   "swaps=%d drop=%.1f hand_l=%.1f,%.1f,%.1f,%.1f hand_r=%.1f,%.1f,%.1f,%.1f hud_shown=%.3f "
-                  "b_shown=%.3f b_moved=%d detail_rect=%d,%d,%d,%d",
+                  "b_shown=%.3f b_moved=%d detail_rect=%d,%d,%d,%d style=%s shift=%.1f",
                   level.level, level.active ? 1 : 0, level.loop ? 1 : 0, level.hold ? 1 : 0, level.tick, level.ticks,
                   level.dir, level.pose, level.phase, level.separation, level.angle, level.swaps, level.drop,
                   level.hands[0][0], level.hands[0][1], level.hands[0][2], level.hands[0][3], level.hands[1][0],
                   level.hands[1][1], level.hands[1][2], level.hands[1][3], level.hudShown, level.bShown,
-                  level.bMoved ? 1 : 0, level.detail.x0, level.detail.y0, level.detail.x1, level.detail.y1);
+                  level.bMoved ? 1 : 0, level.detail.x0, level.detail.y0, level.detail.x1, level.detail.y1, level.style,
+                  level.shift);
     return buf;
 }
 
@@ -368,6 +369,12 @@ int32_t Level(const std::vector<std::string>& args, std::vector<std::string>& li
             ok = RsMenu_StartLevelLoop();
         } else if (word == "stop") {
             RsMenu_StopLevelLoop();
+        } else if (word == "style") {
+            // #317: where the closed bundle turns. Saved, and taken up by the next gesture.
+            if (args.size() < 3 || !RsMenu_SetLevelStyle(args[2])) {
+                Addf(lines, "op=level result=error error=arg %s", Describe().c_str());
+                return 1;
+            }
         } else if (word == "hold") {
             int32_t dir = 0;
             int32_t tick = 0;
@@ -1284,7 +1291,7 @@ int32_t Timer(const std::vector<std::string>& args, std::vector<std::string>& li
 const char* kUsage = "usage: menu open | close [now] | page <n> | primary [custom|vanilla] | "
                      "parchment [journal|quest_complete|web|flat] | "
                      "sweep [l|r|loop|hold <l|r> <tick>|stop] | "
-                     "level [down|up|loop|hold <down|up> <tick>|stop] | filler [n] | "
+                     "level [down|up|loop|hold <down|up> <tick>|stop|style center|shift|sweep] | filler [n] | "
                      "stress [<n> [same]|off|memo <on|off>] | "
                      "cursor [left|right|up|down|select|<id>] | probe [on|off] | backdrop green|off | kaleido | equips | hud | "
                      "flight hold <n>|release | song | "
@@ -1294,12 +1301,12 @@ const char* kUsage = "usage: menu open | close [now] | page <n> | primary [custo
                      "zoom in|out|"
                      "pan <dx> <dy>|paneasing default|off|<speed> <ramp_ms> <coast_ms>|trace on|off|dump [path]] | "
                      "focus [in|out|loop|hold <in|out> <tick>|stop] | "
-                     "hand [set link|boxes|grip fist|open|upper on|off|scale adult|child <s>|"
-                     "rot|wrist <l|r|both> <x> <y> <z>|offset <l|r|both> <dx> <dy>|elbow|vturn <l|r|both> <deg>|"
-                     "light <x> <y> <z> [ambient]|occlude on|off|cut tris|pixel|mixed|paper <z>|reach <k>|turnbend <l|r|both> <deg>|key <l|r|both> <tick> <dx> <dy> [down|up]|keypaper <l|r|both> <tick> <z> [down|up]|"
-                     "keyroll <l|r|both> <tick> <r> [down|up]|nudge <l|r|both> <tick> <dx> <dy> [down|up]|keys|roll <r>|thumb front|split|fingers back|split|skip <n>|cutalpha <a>|scrollfilter point|bilinear|rollinset <u>|"
+                     "hand [set link|boxes|grip fist|open|upper on|off|twosided on|off|sleevecap <depth>|off|default|mesh <l|r> <upper|fore|hand>|scale adult|child <s>|"
+                     "rot|wrist <l|r|both> <x> <y> <z>|elbow|vturn <l|r|both> <deg>|"
+                     "light <x> <y> <z> [ambient]|occlude on|off|cut tris|pixel|mixed|reach [l|r|both] <k>|turnbend <l|r|both> <deg>|key <l|r|both> <tick> <dx> <dy> [down|up]|keypaper <l|r|both> <tick> <z> [down|up]|"
+                     "keyroll <l|r|both> <tick> <r> [down|up]|nudge <l|r|both> <tick> <dx> <dy> [down|up]|keys|roll <r>|thumb front|split|fingers back|split|skip <n>|tris <l|r> [full]|tri <l|r> <i> front|back|fingers|auto|default [from to]|parts region|tris|overlaypaper <z>|platedepth on|off|platecuff <u>|patch <web|trim|sleevecap|gem> on|off|gem fixed|lit|web on|off|age adult|child|save|strength none|bracelet|silver|golden|save|cutalpha <a>|scrollfilter point|bilinear|rollinset <u>|"
                      "mode <l|r|both> anchor|keys|anchor <l|r|both> flat|upright <along> <in>|curve <k>|rigid on|off|derive|"
-                     "knuckle <l|r|both> auto|front|back|overlap <u>|girth <k>|"
+                     "knuckle <l|r|both> auto|front|back|overlap <u>|girth <k>|forereach [l|r|both] <k>|heel <y>|off|armback <u>|"
                      "trim on|off|reset] | dump";
 
 } // namespace
@@ -1406,14 +1413,14 @@ const ConsoleSink::Command menuCommand(
     "The mod-owned pause interface (sturdy-bassoon#111): open | close [now] | page <n> | "
     "primary [custom|vanilla] | parchment [journal|quest_complete|web|flat] | "
     "sweep [l|r|loop|hold <l|r> <tick>|stop] | "
-    "level [down|up|loop|hold <down|up> <tick>|stop] | filler [n] | "
+    "level [down|up|loop|hold <down|up> <tick>|stop|style center|shift|sweep] | filler [n] | "
     "stress [<n> [same]|off|memo <on|off>] | cursor [left|right|up|down|select|<id>] | "
     "probe [on|off] | backdrop green|off | kaleido | equips | hud | flight hold <n>|release | song | inv <kind> <a> <b> | "
     "namepanel custom <item>|off | map [reveal|node|hide <sx> <sy>|reveal all|none|fog hide|dim|icons on|off|"
     "walls image|lines|zoomed|wallwidth <tiles>|floor <px>|snap on|off|default|arrow vanilla|custom|zoom in|out|"
     "pan <dx> <dy>|paneasing default|off|<speed> <ramp_ms> <coast_ms>|trace on|off|dump [path]] | "
     "focus [in|out|loop|hold <in|out> <tick>|stop] | "
-    "hand [set|grip|upper|scale|rot|wrist|offset|elbow|vturn|light|occlude|cut|paper|reach|turnbend|key|keypaper|keyroll|nudge|keys|roll|thumb|fingers|skip|cutalpha|scrollfilter|rollinset|mode|anchor|knuckle|overlap|girth|trim|reset] | dump. "
+    "hand [set|grip|upper|scale|rot|wrist|elbow|vturn|light|occlude|cut|reach|turnbend|key|keypaper|keyroll|nudge|keys|roll|thumb|fingers|skip|tris|tri|mesh|sleevecap|parts|overlaypaper|platedepth|platecuff|patch|gem|web|age|strength|cutalpha|scrollfilter|rollinset|mode|anchor|knuckle|overlap|girth|forereach|heel|armback|trim|reset] | dump. "
     "The scroll opens on START when primary is custom (N64 L is the minimap's) "
     "and hard-freezes the world; primary decides which menu START opens, and is a subcommand because "
     "there is no console `set`. sweep rolls the scroll one page the way a shoulder press does, and "
@@ -1473,6 +1480,10 @@ level                         go into a quest's journal and back
   loop                        keep going down and up
   hold <down|up> <tick>       park the gesture at a tick
   stop                        end the loop or hold
+  style                       where the closed scroll turns (saved)
+    center                    in the middle, the original gesture (default)
+    sweep                     close onto the right roll, turn, open as it slides back
+    shift                     slide the whole scroll right, turn, slide back
 filler [<n>]                  add n test rows to the quest list
 stress                        replace the page with a dense glyph test
   off                         end the test and restore everything
@@ -1575,16 +1586,19 @@ hand                          the scroll's hands, Link's own arms (#299; saved)
   upper                       the upper arm, where the tunic's sleeve shows
     on                        drawn (default)
     off                       hand and forearm only
+    twosided on|off           the child's upper arm drawn with no culling, so the sleeve's inside fills in
+  sleevecap <depth>|off|default  the drawn age's sleeve closed at the shoulder: its chest weld pulled onto the arm (200)
+  mesh <l|r> <upper|fore|hand>  dump a list's vertices and triangles (diagnostic)
   scale                       model units to screen units
     adult <s>                 adult Link's (default 0.07)
     child <s>                 child Link's (default 0.09)
   rot <l|r|both> <x> <y> <z>  the hand's angles about its grip, degrees
   wrist <l|r|both> <x> <y> <z>  the forearm's angles at the wrist, degrees
-  offset <l|r|both> <dx> <dy> the grip point where no key entry is set (the right, r -5 25)
   elbow <l|r|both> <deg>      bend the upper arm at the elbow
   vturn <l|r|both> <deg>      an extra turn in the journal's upright pose
-  turnbend <l|r|both> <deg>   a wrist bend mid-turn (default l 0, r 30); 0 is off
-  reach <k>                   the upper arm's length, times its own (default 2.5)
+  turnbend <l|r|both> <deg>   a wrist bend mid-turn (default l 0, r 0); 0 is off
+  reach <k>                   the upper arm's length, times its own (the drawn age's; adult 1, child 1)
+  reach <l|r|both> <k>|default  one of the child's arms only (1 = the model's own length)
   key <l|r|both> <tick> <dx> <dy> [down|up]  the offset at one tick of the level gesture
   keypaper <l|r|both> <tick> <z> [down|up]  the paper at one tick of the level gesture
   keyroll <l|r|both> <tick> <r> [down|up]  the roll depth at one tick of the level gesture
@@ -1598,6 +1612,36 @@ hand                          the scroll's hands, Link's own arms (#299; saved)
     back                      always behind it, cut by its silhouette (default)
     split                     cut like the rest of the hand
   skip <n>                    leave out the hand's nth triangle, to map them; -1 off
+  tris <l|r> [full]           last frame's hand triangles: index, centre in the hand's own space, pass (#317); full adds the vertices, in the hand's space and on screen
+  parts                       how the thumb, knuckle and fingers are picked (#317)
+    region                    by where they are in the hand's own space, gloves and plates with them (default)
+    tris                      by the adult open hand's triangle tables, plates cut on their own
+  overlaypaper <z>            with gauntlets on, set the hand this much further back from tick 14 to the upright rest (default 2; 0 off)
+  platedepth                  with gauntlets on, the thumb's root against the plate (#317)
+    on                        root in front, giving way only where the plate is nearer (default)
+    off                       root's back half cut by the scroll (owner look 3)
+  platecuff <u>               with gauntlets on, the plate's wrist end drawn this much nearer, over the forearm (default 6; 0 off)
+  gem                         the gauntlets' red gem (#317)
+    fixed                     a shade of its own, the same at every angle (default)
+    lit                       the game's: lit and reflecting, it flickers through the turn
+  patch                       the fixes to the vanilla meshes, by name (#334)
+    web on|off                the web across the thumb's notch
+    trim on|off               the sleeve's flared vertex pulled in
+    sleevecap on|off          the drawn age's sleeve closed at the shoulder
+    gem on|off                the gauntlets' gem in a fixed shade
+  web                         a small web across the notch between the thumb and the hand, behind the roll (#317)
+    on                        drawn (default)
+    off                       not drawn
+  age                         draw the hands as this age, not the save's (#317)
+    adult                     adult Link's hands
+    child                     young Link's hands
+    save                      the save's age (default)
+  strength                    draw the hands with this arm equipment, not the save's (#317)
+    none                      bare arms
+    bracelet                  the Goron bracelet (young Link)
+    silver                    the silver gauntlets (adult)
+    golden                    the golden gauntlets (adult)
+    save                      the save's (default)
   cutalpha <a>                where the scroll's edges start hiding the hands, 0-255; above 8 bilinear (default 8)
   scrollfilter                how the scroll's art is sampled
     point                     like its depth occluder, so the two edges coincide (default)
@@ -1611,13 +1655,18 @@ hand                          the scroll's hands, Link's own arms (#299; saved)
     upright <along> <in>      the upright scroll's grip
     curve <k>                 shape the path, the turn's blend to the power k (default 1)
     rigid on|off              turn with the roll exactly instead of the swivel
-    derive                    back to the points derived from the key table's ends
+    derive                    back to the points derived from the key table's ends (young Link's flat: his own default)
   knuckle <l|r|both>          the brown face between the index finger and the palm
     auto                      cut like the rest
     front                     always in front, with the thumb
     back                      always behind, with the fingers (default)
-  overlap <u>                 slide the forearm into the hand at the wrist, model units (default 40)
-  girth <k>                   the forearm's thickness, times its own (default 1.1)
+  overlap <u>                 slide the forearm into the hand at the wrist, model units (the drawn age's; adult 40, child 22.8)
+  girth <k>                   the forearm's thickness, times its own (the drawn age's; adult 1, child 1)
+  forereach <k>               the forearm stretched about the wrist, its elbow off screen (the drawn age's; adult 1, child 1)
+  forereach <l|r|both> <k>|default  one of the child's arms only (1 = the model's own length)
+  heel <y>|off                the child's heel (hand y below this) drawn in front of the roll (default 130)
+  armback <u>                 the arm drawn this far behind the hand, so the hand's outline is the seam (the drawn age's; child 10)
+  tri <l|r> <i> <pass> [a b]  the child's triangle i drawn front|back|fingers on down ticks a-b (up = 24-t); auto, or default (the rows)
   light <x> <y> <z> [ambient] the light's direction, and the ambient level
   occlude                     whether the scroll hides what is behind it
     on                        the hands hold the scroll (default)
@@ -1626,7 +1675,6 @@ hand                          the scroll's hands, Link's own arms (#299; saved)
     mixed                     whole triangles in front of the rolls, the rest per pixel (default)
     tris                      along its triangles, at the flat plane
     pixel                     per pixel, by depth
-  paper <z>                   the scroll's depth against the grip where no key entry is set (default 8)
   trim                        the sleeve's flared vertex pulled in
     on                        trimmed (default)
     off                       the game's own sleeve
