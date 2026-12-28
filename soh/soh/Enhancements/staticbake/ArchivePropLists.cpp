@@ -531,6 +531,10 @@ extern "C" const char* ArchiveProps_AnimMissName(s32 miss) {
 
 namespace ArchiveProps {
 
+uint32_t RegisterListScrolls(const char* path) {
+    return RegisterScrolls(path);
+}
+
 uint32_t OfferRoom(s32 sceneNum, s32 roomNum) {
     const RoomKey room = { sceneNum, roomNum };
     auto declared = sDeclared.find(room);

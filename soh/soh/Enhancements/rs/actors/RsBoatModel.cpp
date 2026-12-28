@@ -53,6 +53,9 @@ std::shared_ptr<Fast::DisplayList> Load(const char* path, bool quiet = false) {
     }
     SPDLOG_INFO("[rs_boat] drawing a boat from {}", path);
     sLengths[(const Gfx*)list->Instructions.data()] = (u32)list->Instructions.size();
+    // Its textures that scroll in RS (Nieve's fire cape, sturdy-bassoon#352), before the caller can offer the list to
+    // the bake: a baked draw keeps the rate it was recorded under. The rates bind to image paths and outlive the list.
+    ArchiveProps::RegisterListScrolls(path);
     return list;
 }
 
