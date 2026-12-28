@@ -50,6 +50,29 @@ AnimationHeaderCommon* ResourceMgr_LoadAnimByName(const char* path);
 char* ResourceMgr_GetNameByCRC(uint64_t crc, char* alloc);
 Gfx* ResourceMgr_LoadGfxByCRC(uint64_t crc);
 Gfx* ResourceMgr_LoadGfxByName(const char* path);
+
+// The by-name lookups made every tick while drawing, remembered (ResourceManagerHelpers.cpp). `path` may be any string.
+Gfx* LinkLookup_LoadGfx(const char* path);           // ResourceMgr_LoadGfxByName
+uint8_t LinkLookup_IsCustom(const char* path);       // ResourceGetIsCustomByName
+uint8_t LinkLookup_HasReplacement(const char* path); // ResourceGetIsCustomByName || ResourceMgr_FileAltExists
+// The same for any display list drawn by name: gSPDisplayList and gSPDisplayListOffset (GbiWrap.cpp) call it.
+Gfx* DrawLookup_LoadGfx(const char* path);
+
+typedef struct {
+    uint64_t hits;    // answered from memory
+    uint64_t fills;   // looked up and remembered
+    uint64_t clears;  // times everything was forgotten because the resource cache changed
+    uint64_t stale;   // verify only: remembered answers that differed from a fresh lookup
+    uint32_t entries; // remembered now
+    uint32_t buckets; // hash buckets behind them
+} LinkLookupStats;
+extern LinkLookupStats gLinkLookupStats;
+// Both on in every launch; `agenttest tickup memo|dlist` switches them for a session.
+extern bool gLinkLookupMemo; // the LinkLookup_ ones
+extern bool gDrawLookupMemo; // DrawLookup_LoadGfx
+// Look every answer up afresh too, count disagreements and use the fresh one: these, and what RsNpc.c and RsNpcModel.c
+// hold (gRsNpcHeldStats).
+extern bool gLinkLookupVerify;
 uint8_t ResourceMgr_FileIsCustomByName(const char* path);
 void ResourceMgr_PatchGfxByName(const char* path, const char* patchName, int index, Gfx instruction);
 void ResourceMgr_PatchCustomGfxByName(const char* path, const char* patchName, int index, Gfx instruction);

@@ -31,6 +31,7 @@
 #include "soh/resource/type/scenecommand/SetEchoSettings.h"
 #include "soh/resource/type/scenecommand/SetAlternateHeaders.h"
 #include <spdlog/spdlog.h>
+#include "soh/ActorDB.h"
 #include "soh/custom/scenes/test_level/CustomTestLevel.h"
 #include "soh/custom/scenes/grid_tool/GridToolSceneRegistry.h"
 #include "soh/Enhancements/staticbake/StaticBakeRegistry.h"
@@ -50,6 +51,9 @@ bool Scene_CommandSpawnList(PlayState* play, SOH::ISceneCommand* cmd) {
     play->linkAgeOnLoad = gSaveContext.linkAge;
     s16 linkObjectId = gLinkObjectIds[gSaveContext.linkAge];
 
+    // As z_scene.c does. Upstream leaves this out, which is safe only while Link's entry keeps its
+    // always-loaded default; the custom scenes write it, so every load has to (sturdy-bassoon#361).
+    ActorDB::Instance->RetrieveEntry(play->linkActorEntry->id).entry.objectId = linkObjectId;
     Object_Spawn(&play->objectCtx, linkObjectId);
 
     return false;

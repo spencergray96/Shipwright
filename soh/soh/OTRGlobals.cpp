@@ -1843,8 +1843,8 @@ void RunCommands(Gfx* Commands, int time, int step, int denom, int count) {
         intp->mMtxPaletteSetId = FrameInterpolation_PaletteSetId(tickFramePalettes);
         intp->mMtxPalettes = palettes;
         intp->mMtxPaletteCount = palettes != nullptr ? paletteCount : 0;
-        wnd->DrawAndRunGraphicsCommands(Commands, mtx_replacements);
-        AgentTest_NoteFrameEnd(); // SOH [sturdy-bassoon#253] the perf marker's worst frame
+        const bool rendered = wnd->DrawAndRunGraphicsCommands(Commands, mtx_replacements);
+        AgentTest_NoteFrameEnd(rendered ? 1 : 0, i == 0 ? 1 : 0); // SOH [sturdy-bassoon#253] the perf line's frames
         RsMenuMapPage_NoteFrame((float)time / denom); // SOH [sturdy-bassoon#313] the drawn view, this frame
         intp->mInterpolationIndex++;
     }
@@ -1937,6 +1937,12 @@ extern "C" uint16_t OTRGetPixelDepth(float x, float y) {
     }
 
     return wnd->GetPixelDepth(x, y);
+}
+
+// 1 when OTRGetPixelDepth answers from the read issued a call (a tick) earlier: the late depth readback on DX11.
+extern "C" int OTRPixelDepthIsLate() {
+    auto wnd = std::dynamic_pointer_cast<Fast::Fast3dWindow>(Ship::Context::GetRawInstance()->GetWindow());
+    return wnd != nullptr && wnd->PixelDepthIsLate() ? 1 : 0;
 }
 
 extern "C" Sprite* GetSeedTexture(uint8_t index) {

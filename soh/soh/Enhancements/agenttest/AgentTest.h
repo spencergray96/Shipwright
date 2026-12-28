@@ -18,11 +18,14 @@ extern "C" {
 // contain a space; that is the contract every acceptance script depends on.
 void AgentTest_WriteMarker(const char* text);
 
-// One rendered frame has been submitted (RunCommands, OTRGlobals.cpp; sturdy-bassoon#253). The perf marker's
+// One frame attempt has ended (RunCommands, OTRGlobals.cpp; sturdy-bassoon#253). The perf marker's
 // frame_max_ms= is the longest gap between two of these over its interval, and frame_late= how many gaps ran
 // past 1.2x the cap's frame: "does it hold the cap" needs the worst frame, which a mean fps cannot show (a
-// frame that also runs the 20 Hz tick costs the tick on top). One clock read a frame, in every session.
-void AgentTest_NoteFrameEnd(void);
+// frame that also runs the 20 Hz tick costs the tick on top). `rendered` is 0 for an attempt the window backend
+// dropped (nothing drawn or presented), `firstOfTick` 1 for the first attempt after a game tick. The first
+// *rendered* frame after a tick is the tick-carrying frame (tickf_ms); every other rendered frame is restf_ms;
+// drops count in frame_drop only. One clock read an attempt, in agent mode only.
+void AgentTest_NoteFrameEnd(int rendered, int firstOfTick);
 
 #ifdef __cplusplus
 }

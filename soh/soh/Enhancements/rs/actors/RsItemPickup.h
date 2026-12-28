@@ -4,6 +4,8 @@
 #include <stdbool.h>
 
 #include "z64.h"
+#include "RsSettle.h"
+#include "RsStandDown.h"
 
 // The inventory's actor (sturdy-bassoon#286, items/RsItems.h): one actor, three uses, all drawing an item's icon
 // as a sprite that faces the camera.
@@ -52,6 +54,8 @@ typedef struct RsItemPickup {
     /* */ int32_t onceFlag; // a counted pickup's once-only world flag, or -1
     /* */ int32_t valid;    // 0 when params name nothing this build has
     /* */ int32_t timer;    // a float's ticks left
+    /* */ RsSettle settle;  // its floor check, skipped while it lies still (RsSettle.h)
+    /* */ RsStandDown standDown; // what it leaves out while Link is far away (RsStandDown.h)
 } RsItemPickup;
 
 #ifdef __cplusplus
