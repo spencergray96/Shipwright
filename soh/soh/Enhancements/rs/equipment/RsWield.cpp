@@ -48,9 +48,10 @@ enum RollName { kCarried, kAimed, kDrawn, kString, kRolls };
 const char* const kRollNames[kRolls] = { "carried", "aimed", "drawn", "string" };
 
 // How first person reshapes the item: equip_fit.py's SHAPE, in its order. Percent longer along the grip, and degrees
-// each arm is turned back toward him.
-enum ShapeName { kStretch, kBend, kShapes };
-const char* const kShapeNames[kShapes] = { "stretch", "bend" };
+// each arm is turned back toward him, percent narrower across, and
+// degrees its top is tipped toward the palm's side.
+enum ShapeName { kStretch, kBend, kSlim, kLean, kShapes };
+const char* const kShapeNames[kShapes] = { "stretch", "bend", "slim", "lean" };
 constexpr float kShapeMost = 45.0f;
 
 // How the first-person arm's thumb folds round the item: equip_fit.py's THUMB, in its order.
@@ -101,7 +102,7 @@ struct {
 // takes about half a second to straighten.
 bool sTryingRoll[kRolls] = {};
 float sTriedRoll[kRolls] = {};
-bool sTryingShape[kShapes] = {}; // the same for `wield stretch` and `wield bend`
+bool sTryingShape[kShapes] = {}; // the same for `wield stretch`, `bend`, `slim` and `lean`
 float sTriedShape[kShapes] = {};
 bool sTryingArrow = false; // and for `wield arrow`
 float sTriedArrow = 0.0f;
@@ -116,13 +117,13 @@ int AgeOf(const std::string& name) {
     return name == "adult" ? LINK_AGE_ADULT : name == "child" ? LINK_AGE_CHILD : -1;
 }
 
-// One string half lying along x, two crossed ribbons so it shows from any side.
+// One string half lying along x: four sides and two ends, so it is solid from any side.
 #define STRING_VERTEX(x, y, z) { { { x, y, z }, 0, { 0, 0 }, { 255, 255, 255, 255 } } }
 Vtx sStringHalf[] = {
-    STRING_VERTEX(0, -kStringHalf, 0), STRING_VERTEX(0, kStringHalf, 0),
-    STRING_VERTEX(kStringLong, kStringHalf, 0), STRING_VERTEX(kStringLong, -kStringHalf, 0),
-    STRING_VERTEX(0, 0, -kStringHalf), STRING_VERTEX(0, 0, kStringHalf),
-    STRING_VERTEX(kStringLong, 0, kStringHalf), STRING_VERTEX(kStringLong, 0, -kStringHalf),
+    STRING_VERTEX(0, -kStringHalf, 0), STRING_VERTEX(0, 0, -kStringHalf),
+    STRING_VERTEX(0, kStringHalf, 0), STRING_VERTEX(0, 0, kStringHalf),
+    STRING_VERTEX(kStringLong, -kStringHalf, 0), STRING_VERTEX(kStringLong, 0, -kStringHalf),
+    STRING_VERTEX(kStringLong, kStringHalf, 0), STRING_VERTEX(kStringLong, 0, kStringHalf),
 };
 
 int NumbersOf(const std::string& what) {
@@ -375,33 +376,49 @@ float GripHalf(const Wield& w) {
 
 // The item's shape in first person, or as RS made it. In the hand limb's space, before any roll: equip_fit.py's reshape.
 struct Shape {
-    float stretch = 1.0f, s = 0.0f, c = 1.0f, armsFrom = 0.0f, gripY = 0.0f;
+    float stretch = 1.0f, s = 0.0f, c = 1.0f, armsFrom = 0.0f, gripY = 0.0f, across = 1.0f, gripZ = 0.0f, leanS = 0.0f,
+          leanC = 1.0f;
     bool changes = false;
 };
 
 Shape ShapeNow(const Wield& w, bool firstPerson) {
-    const float stretch = ShapeOf(w, kStretch), bend = ShapeOf(w, kBend);
-    if (!firstPerson || (stretch == 0.0f && bend == 0.0f)) {
+    const float stretch = ShapeOf(w, kStretch), bend = ShapeOf(w, kBend), slim = ShapeOf(w, kSlim),
+                lean = (float)DEG_TO_RAD(ShapeOf(w, kLean));
+    if (!firstPerson || (stretch == 0.0f && bend == 0.0f && slim == 0.0f && lean == 0.0f)) {
         return {};
     }
     const int age = gSaveContext.linkAge;
     const float a = (float)DEG_TO_RAD(bend);
-    return { 1.0f + stretch / 100.0f, sinf(a), cosf(a), GripHalf(w), w.gripY[age], true };
+    return { 1.0f + stretch / 100.0f, sinf(a), cosf(a), GripHalf(w), w.gripY[age],
+             1.0f - slim / 100.0f, w.gripZ[age], sinf(lean), cosf(lean), true };
+}
+
+// The last of it: the whole item tipped across the line he aims along.
+Vec3f Lean(const Shape& to, const Vec3f& p, float z) {
+    const float dz = p.z - z;
+    return { p.x * to.leanC - dz * to.leanS, p.y, z + p.x * to.leanS + dz * to.leanC };
 }
 
 Vec3f Reshape(const Shape& to, const Vec3f& p, Vec3f* normal = nullptr) {
     const float side = p.x < 0.0f ? -1.0f : 1.0f;
     const float x = fabsf(p.x) * to.stretch, out = x - to.armsFrom;
-    if (!to.changes || out <= 0.0f) {
-        return { side * x, p.y, p.z };
-    }
+    const float z = to.gripZ + (p.z - to.gripZ) * to.across;
     if (normal != nullptr) {
+        normal->z /= to.across;
+    }
+    if (normal != nullptr && out > 0.0f) {
         const float nx = side * normal->x, ny = normal->y;
         normal->x = side * (nx * to.c + ny * to.s);
         normal->y = ny * to.c - nx * to.s;
     }
+    if (normal != nullptr) {
+        *normal = Lean(to, *normal, 0.0f);
+    }
+    if (!to.changes || out <= 0.0f) {
+        return Lean(to, { side * x, p.y, z }, to.gripZ);
+    }
     const float dy = p.y - to.gripY;
-    return { side * (to.armsFrom + out * to.c + dy * to.s), to.gripY - out * to.s + dy * to.c, p.z };
+    return Lean(to, { side * (to.armsFrom + out * to.c + dy * to.s), to.gripY - out * to.s + dy * to.c, z }, to.gripZ);
 }
 
 // A copy of one of the item's triangle lists whose vertices are in the hand limb's space, reshaped: the archive's own
@@ -689,6 +706,10 @@ static bool DrawString(Player* player, PlayState* play, const Vec3f& vanillaAt) 
         Matrix_Scale(sqrtf(flat * flat + dz * dz) / kStringLong, 1.0f, 1.0f, MTXMODE_APPLY);
         gSPMatrix(POLY_XLU_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
         gSPVertex(POLY_XLU_DISP++, (uintptr_t)sStringHalf, ARRAY_COUNT(sStringHalf), 0);
+        for (int side = 0; side < 4; side++) {
+            const int next = (side + 1) % 4;
+            gSP2Triangles(POLY_XLU_DISP++, side, next, next + 4, 0, side, next + 4, side + 4, 0);
+        }
         gSP2Triangles(POLY_XLU_DISP++, 0, 1, 2, 0, 0, 2, 3, 0);
         gSP2Triangles(POLY_XLU_DISP++, 4, 5, 6, 0, 4, 6, 7, 0);
         Matrix_Pop();
@@ -743,11 +764,11 @@ int32_t RsWieldConsole_Run(const std::vector<std::string>& args, std::vector<std
         const auto shape = [&](int name) { return w != nullptr ? ShapeOf(*w, name) : 0.0f; };
         const auto roll = [&](int name) { return w != nullptr ? RollOf(*w, name) : 0.0f; };
         Addf(lines, "op=status result=ok held=%s loaded=%d fists=%d first_person=%d strings=%d arrows=%d "
-             "arrow_at=%.0f,%.0f,%.0f arrow_moved=%.0f arrow_up=%.0f roll=%.0f,%.0f,%.0f,%.0f roll_now=%.0f stretch=%.0f bend=%.0f",
+             "arrow_at=%.0f,%.0f,%.0f arrow_moved=%.0f arrow_up=%.0f roll=%.0f,%.0f,%.0f,%.0f roll_now=%.0f stretch=%.0f bend=%.0f slim=%.0f lean=%.0f",
              gear != nullptr ? gear->token : "none", w != nullptr, sDrawn.fists,
              sDrawn.firstPerson, sDrawn.strings, sDrawn.arrows, sDrawn.arrowAt.x, sDrawn.arrowAt.y, sDrawn.arrowAt.z,
              sDrawn.arrowMoved, sDrawn.arrowUp, roll(kCarried), roll(kAimed), roll(kDrawn), roll(kString), sRoll,
-             shape(kStretch), shape(kBend));
+             shape(kStretch), shape(kBend), shape(kSlim), shape(kLean));
         return 0;
     }
     if (sub == "roll" && args.size() == 2 && args[1] == "list") {
@@ -798,7 +819,7 @@ int32_t RsWieldConsole_Run(const std::vector<std::string>& args, std::vector<std
         Addf(lines, "op=arrow result=ok by=%s", args[1].c_str());
         return 0;
     }
-    Addf(lines, "op=%s result=error error=usage usage=status|roll_<carried|aimed|drawn|string>_<degrees>|roll_list|stretch_<percent>|bend_<degrees>|arrow_<units>",
+    Addf(lines, "op=%s result=error error=usage usage=status|roll_<carried|aimed|drawn|string>_<degrees>|roll_list|stretch_<percent>|bend_<degrees>|slim_<percent>|lean_<degrees>|arrow_<units>",
          sub == "roll" || sub == "arrow" || shaped != std::end(kShapeNames) ? sub.c_str() : "unknown");
     return 1;
 }
@@ -809,8 +830,8 @@ const ConsoleSink::Command wieldCommand(
     "wield", RsWieldConsole_Run,
     "How the RS gear in Link's hand is drawn (sturdy-bassoon#340): status | "
     "roll carried|aimed|drawn|string <degrees> | roll list | stretch <percent> | bend <degrees> | "
-    "arrow <units>. `gear equip` puts it on a button.",
-    { { "status|roll|stretch|bend|arrow", Ship::ArgumentType::TEXT },
+    "slim <percent> | lean <degrees> | arrow <units>. `gear equip` puts it on a button.",
+    { { "status|roll|stretch|bend|slim|lean|arrow", Ship::ArgumentType::TEXT },
       { "carried|aimed|drawn|string|list", Ship::ArgumentType::TEXT, true },
       { "degrees", Ship::ArgumentType::TEXT, true } });
 
@@ -821,9 +842,11 @@ roll                turns the item about its grip, until a restart
   aimed             in first person with no arrow: then degrees
   drawn             with an arrow drawn back: then degrees
   string            the bowstring's lower end while aimed: then degrees
-  list              the item's own rolls, stretch, bend and arrow again
+  list              the item's own rolls, shape and arrow again
 stretch             first person only, until a restart: percent longer
 bend                first person only, until a restart: degrees each arm is turned back toward him
+slim                first person only, until a restart: percent narrower across
+lean                first person only, until a restart: degrees its top is tipped toward the palm's side
 arrow               until a restart: how far to the side of his fist's middle a nocked arrow lies
 )");
 

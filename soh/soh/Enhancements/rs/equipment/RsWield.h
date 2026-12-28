@@ -19,7 +19,7 @@
 // The `wield` console command, and `agenttest wield` (each line an `rs_wield <line>` marker). `args[0]`:
 //   status        op=status result=ok held=<token|none> loaded=<0|1> fists=<n> first_person=<n> strings=<n>
 //                 arrows=<n> arrow_at=<x>,<y>,<z> arrow_moved=<n> arrow_up=<n> roll=<carried>,<aimed>,<drawn>,<string> roll_now=<degrees>
-//                 stretch=<percent> bend=<degrees>
+//                 stretch=<percent> bend=<degrees> slim=<percent> lean=<degrees>
 //                 `loaded` is whether the archive gave a list and a fit. The counts are draws since the game
 //                 started: the hand with the item, how many of those were in first person, the bowstring, and the
 //                 nocked arrows slid clear of the wood. They are how a run with nobody watching tells that it drew.
@@ -31,10 +31,11 @@
 //                 to find a list's `roll` by eye. The name is carried (third person), aimed (first
 //                 person, no arrow) or drawn (an arrow back, in either); or string, the bowstring's lower end
 //                 while aimed. rc=1 error=bad_degrees otherwise
-//   roll list     the list's own rolls, stretch, bend and arrow again
-//   stretch <percent>, bend <degrees>
+//   roll list     the list's own rolls, shape and arrow again
+//   stretch <percent>, bend <degrees>, slim <percent>, lean <degrees>
 //                 try another first-person shape than the list's `shape`, -45 to 45, for as long as a roll: the item
-//                 longer along the grip, and each arm turned back toward him. rc=1 error=bad_number otherwise
+//                 longer along the grip, each arm turned back toward him, narrower across, and its top tipped
+//                 toward the palm's side. rc=1 error=bad_number otherwise
 //   arrow <units> try another `arrow` than the list's, -600 to 600, for as long as a roll: how far to the palm's side
 //                 of the fist's middle a nocked arrow passes the wood. rc=1 error=bad_number otherwise
 // Returns 0 when it ran, 1 on a refusal.
