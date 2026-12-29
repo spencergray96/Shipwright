@@ -227,7 +227,7 @@ snap                    north-up scroll on whole screen pixels (not saved)
   off                   sub-pixel scroll, the shimmer A/B
 walls                   how the walls draw (saved)
   image                 the picture's own pixels, two a tile
-  lines                 lines at screen resolution, diagonals too
+  lines                 lines at screen resolution, diagonals too (default)
 wallwidth               straight walls' width as lines, in hundredths of an RS tile (saved)
   <n>                   10 to 200
   default               50: the picture's own

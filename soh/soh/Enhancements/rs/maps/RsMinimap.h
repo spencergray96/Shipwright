@@ -64,7 +64,7 @@ typedef enum {
     RS_MINIMAP_WALLS_IMAGE = 0, // the picture's own pixels
     RS_MINIMAP_WALLS_LINES = 1, // lines over the edgeless picture
 } RsMinimapWalls;
-#define RS_MINIMAP_WALLS_DEFAULT RS_MINIMAP_WALLS_IMAGE
+#define RS_MINIMAP_WALLS_DEFAULT RS_MINIMAP_WALLS_LINES // the owner's pick, 2026-12-29
 // On screen: a circle this many N64 pixels across the radius, at the bottom right where vanilla's overworld map is.
 #define RS_MINIMAP_SCREEN_RADIUS 32
 
