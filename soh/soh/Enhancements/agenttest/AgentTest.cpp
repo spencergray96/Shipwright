@@ -46,6 +46,7 @@
  *        tickf_ms=<f> ... tick3_ms=<f> rb_nr=<n> rb_late=0|1 tickup=<dddddd> tu_fill=<n> tu_sweep=<n> tu_hookpass=<n>
  *        settle=<0-2> settle_skip=<n> settle_full=<n> standdown=0|1 sd_stood=<n> sd_offlist=<n>
  *        firec=<0-2> fr_ops=<n> fr_ch=<n>
+ *        npcmtx=<0-2> npc_bodies=<n>
  *                                        (the frame account, appended: the tick-carrying frame against
  *                                        the rest, the ImGui layer, EndFrame, the limiter, Present, the
  *                                        depth readback, GPU time, then the late readback's not-ready
@@ -750,7 +751,8 @@
  *                                          Since #282 where they are and the piers' operations
  *                                          (boats/RsBoatDock.h). Since #284 their HP (boats/RsBoatHealth.h).
  *                                          RsBoatConsole.h documents every line
- *   agenttest rsnpc status|blend [on|off|default]|fade [<s>|default]|play <idx|all> <name>|palette [on|off]
+ *   agenttest rsnpc status|blend [on|off|default]|fade [<s>|default]|play <idx|all> <name>|palette [on|off]|
+ *                    mtx [on|off|verify|room <slots>|room default]
  *                                          RS NPC models (sturdy-bassoon#321, #314): how each moves (blending RS
  *                                          frames or RS's own steps) and an override for all, the cross-fade
  *                                          between sequences, and play starts an attack, a defend or a death.
@@ -1617,6 +1619,13 @@ void EmitPerf() {
         FrameInterpolationRecordStats record;
         FrameInterpolation_GetRecordStats(&record);
         line.Add(" firec=%d fr_ops=%u fr_ch=%u", (int)record.mode, record.ops, record.children);
+    }
+    // Limb NPCs' matrices left out of the arena (agenttest rsnpc mtx): 1 on, 0 off, 2 also checked; and the bodies the
+    // last tick drew.
+    {
+        FrameInterpolationPaletteStats npcs;
+        FrameInterpolation_GetPaletteStats(&npcs);
+        line.Add(" npcmtx=%d npc_bodies=%u", gRsNpcMtx, npcs.runs);
     }
     WriteMarker(line.buf);
     sTickf = {};
@@ -4133,7 +4142,8 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
               "interaction status|list|describe <id>|badcheck|spawn <id> <n> [dist] [cols] [spacing]|clear | "
               "boat list|spawn [<x> <z> [<yaw>]]|probe <x> <z>|water <x0> <z0> <x1> <z1> <y>|water clear|board [<idx>]|helm on|off [<idx>]|drive <t> <turn> <ticks>|"
               "lakehylia [on|off]|lakelevel [full|drained]|cam [..]|hud [on|off]|cull [on|off]|clear | "
-              "rsnpc status|blend [on|off|default]|fade [<s>|default]|play <idx|all> <name>|palette [on|off] | "
+              "rsnpc status|blend [on|off|default]|fade [<s>|default]|play <idx|all> <name>|palette [on|off]|"
+              "mtx [on|off|verify|room <slots>|room default] | "
               "balloon list|spawn [<x> <z> [<yaw> [<height>]]]|board [<idx>]|controls on|off [<idx>]|"
               "drive <t> <turn> <lift> <ticks>|tune [..]|cam [..]|abandon [..]|field [on|off]|clear | "
               "items list|give <item> [n]|take <item> [n]|set <item> <n>|reset|float <item> [n]|"
@@ -4369,7 +4379,8 @@ void RegisterAgentTest() {
               "interaction status|list|describe <id>|badcheck|spawn <id> <n> [dist] [cols] [spacing]|clear | "
               "boat list|spawn [<x> <z> [<yaw>]]|probe <x> <z>|water <x0> <z0> <x1> <z1> <y>|water clear|board [<idx>]|helm on|off [<idx>]|drive <t> <turn> <ticks>|"
               "lakehylia [on|off]|lakelevel [full|drained]|cam [..]|hud [on|off]|cull [on|off]|clear | "
-              "rsnpc status|blend [on|off|default]|fade [<s>|default]|play <idx|all> <name>|palette [on|off] | "
+              "rsnpc status|blend [on|off|default]|fade [<s>|default]|play <idx|all> <name>|palette [on|off]|"
+              "mtx [on|off|verify|room <slots>|room default] | "
               "balloon list|spawn [<x> <z> [<yaw> [<height>]]]|board [<idx>]|controls on|off [<idx>]|"
               "drive <t> <turn> <lift> <ticks>|tune [..]|cam [..]|abandon [..]|field [on|off]|clear | "
               "items list|give <item> [n]|take <item> [n]|set <item> <n>|reset|float <item> [n]|"

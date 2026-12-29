@@ -927,6 +927,50 @@ static vector<TickRun> sTickRuns;
 static vector<float> sTickFloats;
 static vector<Fast::MtxPalette> sTickPalettes;
 static uint64_t sTickPalettesBuilt;
+static bool sTickRecorded; // the tick recorded for interpolation, so not at 20 fps
+
+// #region SOH [sturdy-bassoon#342] Addresses that stand for matrices nobody writes. A display list names its matrices by
+// address, and a limb NPC's are all in its palette already, so what it needs is an address of its own and not the 64
+// bytes a slot behind it, which filled the opaque arena at about 120 NPCs in view. The array is only ever touched by
+// `rsnpc mtx verify`; until then Windows gives its pages no memory. 131,072 slots are 300 NPCs of the largest kind
+// but one (Vardorvis, 390). Past them PaletteRoom answers NULL and the caller goes back to the arena.
+static constexpr uint32_t PALETTE_ROOM_SLOTS = 0x20000;
+static Mtx sPaletteRoom[PALETTE_ROOM_SLOTS];
+static uint32_t sPaletteRoomUsed; // this tick
+static uint32_t sPaletteRoomSize = PALETTE_ROOM_SLOTS;
+
+Mtx* FrameInterpolation_PaletteRoom(s32 slots) {
+    if (slots <= 0 || (uint32_t)slots > sPaletteRoomSize || sPaletteRoomUsed > sPaletteRoomSize - (uint32_t)slots) {
+        return nullptr;
+    }
+    Mtx* const at = &sPaletteRoom[sPaletteRoomUsed];
+    sPaletteRoomUsed += (uint32_t)slots;
+    return at;
+}
+
+void FrameInterpolation_PaletteRoomRange(uintptr_t* begin, uintptr_t* end) {
+    *begin = (uintptr_t)sPaletteRoom;
+    *end = (uintptr_t)(sPaletteRoom + PALETTE_ROOM_SLOTS);
+}
+
+void FrameInterpolation_SetPaletteRoom(uint32_t slots) {
+    sPaletteRoomSize = slots == 0 ? PALETTE_ROOM_SLOTS : std::min(slots, PALETTE_ROOM_SLOTS);
+}
+
+void FrameInterpolation_GetPaletteStats(FrameInterpolationPaletteStats* out) {
+    *out = {};
+    out->room = sPaletteRoomSize;
+    for (const TickRun& r : sTickRuns) {
+        out->runs++;
+        out->slots += r.count;
+        out->unwritten += r.dest >= sPaletteRoom && r.dest < sPaletteRoom + PALETTE_ROOM_SLOTS ? 1 : 0;
+    }
+}
+
+bool FrameInterpolation_TickRecorded(void) {
+    return sTickRecorded;
+}
+// #endregion
 
 const Fast::MtxPalette* FrameInterpolation_TickPalettes(size_t* count) {
     if (sTickPalettesBuilt != sTickGeneration) {
@@ -1144,6 +1188,7 @@ void FrameInterpolation_StartRecord(void) {
     sTickGeneration++;                        // sturdy-bassoon#335: a new tick, a new palette set
     sTickRuns.clear();
     sTickFloats.clear();
+    sPaletteRoomUsed = 0; // sturdy-bassoon#342: the last tick's frames are all drawn
     // #region SOH [sturdy-bassoon#347]
     if (used_mode != want_mode) {
         // Start both holders from nothing, so they agree from here on: this tick's frames draw what it records,
@@ -1178,6 +1223,7 @@ void FrameInterpolation_StartRecord(void) {
     if (OTRGlobals::Instance->GetInterpolationFPS() != 20) {
         is_recording = true;
     }
+    sTickRecorded = is_recording;
 }
 
 void FrameInterpolation_StopRecord(void) {
@@ -1321,8 +1367,16 @@ void FrameInterpolation_RecordMatrixMtxFToMtx(MtxF* src, Mtx* dest) {
 // sturdy-bassoon#331: `slots` matrices at `dest`, each the current matrix times its own 3x4 in `local` (12 floats a
 // slot, row-major, translation in each row's fourth), recorded as ONE item instead of four ops a slot. The caller
 // writes the Mtxs itself, unrecorded; an in-between frame draws lerp(last tick's local, this tick's) under the
-// frame's own current matrix.
+// frame's own current matrix. The run as the tick draws it is kept at 20 fps too: a run in PaletteRoom's addresses has
+// no other matrices (sturdy-bassoon#342).
 void FrameInterpolation_RecordPalette(Mtx* dest, const f32* local, s32 slots) {
+    // sturdy-bassoon#335: the run as the tick draws it, for its last frame (FrameInterpolation_TickPalettes).
+    TickRun& r = sTickRuns.emplace_back();
+    r.dest = dest;
+    r.count = (u32)slots;
+    r.offset = sTickFloats.size();
+    memcpy(r.base, Matrix_GetCurrent()->mf, sizeof(r.base));
+    sTickFloats.insert(sTickFloats.end(), local, local + (size_t)slots * 12);
     if (!is_recording)
         return;
     auto& d = append(Op::Palette).palette;
@@ -1337,13 +1391,6 @@ void FrameInterpolation_RecordPalette(Mtx* dest, const f32* local, s32 slots) {
     } else {
         d.base = *Matrix_GetCurrent();
     }
-    // sturdy-bassoon#335: the run as the tick draws it, for its last frame (FrameInterpolation_TickPalettes).
-    TickRun& r = sTickRuns.emplace_back();
-    r.dest = dest;
-    r.count = (u32)slots;
-    r.offset = sTickFloats.size();
-    memcpy(r.base, Matrix_GetCurrent()->mf, sizeof(r.base));
-    sTickFloats.insert(sTickFloats.end(), local, local + (size_t)slots * 12);
 }
 
 void FrameInterpolation_RecordMatrixToMtx(Mtx* dest, char* file, s32 line) {

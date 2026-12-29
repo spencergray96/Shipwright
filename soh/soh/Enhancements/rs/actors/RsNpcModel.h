@@ -126,6 +126,18 @@ extern s32 gRsNpcPalette;
 void RsNpcModel_SkinOffer(const char* listPath, const void* opa, const void* xlu);
 s32 RsNpcModel_SkinOn(void);
 
+// THE UNWRITTEN MATRICES (sturdy-bassoon#342): on the palette route a limb NPC's Mtxs are not written, nor given room
+// in POLY_OPA, where 64 bytes a slot stopped a crowd at about 120 bodies. Segment 0x0D points at an address that only
+// names them (FrameInterpolation_PaletteRoom); the skin never reads a matrix, and the interpreter works out the ones it
+// loads from the recorded palette, bit for bit what was written before. A tick that runs out of addresses goes back to
+// the arena for the rest. OFF writes them all to the arena again; VERIFY leaves the arena alone, writes them behind the
+// address, and compares each matrix the interpreter works out with the written one. The console's `rsnpc mtx`. Not saved.
+#define RS_NPC_MTX_OFF 0
+#define RS_NPC_MTX_ON 1
+#define RS_NPC_MTX_VERIFY 2
+extern s32 gRsNpcMtx;
+s32 RsNpcModel_MtxVerifyOn(void);
+
 // THE CULL (sturdy-bassoon#314 perf): the actor's cull volume is sized from its own model, not vanilla's 350-unit
 // default, so an NPC out of view is not drawn - a line-up of 36 spent ~1.5 ms a frame on NPCs behind the camera. The
 // radius is the farthest rest-pose vertex from the origin (RsVehicleDeck_ArchiveReach, at the drawn scale) times this

@@ -25,6 +25,7 @@ void RsNpcModel_Draw(Actor* thisx, PlayState* play);
 s32 gRsNpcLimbBlendOverride = -1;
 f32 gRsNpcCrossFade = RS_NPC_MODEL_CROSS_FADE_DEFAULT;
 s32 gRsNpcPalette = 1;
+s32 gRsNpcMtx = RS_NPC_MTX_ON;
 s32 gRsNpcHoldTables = 1;
 s32 gRsNpcHoldModel = 1;
 RsNpcHeldStats gRsNpcHeldStats;
@@ -474,13 +475,18 @@ static void RsNpcModel_SeqMatrices(const RsNpcLimbs* t, f64 since, s32 mode, s32
     }
 }
 
-#define RS_NPC_MAX_SLOTS 1024 // Vardorvis is 390 weight sets (skeletal): 390 Mtx, ~1,560 of POLY_OPA's 32,768 16-byte words
+#define RS_NPC_MAX_SLOTS 1024 // Vardorvis is 390 weight sets (skeletal), Duke Sucellus 727
 static f32 sMatNow[RS_NPC_MAX_SLOTS * 12];
 static f32 sMatPrev[RS_NPC_MAX_SLOTS * 12];
 static f32 sMatOut[RS_NPC_MAX_SLOTS * 12]; // THE PALETTE: the slots as drawn, the cross-fade applied
 
-// THE LIMBS, with THE CROSS-FADE: the matrices now under the actor's matrix, one Mtx a slot into `mtx`.
-static void RsNpcModel_LimbMatrices(RsNpcModel* this, const RsNpcLimbs* t, s32 blend, Mtx* mtx) {
+s32 RsNpcModel_MtxVerifyOn(void) {
+    return gRsNpcMtx == RS_NPC_MTX_VERIFY;
+}
+
+// THE LIMBS, with THE CROSS-FADE: the matrices now under the actor's matrix, one a slot, recorded for `mtx`. `write`:
+// into it as well (THE UNWRITTEN MATRICES); the old route always writes.
+static void RsNpcModel_LimbMatrices(RsNpcModel* this, const RsNpcLimbs* t, s32 blend, Mtx* mtx, s32 write) {
     const f64 now = RsAnimProp_ClockSeconds();
     f32 w = 1.0f; // the new sequence's share
     MtxF under;   // THE PALETTE: the actor's matrix, which every slot is built under
@@ -506,6 +512,9 @@ static void RsNpcModel_LimbMatrices(RsNpcModel* this, const RsNpcLimbs* t, s32 b
         for (s32 j = 0; j < 12; j++) {
             const f32 b = sMatNow[i * 12 + j];
             l[j] = w < 1.0f ? sMatPrev[i * 12 + j] + (b - sMatPrev[i * 12 + j]) * w : b;
+        }
+        if (!write) {
+            continue;
         }
         // MtxF's mf[column][row]: the table is row-major, translation in its fourth column.
         mf.xx = l[0]; mf.xy = l[1]; mf.xz = l[2]; mf.xw = l[3];
@@ -534,7 +543,8 @@ static void RsNpcModel_DrawLimbs(RsNpcModel* this, PlayState* play) {
     Gfx* model = RsNpcModel_LimbMesh(this, &xlu);
     const RsNpcLimbs* t = RsNpcModel_Seq(this, this->seqIndex, this->seq).limbs;
     const RsNpcLimbs* rest = RsNpcModel_StandLimbs(this);
-    Mtx* mtx;
+    Mtx* mtx = NULL;
+    s32 write;
 
     if (model == NULL || rest == NULL) {
         return; // logged once by RsBoat_ModelList / RsBoat_Limbs
@@ -549,8 +559,14 @@ static void RsNpcModel_DrawLimbs(RsNpcModel* this, PlayState* play) {
         RsNpcModel_SkinOffer(this->list, model, xlu); // THE SKIN: `rsnpc skin`
     }
     OPEN_DISPS(play->state.gfxCtx);
-    mtx = Graph_Alloc(play->state.gfxCtx, t->slots * sizeof(Mtx));
-    RsNpcModel_LimbMatrices(this, t, RsNpcModel_Blends(this), mtx);
+    if (gRsNpcPalette && gRsNpcMtx != RS_NPC_MTX_OFF) {
+        mtx = FrameInterpolation_PaletteRoom(t->slots); // THE UNWRITTEN MATRICES
+    }
+    write = mtx == NULL || gRsNpcMtx == RS_NPC_MTX_VERIFY;
+    if (mtx == NULL) {
+        mtx = Graph_Alloc(play->state.gfxCtx, t->slots * sizeof(Mtx));
+    }
+    RsNpcModel_LimbMatrices(this, t, RsNpcModel_Blends(this), mtx, write);
     Gfx_SetupDL_25Opa(play->state.gfxCtx);
     gSPSegment(POLY_OPA_DISP++, 0x0D, (uintptr_t)mtx); // a pointer in a C integer: the cast says so
     gSPMatrix(POLY_OPA_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_MODELVIEW | G_MTX_LOAD);
