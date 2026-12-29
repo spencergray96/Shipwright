@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
 
 #include <libultraship/bridge/consolevariablebridge.h>
 #include <ship/debug/Console.h>
@@ -44,7 +45,7 @@ using ConsoleSink::Addf;
     "lakelevel [full|drained] | cam [on|off|default] | cam height|dist|ease <n> | hud [on|off] | "             \
     "climb [hop|hands] | kind [skiff|sloop|raft] | tune [default] | tune <knob> <value> | wake [default|reset] | "  \
     "wake slots [<n>|default] | "                                                                                   \
-    "wake <knob> <value> | contact [<idx>] | still [on|off] | smoothfloat [on|off] | smoothrock [on|off] | sway [reset] | footing [reset] | cull [on|off] | catcher [idle|active [<kind>]] | "      "fade <0-255>|off [both|depth|colour] | sinkfade [on|off] | copies [<n> [<dx> <dz>]|off] | "                                                     "shadow [feet|circle|draped|default|reset] | "                                                                      "shadow size <n> | shadow anchor [auto|hull|link] | shadow trace | clear | " RS_BOAT_FIT_GRAMMAR " | "             RS_BOAT_DOCK_GRAMMAR     " | " RS_BOAT_HEALTH_GRAMMAR " | " RS_BOAT_HAZARD_GRAMMAR
+    "wake <knob> <value> | contact [<idx>] | still [on|off] | smoothfloat [on|off] | smoothrock [on|off] | sway [reset] | shade [reset|dump] | footing [reset] | cull [on|off] | catcher [idle|active [<kind>]] | "      "fade <0-255>|off [both|depth|colour] | sinkfade [on|off] | copies [<n> [<dx> <dz>]|off] | "                                                     "shadow [feet|circle|draped|default|reset] | "                                                                      "shadow size <n> | shadow anchor [auto|hull|link] | shadow trace | clear | " RS_BOAT_FIT_GRAMMAR " | "             RS_BOAT_DOCK_GRAMMAR     " | " RS_BOAT_HEALTH_GRAMMAR " | " RS_BOAT_HAZARD_GRAMMAR
 
 const char* kUsage = "op=usage result=error usage=\"boat " RS_BOAT_GRAMMAR "\"";
 
@@ -439,6 +440,94 @@ int32_t Sway(const std::vector<std::string>& args, std::vector<std::string>& lin
     Addf(lines, "op=sway result=ok smoothrock=%s frames=%d still=%d levels=%d max_step=%d range=%d",
          gRsBoatSmoothRock ? "on" : "off", (int)w.frames, (int)w.still, (int)w.levels,
          (int)lroundf(w.maxStep * 1000.0f), (int)lroundf(w.range * 1000.0f));
+    return 0;
+}
+
+// The light on a face of model-space normal `n`, as the interpreter sums it but not rounded: green, 0..255.
+float ShadeOf(const FrameInterpolationShade& tilt, const FrameInterpolationShade& light, const float n[3]) {
+    float w[3] = {};
+    for (int c = 0; c < 3; c++) {
+        w[c] = n[0] * tilt.axes[0][c] + n[1] * tilt.axes[1][c] + n[2] * tilt.axes[2][c];
+    }
+    const float len = sqrtf(w[0] * w[0] + w[1] * w[1] + w[2] * w[2]);
+    float sum = light.ambient[1];
+    for (int i = 0; i < light.numLights; i++) {
+        const float* d = light.lights[i].dir;
+        const float dl = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+        if (len > 0.0f && dl > 0.0f) {
+            sum += fmaxf(0.0f, (w[0] * d[0] + w[1] * d[1] + w[2] * d[2]) / (len * dl)) * light.lights[i].color[1];
+        }
+    }
+    return fminf(sum, 255.0f);
+}
+
+// `boat shade [reset|dump]` (sturdy-bassoon#360): the light on the last drawn boat's hull over the frames actually
+// drawn, on faces pointing 26 ways. Each frame's change splits in two: the lights held and the tilt moved (tilt_), and
+// the tilt held and the lights moved (light_). Hundredths of a shade level, of 255. `reset` starts it.
+int32_t Shade(const std::vector<std::string>& args, std::vector<std::string>& lines) {
+    if (args.size() > 2 || (args.size() == 2 && args[1] != "reset" && args[1] != "dump")) {
+        lines.push_back(kUsage);
+        return 1;
+    }
+    if (args.size() == 2 && args[1] == "reset") {
+        FrameInterpolation_WatchShadeReset();
+    }
+    std::vector<FrameInterpolationShade> f(FRAME_INTERPOLATION_SHADE_FRAMES);
+    f.resize(FrameInterpolation_WatchShadeGet(f.data(), (int32_t)f.size()));
+    int lightChanges = 0;
+    int pointFrames = 0;
+    float tiltStep = 0.0f;
+    float lightStep = 0.0f;
+    for (size_t i = 0; i < f.size(); i++) {
+        pointFrames += f[i].numLights > 2 ? 1 : 0;
+        if (i == 0) {
+            continue;
+        }
+        const FrameInterpolationShade& was = f[i - 1];
+        const FrameInterpolationShade& now = f[i];
+        const bool changed = was.numLights != now.numLights ||
+                             memcmp(was.ambient, now.ambient, sizeof(now.ambient)) != 0 ||
+                             memcmp(was.lights, now.lights, sizeof(now.lights)) != 0;
+        lightChanges += changed ? 1 : 0;
+        for (int k = 0; k < 27; k++) {
+            const float n[3] = { (float)(k % 3 - 1), (float)(k / 3 % 3 - 1), (float)(k / 9 - 1) };
+            if (k == 13) {
+                continue; // no direction
+            }
+            tiltStep = fmaxf(tiltStep, fabsf(ShadeOf(now, was, n) - ShadeOf(was, was, n)));
+            if (changed) {
+                lightStep = fmaxf(lightStep, fabsf(ShadeOf(now, now, n) - ShadeOf(now, was, n)));
+            }
+        }
+    }
+    if (args.size() == 2 && args[1] == "dump") {
+        std::ofstream out("boat-shade.csv", std::ios::binary);
+        out << "tick,xx,xy,xz,yx,yy,yz,zx,zy,zz,ar,ag,ab,n";
+        for (int i = 0; i < FRAME_INTERPOLATION_SHADE_LIGHTS; i++) {
+            out << ",r" << i << ",g" << i << ",b" << i << ",x" << i << ",y" << i << ",z" << i;
+        }
+        out << "\n";
+        out.precision(9);
+        for (const FrameInterpolationShade& s : f) {
+            out << s.tick;
+            for (int k = 0; k < 9; k++) {
+                out << "," << s.axes[k / 3][k % 3];
+            }
+            out << "," << s.ambient[0] << "," << s.ambient[1] << "," << s.ambient[2] << "," << s.numLights;
+            for (const FrameInterpolationShadeLight& l : s.lights) {
+                out << "," << l.color[0] << "," << l.color[1] << "," << l.color[2] << "," << l.dir[0] << ","
+                    << l.dir[1] << "," << l.dir[2];
+            }
+            out << "\n";
+        }
+        if (!out) {
+            lines.push_back("op=shade result=error reason=write_failed");
+            return 1;
+        }
+    }
+    Addf(lines, "op=shade result=ok frames=%d ticks=%d light_changes=%d point_frames=%d tilt_step=%d light_step=%d",
+         (int)f.size(), f.empty() ? 0 : (int)(f.back().tick - f.front().tick + 1), lightChanges, pointFrames,
+         (int)lroundf(tiltStep * 100.0f), (int)lroundf(lightStep * 100.0f));
     return 0;
 }
 
@@ -1010,6 +1099,9 @@ int32_t RsBoatConsole_Run(const std::vector<std::string>& args, std::vector<std:
     if (sub == "sway") {
         return Sway(args, lines);
     }
+    if (sub == "shade") {
+        return Shade(args, lines);
+    }
     if (sub == "footing") {
         return Footing(args, lines);
     }
@@ -1119,6 +1211,8 @@ const ConsoleSink::Command rsBoatCommand(
     "each boat at one constant height so its bob and rock stay smooth; not saved); "
     "smoothrock off turns the drawn hull by the engine's sine table again, whose few angles make a gentle rock snap "
     "(not saved); sway reports the bow's rise on each frame drawn: still counts frames that did not move; "
+    "shade reports how the light on that hull changed from each frame drawn to the next, split into the part its tilt "
+    "made and the part the lights made, from `reset`, which starts it (dump writes every frame to boat-shade.csv beside the exe); "
     "footing reports how far Link shifts against the drawn hull while he stands on it; "
     "cull off draws every boat every frame wherever it is, as before #293, rather than only when it can be on screen "
     "(a test aid, not saved; list's cull= and drawn= say what each boat did last frame); "
@@ -1142,7 +1236,7 @@ const ConsoleSink::Command rsBoatCommand(
     "hazard reads the hazard waters (#285) at Link's feet or a point, lists the scene's with each kind's numbers and "
     "what each boat is fitted for, puts a square of one down round Link for this visit (add, clear), and tunes a "
     "kind's slowdown and hits (saved; default puts the row back).",
-    { { "list|spawn|probe|water|board|helm|drive|lakehylia|lakelevel|cam|hud|kind|tune|wake|contact|still|smoothfloat|smoothrock|sway|footing|cull|shadow|"
+    { { "list|spawn|probe|water|board|helm|drive|lakehylia|lakelevel|cam|hud|kind|tune|wake|contact|still|smoothfloat|smoothrock|sway|shade|footing|cull|shadow|"
         "clear|fade|sinkfade|copies|fitout|upgrades|build|grant|look|own|fit|where|docks|stow|place|takeout|"
         "putaway|fetch|"
         "repair|hp|"
@@ -1226,6 +1320,9 @@ smoothrock                        how finely a drawn boat tilts
   off                             the engine's sine table, which snaps
 sway                              the bow's rise on each frame drawn
   reset                           start counting again
+shade                             how the light on the hull changes frame by frame
+  reset                           start recording
+  dump                            write every frame to boat-shade.csv
 footing                           how far Link shifts against the drawn hull
   reset                           start measuring
 catcher                           each kind's wind catcher, idle or active

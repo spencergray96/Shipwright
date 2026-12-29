@@ -141,6 +141,11 @@
 //   wobble reset  the owner's defaults; the human command also clears the saved values
 //   wobble saved  go back to the saved wobble
 //
+// Smooth shade (sturdy-bassoon#360), for the rigid models an actor draws (RigidBake.h: boats):
+//   shade [on|off]  `op=shade result=ok smooth=on|off`: their light keeps its fractions, dithered (on, the default), or
+//                   is cut to whole levels. This session's only, from both sinks. Anything else is
+//                   `op=shade result=error error=usage usage=shade(on|off)`, rc=1
+//
 // `sort` without on or off prints `op=sort result=error error=bad_argument usage=sort(on|off)`; `link`
 // without two scene ids, `op=link result=error error=bad_argument usage=link(<scene>,<scene>)`; a
 // `scroll` that is not list, clear or a path with two finite rates (-1000 to 1000),

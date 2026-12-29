@@ -15,6 +15,7 @@
 #include "global.h"
 #include "overlays/effects/ovl_Effect_Ss_G_Ripple/z_eff_ss_g_ripple.h" // the wake's rings and splash, spawned at
 #include "overlays/effects/ovl_Effect_Ss_G_Splash/z_eff_ss_g_splash.h" // its own priority
+#include "soh/Enhancements/lights/LightsBudget.h"
 #include "soh/frame_interpolation.h"
 #include "soh/frame_interpolation_watch.h" // `boat sway`
 #include "soh/Enhancements/rs/boats/RsBoatDock.h"
@@ -3917,6 +3918,7 @@ static void RsBoat_DrawLists(RsBoat* this, PlayState* play, Gfx* model, s32 fade
                 Mtx* mtx = MATRIX_NEWMTX(gfxCtx);
 
                 FrameInterpolation_WatchTilt(mtx, hull->bowZ); // `boat sway`
+                FrameInterpolation_WatchShade(Lights_LastBound(), play->state.frames); // `boat shade`
                 gSPMatrix((*dl)++, mtx, G_MTX_MODELVIEW | G_MTX_LOAD);
             }
             gSPDisplayList((*dl)++, RsBoat_Bakeable(model, sRsBoatKinds[this->kind].list, NULL, colours));
