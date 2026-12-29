@@ -12,6 +12,7 @@
 #include "RsBoat.h"
 #include "RsBoatHud.h"
 #include "RsVehicleMinimap.h"
+#include "soh/ActorDB.h"
 #include "soh/Enhancements/rs/boats/RsBoatDock.h"
 #include "soh/frame_interpolation_watch.h"
 #include "soh/Enhancements/rs/boats/RsBoatHazard.h"
@@ -45,7 +46,7 @@ using ConsoleSink::Addf;
     "lakelevel [full|drained] | cam [on|off|default] | cam height|dist|ease <n> | hud [on|off] | "             \
     "climb [hop|hands] | kind [skiff|sloop|raft] | tune [default] | tune <knob> <value> | wake [default|reset] | "  \
     "wake slots [<n>|default] | "                                                                                   \
-    "wake <knob> <value> | contact [<idx>] | still [on|off] | smoothfloat [on|off] | smoothrock [on|off] | sway [reset] | shade [reset|dump] | footing [reset] | cull [on|off] | catcher [idle|active [<kind>]] | "      "fade <0-255>|off [both|depth|colour] | sinkfade [on|off] | copies [<n> [<dx> <dz>]|off] | "                                                     "shadow [feet|circle|draped|default|reset] | "                                                                      "shadow size <n> | shadow anchor [auto|hull|link] | shadow trace | clear | " RS_BOAT_FIT_GRAMMAR " | "             RS_BOAT_DOCK_GRAMMAR     " | " RS_BOAT_HEALTH_GRAMMAR " | " RS_BOAT_HAZARD_GRAMMAR
+    "wake <knob> <value> | contact [<idx>] | still [on|off] | smoothfloat [on|off] | smoothrock [on|off] | sway [reset] | shade [reset|dump] | footing [reset [<actor>]] | cull [on|off] | catcher [idle|active [<kind>]] | "      "fade <0-255>|off [both|depth|colour] | sinkfade [on|off] | copies [<n> [<dx> <dz>]|off] | "                                                     "shadow [feet|circle|draped|default|reset] | "                                                                      "shadow size <n> | shadow anchor [auto|hull|link] | shadow trace | clear | " RS_BOAT_FIT_GRAMMAR " | "             RS_BOAT_DOCK_GRAMMAR     " | " RS_BOAT_HEALTH_GRAMMAR " | " RS_BOAT_HAZARD_GRAMMAR
 
 const char* kUsage = "op=usage result=error usage=\"boat " RS_BOAT_GRAMMAR "\"";
 
@@ -531,23 +532,33 @@ int32_t Shade(const std::vector<std::string>& args, std::vector<std::string>& li
     return 0;
 }
 
-// `boat footing [reset]`: how far Link has moved against the hull as drawn while he stands on it, since `reset`, which
-// starts it. y is his height now, table_y what the engine's sine table would give. Lengths in thousandths of a unit.
+// `boat footing [reset [<actor>]]`: how far a rider has moved against the hull as drawn while he stands on it, since
+// `reset`, which starts it: Link, or the first live copy of an actor (an ActorDB name). y is his height now, table_y
+// what the engine's sine table would give, floor_y his circle shadow's. Lengths in thousandths of a unit.
 int32_t Footing(const std::vector<std::string>& args, std::vector<std::string>& lines) {
-    if (args.size() > 2 || (args.size() == 2 && args[1] != "reset")) {
+    if (args.size() > 3 || (args.size() >= 2 && args[1] != "reset")) {
         lines.push_back(kUsage);
         return 1;
     }
-    if (args.size() == 2) {
+    if (args.size() >= 2) {
+        const int actorId = args.size() == 3 ? ActorDB::Instance->RetrieveId(args[2]) : ACTOR_PLAYER;
+        if (actorId < 0) {
+            Addf(lines, "op=footing result=error error=unknown_actor");
+            return 1;
+        }
         gRsBoatFooting = {};
         gRsBoatFooting.on = 1;
+        gRsBoatFooting.actorId = (int16_t)actorId;
     }
     const RsBoatFooting& f = gRsBoatFooting;
     auto range = [&f](int axis) { return (int)lroundf((f.hi[axis] - f.lo[axis]) * 1000.0f); };
-    Addf(lines, "op=footing result=ok smoothrock=%s ticks=%d x_range=%d y_range=%d z_range=%d table_y_range=%d at=%d/%d/%d",
-         gRsBoatSmoothRock ? "on" : "off", (int)f.ticks, range(RS_BOAT_FOOTING_X), range(RS_BOAT_FOOTING_Y),
-         range(RS_BOAT_FOOTING_Z), range(RS_BOAT_FOOTING_TABLE_Y), (int)lroundf(f.lo[RS_BOAT_FOOTING_X]),
-         (int)lroundf(f.lo[RS_BOAT_FOOTING_Y]), (int)lroundf(f.lo[RS_BOAT_FOOTING_Z]));
+    Addf(lines,
+         "op=footing result=ok smoothrock=%s actor=%d ticks=%d x_range=%d y_range=%d z_range=%d table_y_range=%d "
+         "floor_y_range=%d at=%d/%d/%d",
+         gRsBoatSmoothRock ? "on" : "off", (int)f.actorId, (int)f.ticks, range(RS_BOAT_FOOTING_X),
+         range(RS_BOAT_FOOTING_Y), range(RS_BOAT_FOOTING_Z), range(RS_BOAT_FOOTING_TABLE_Y),
+         range(RS_BOAT_FOOTING_FLOOR_Y), (int)lroundf(f.lo[RS_BOAT_FOOTING_X]), (int)lroundf(f.lo[RS_BOAT_FOOTING_Y]),
+         (int)lroundf(f.lo[RS_BOAT_FOOTING_Z]));
     return 0;
 }
 
@@ -652,7 +663,8 @@ int32_t Climb(const std::vector<std::string>& args, std::vector<std::string>& li
     return 0;
 }
 
-// Link's shadow over a boat (#267, saved): the mode, its size, and the draped shadow's last draw (RsVehicleShadowStats).
+// The shadows over a boat (#267, #363; saved): the mode, its size, and the draped shadows' last draws
+// (RsVehicleShadowStats, RsVehicleShadowRiderStats).
 int32_t Shadow(const std::vector<std::string>& args, std::vector<std::string>& lines) {
     // in RsVehicleShadowMode order
     static const char* const kModes[] = { "feet", "circle", "draped" };
@@ -716,16 +728,18 @@ int32_t Shadow(const std::vector<std::string>& args, std::vector<std::string>& l
     }
     const int32_t mode = CVarGetInteger(CVAR_RS_VEHICLE_SHADOW, RS_VEHICLE_SHADOW_DEFAULT);
     const RsVehicleShadowStats& s = gRsVehicleShadow;
+    const RsVehicleShadowRiderStats& r = gRsVehicleShadowRiders;
     const int32_t age = (s.frame == 0 || gPlayState == nullptr) ? -1 : (int32_t)(gPlayState->state.frames - s.frame);
     Addf(lines,
          "op=shadow result=ok mode=%s size=%d age=%d kind=%s radius=%.1f feet_over=%.1f lit=%d faces=%d tris=%d "
-         "drawn=%d held=%d lowest_drawn=%.1f anchor=%s glide=%d dropped=%d",
+         "drawn=%d held=%d lowest_drawn=%.1f anchor=%s glide=%d dropped=%d riders=%d rider_tris=%d rider_us=%d "
+         "rider_radius=%.1f rider_feet_over=%.1f riders_refused=%d",
          (mode >= 0 && mode < kModeCount) ? kModes[mode] : "?",
          CVarGetInteger(CVAR_RS_VEHICLE_SHADOW_SIZE, RS_VEHICLE_SHADOW_SIZE_DEFAULT), (int)age,
          s.kind == RS_VEHICLE_SHADOW_KIND_BASKET ? "basket" : RsBoat_KindName(s.kind), s.radius, s.feetOver, (int)s.lit,
          (int)s.faces, (int)s.tris, (int)s.drawn, (int)s.held, s.lowestDrawn,
          kAnchors[CLAMP(CVarGetInteger(CVAR_RS_VEHICLE_SHADOW_ANCHOR, RS_VEHICLE_SHADOW_ANCHOR_AUTO), 0, 2)],
-         (int)s.glide, (int)s.dropped);
+         (int)s.glide, (int)s.dropped, (int)r.drawn, (int)r.tris, (int)r.us, r.radius, r.feetOver, (int)r.refused);
     return 0;
 }
 
@@ -1213,7 +1227,7 @@ const ConsoleSink::Command rsBoatCommand(
     "(not saved); sway reports the bow's rise on each frame drawn: still counts frames that did not move; "
     "shade reports how the light on that hull changed from each frame drawn to the next, split into the part its tilt "
     "made and the part the lights made, from `reset`, which starts it (dump writes every frame to boat-shade.csv beside the exe); "
-    "footing reports how far Link shifts against the drawn hull while he stands on it; "
+    "footing reports how far Link, or the actor named, shifts against the drawn hull while he stands on it; "
     "cull off draws every boat every frame wherever it is, as before #293, rather than only when it can be on screen "
     "(a test aid, not saved; list's cull= and drawn= say what each boat did last frame); "
     "catcher sets each kind's wind catcher idle (the default) or active, its cups and mote spinning (not saved; "
@@ -1323,8 +1337,8 @@ sway                              the bow's rise on each frame drawn
 shade                             how the light on the hull changes frame by frame
   reset                           start recording
   dump                            write every frame to boat-shade.csv
-footing                           how far Link shifts against the drawn hull
-  reset                           start measuring
+footing                           how far a rider shifts against the drawn hull
+  reset [<actor>]                 start measuring Link, or the first of an actor
 catcher                           each kind's wind catcher, idle or active
   idle [<kind>]                   RS's idle catcher, its mote hidden
   active [<kind>]                 its cups and stored mote spinning
