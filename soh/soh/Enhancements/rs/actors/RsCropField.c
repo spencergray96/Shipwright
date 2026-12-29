@@ -106,6 +106,58 @@ void RsCropField_Init(Actor* thisx, PlayState* play) {
 void RsCropField_Destroy(Actor* thisx, PlayState* play) {
 }
 
+// The boomerang turns for home with the first item it touches, which would be the one it has just cut loose, a tile or
+// two into the field. So an item that comes loose while it is out does not meet it (meeting it is all an item's
+// collider is for) until Link has it back, and his next throw can fetch it. One flag for every field: whichever updates
+// first puts them all right, by the empty damage flags only this file gives an item, so no item is remembered by
+// pointer.
+static s32 sItemsHeldBack = false;
+#define CROP_ITEM_BUMPER 0x00000010 // En_Item00's own: the boomerang
+
+// `event=fetch` when the boomerang takes hold of an item and `event=home` when Link has it back, for a test to read,
+// whichever field updates first. It holds one: touching a second on the way home, it lets go of the first where that is
+// (vanilla), so the last `fetch` is what came home. The pointer is only compared.
+static void RsCropField_WatchFetch(PlayState* play) {
+    static const Actor* sHeld = NULL;
+    static s32 sHeldItem = -1;
+    const Actor* held = NULL;
+    char line[96];
+    Actor* a;
+
+    if (GET_PLAYER(play)->stateFlags1 & PLAYER_STATE1_BOOMERANG_THROWN) {
+        for (a = play->actorCtx.actorLists[ACTORCAT_MISC].head; a != NULL; a = a->next) {
+            if (a->id == ACTOR_EN_BOOM && ((EnBoom*)a)->grabbed != NULL) {
+                held = ((EnBoom*)a)->grabbed;
+            }
+        }
+        if (held != NULL && held != sHeld && held->id == ACTOR_EN_ITEM00) {
+            sHeldItem = held->params & 0xFF;
+            snprintf(line, sizeof(line), "rs_cropfield event=fetch item=%d x=%d z=%d", (int)sHeldItem,
+                     (int)lroundf(held->world.pos.x), (int)lroundf(held->world.pos.z));
+            RsAgent_Marker(line);
+        }
+    } else if (sHeldItem >= 0) {
+        snprintf(line, sizeof(line), "rs_cropfield event=home item=%d", (int)sHeldItem);
+        RsAgent_Marker(line);
+        sHeldItem = -1;
+    }
+    sHeld = held;
+}
+
+static void RsCropField_FreeItems(PlayState* play) {
+    Actor* a;
+
+    if (!sItemsHeldBack || (GET_PLAYER(play)->stateFlags1 & PLAYER_STATE1_BOOMERANG_THROWN)) {
+        return;
+    }
+    for (a = play->actorCtx.actorLists[ACTORCAT_MISC].head; a != NULL; a = a->next) {
+        if (a->id == ACTOR_EN_ITEM00 && ((EnItem00*)a)->collider.info.bumper.dmgFlags == 0) {
+            ((EnItem00*)a)->collider.info.bumper.dmgFlags = CROP_ITEM_BUMPER;
+        }
+    }
+    sItemsHeldBack = false;
+}
+
 static void RsCropField_Clippings(PlayState* play, const Vec3f* tile, f32 height, s32 count) {
     s32 i;
 
@@ -170,10 +222,9 @@ void RsCropField_Cut(RsCropField* this, PlayState* play, const s16* tiles, s32 c
             Item_DropCollectibleRandom(play, NULL, &pos, 0);
             for (a = play->actorCtx.actorLists[ACTORCAT_MISC].head; a != NULL && a != head; a = a->next) {
                 dropped++;
-                if (a->id == ACTOR_EN_ITEM00) {
-                    // All an item's collider is for is the boomerang, which turns for home with the first it touches:
-                    // here the one it has just cut loose, a tile or two into the field.
-                    ((EnItem00*)a)->collider.info.bumper.dmgFlags = 0;
+                if (a->id == ACTOR_EN_ITEM00 && (GET_PLAYER(play)->stateFlags1 & PLAYER_STATE1_BOOMERANG_THROWN)) {
+                    ((EnItem00*)a)->collider.info.bumper.dmgFlags = 0; // until it is caught: RsCropField_FreeItems
+                    sItemsHeldBack = true;
                 }
                 if (a->id == ACTOR_EN_ITEM00 && dropsAt < (s32)sizeof(drops) - 8) {
                     dropsAt += snprintf(drops + dropsAt, sizeof(drops) - (size_t)dropsAt, "%s%d", dropsAt ? "," : "",
@@ -253,6 +304,8 @@ void RsCropField_Update(Actor* thisx, PlayState* play) {
     s32 i;
     const char* by = this->sweepCount == 0 ? "round" : this->roundCount == 0 ? "blade" : "both";
 
+    RsCropField_FreeItems(play);
+    RsCropField_WatchFetch(play);
     if (RsCropField_TakeBoomerang(this, play) && this->sweepCount == 1 && this->roundCount == 0) {
         by = "boomerang";
     }

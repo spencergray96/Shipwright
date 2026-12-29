@@ -8,9 +8,10 @@
 // The one renderer behind `cropfield ...` and `agenttest cropfield ...` (sturdy-bassoon#320), whose markers are
 // `[agenttest] rs_cropfield <line>`. Everything set here holds for the session; nothing is saved. rc=1: refused.
 //
-//   status                 `op=status result=ok fields= ok= tiles= cut= blocks= lists= stub= drops= height= by_block= instance=`:
+//   status                 `op=status result=ok fields= ok= tiles= cut= blocks= lists= stub= drops= height= by_block= instance= items=`:
 //                          fields in the scene and how many found their table; lists: display lists the last draw
-//                          submitted; instance: one actor's bytes
+//                          submitted; instance: one actor's bytes; items: every
+//                          item lying in the scene
 //   list                   a `field idx= state= tiles= cut= blocks= lists= drawn= x= y= z=` line each, then `op=list`
 //   near [<n>]             the <n> (default 6) tiles nearest Link: `tile idx= tile= cut= x= y= z= dist=`
 //   cut <idx> <tile|all>   cut it as a blade does, drops and all

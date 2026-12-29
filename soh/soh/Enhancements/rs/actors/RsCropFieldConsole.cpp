@@ -55,9 +55,13 @@ int32_t Status(std::vector<std::string>& lines) {
         cut += f->cutCount;
         lists += f->actor.isDrawn ? f->lists : 0;
     }
-    Addf(lines, "op=status result=ok fields=%d ok=%d tiles=%d cut=%d blocks=%d lists=%d stub=%s drops=%d height=%d by_block=%d instance=%d",
+    int32_t items = 0;
+    for (Actor* a = gPlayState->actorCtx.actorLists[ACTORCAT_MISC].head; a != nullptr; a = a->next) {
+        items += a->id == ACTOR_EN_ITEM00 ? 1 : 0;
+    }
+    Addf(lines, "op=status result=ok fields=%d ok=%d tiles=%d cut=%d blocks=%d lists=%d stub=%s drops=%d height=%d by_block=%d instance=%d items=%d",
          (int)fields.size(), ok, tiles, cut, blocks, lists, kStubs[gRsCropStub], (int)gRsCropDropPercent,
-         (int)gRsCropHitHeight, (int)gRsCropBlocks, (int)sizeof(RsCropField));
+         (int)gRsCropHitHeight, (int)gRsCropBlocks, (int)sizeof(RsCropField), items);
     return 0;
 }
 
