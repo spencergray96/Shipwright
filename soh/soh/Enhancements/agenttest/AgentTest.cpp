@@ -687,6 +687,7 @@
  *                                          the RS sprite debug draw (sturdy-bassoon#297): one
  *                                          `rs_sprite op=...` marker a line, as RsSpritesConsole.h lists
  *   agenttest minimap [status]|icons|mode north|rotate|radius <tiles>|default|filter bilerp|point|snap on|off
+ *                     |walls image|lines|wallwidth|diagwidth|diagstrength <n>|default|walledge crisp|soft (#364)
  *                                          the round HUD minimap in RS scenes (sturdy-bassoon#306): one
  *                                          `rs_minimap op=...` marker a line, as RsMinimapConsole.h lists
  *   agenttest region get|set <uk|us>|toggle|expand <text...>|overlay [on|off]
@@ -4126,7 +4127,9 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
               "worldmap [status]|storey ground|all|current|below|debug off|whole|link|block <w> <h>|pixel <x> <z> | "
               "rssprite [status]|info <token>|show <token> <x> <y> [<w> [<h>]]|layout|filter bilerp|point|"
               "blend xlu|cutout|panel on|off|clear | "
-              "minimap [status]|mode north|rotate|radius <tiles>|default|filter bilerp|point|snap on|off | "
+              "minimap [status]|icons|mode north|rotate|radius <tiles>|default|filter bilerp|point|snap on|off|"
+              "walls image|lines|wallwidth <n>|default|diagwidth <n>|default|diagstrength <percent>|default|"
+              "walledge crisp|soft | "
               "swim status|on|off|length <s>|default|budget <ticks>|drown|refuge here|clear|points | "
               "stairs list|dump <id>|menu <id> <row>|where|go <id> <row>|status|fade [ticks|default]|"
               "bump [on|off|default|hold <ticks|default>]|actors|badcheck | "
@@ -4362,7 +4365,9 @@ void RegisterAgentTest() {
               "worldmap [status]|storey ground|all|current|below|debug off|whole|link|block <w> <h>|pixel <x> <z> | "
               "rssprite [status]|info <token>|show <token> <x> <y> [<w> [<h>]]|layout|filter bilerp|point|"
               "blend xlu|cutout|panel on|off|clear | "
-              "minimap [status]|mode north|rotate|radius <tiles>|default|filter bilerp|point|snap on|off | "
+              "minimap [status]|icons|mode north|rotate|radius <tiles>|default|filter bilerp|point|snap on|off|"
+              "walls image|lines|wallwidth <n>|default|diagwidth <n>|default|diagstrength <percent>|default|"
+              "walledge crisp|soft | "
               "swim status|on|off|length <s>|default|budget <ticks>|drown|refuge here|clear|points | "
               "stairs list|dump <id>|menu <id> <row>|where|go <id> <row>|status|fade [ticks|default]|"
               "bump [on|off|default|hold <ticks|default>]|actors|badcheck | "

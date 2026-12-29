@@ -721,7 +721,7 @@ const LoadedMap::EdgeTopo& TopoOf(const LoadedMap& m, int32_t k) {
     return t;
 }
 
-// Calls fn(x0, y0, x1, y1) for every segment of the current layer touching the rect, clipped to it.
+// Calls fn(x0, y0, x1, y1, meets0, meets1) for every segment of the current layer touching the rect, whole.
 template <typename F>
 int32_t VisitEdges(const LoadedMap& m, float srcX, float srcY, float srcW, float srcH, F&& fn) {
     if (srcW <= 0.0f || srcH <= 0.0f) {
@@ -729,13 +729,17 @@ int32_t VisitEdges(const LoadedMap& m, float srcX, float srcY, float srcW, float
     }
     const int32_t k = LayerOf(m);
     const int32_t count = m.EdgeCount(k);
+    if (count == 0) {
+        return 0;
+    }
+    const LoadedMap::EdgeTopo& topo = TopoOf(m, k);
     int32_t n = 0;
     for (int32_t i = 0; i < count; i++) {
         uint16_t e[4];
         m.Edge(k, i, e);
         float x0 = e[0], y0 = e[1], x1 = e[2], y1 = e[3];
         if (ClipSegment(x0, y0, x1, y1, srcX, srcY, srcX + srcW, srcY + srcH) && (x0 != x1 || y0 != y1)) {
-            fn(x0, y0, x1, y1);
+            fn(e[0], e[1], e[2], e[3], topo.butt[(size_t)i * 2] != 0, topo.butt[(size_t)i * 2 + 1] != 0);
             n++;
         }
     }
@@ -765,7 +769,10 @@ extern "C" int32_t RsWorldMap_ForEachEdge(int16_t sceneId, float srcX, float src
     if (m == nullptr || fn == nullptr) {
         return 0;
     }
-    return VisitEdges(*m, srcX, srcY, srcW, srcH, [&](float x0, float y0, float x1, float y1) { fn(x0, y0, x1, y1, user); });
+    return VisitEdges(*m, srcX, srcY, srcW, srcH,
+                      [&](float x0, float y0, float x1, float y1, bool meets0, bool meets1) {
+                          fn(x0, y0, x1, y1, meets0, meets1, user);
+                      });
 }
 
 extern "C" int32_t RsWorldMap_EdgeGfxWords(int16_t sceneId) {

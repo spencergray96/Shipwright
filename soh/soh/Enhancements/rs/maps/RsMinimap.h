@@ -19,6 +19,11 @@
  * clipped to the circle like the map: one crossing the edge is cut off there, one past it is gone (out_of_view).
  * Link's arrow is vanilla's own, at the centre. Nothing is pinned to the rim.
  *
+ * THE WALLS (#364): the picture's own pixels (`image`), or `lines` - RsWorldMap_ForEachEdge's segments drawn at the
+ * output resolution over the edgeless picture, so a diagonal is a line and not a chain of pixels. Diagonals have their
+ * own width and strength. The edges are blended (a vertex alpha ramp), so a line is smooth at any angle; north-up the
+ * straight ones sit on whole screen pixels.
+ *
  * MAP ICONS (#307) are printed by the same rule: RsMinimap_DrawIcon, from OnMinimapDrawCompassIconsUnderPlayer (under
  * Link's arrow). The table of icons is RsMapIcons.h. Anything drawn through Minimap_DrawCompassArrow is placed and
  * clipped here.
@@ -41,6 +46,25 @@ extern "C" {
 #define RS_MINIMAP_RADIUS_DEFAULT 45
 #define RS_MINIMAP_RADIUS_MIN 8
 #define RS_MINIMAP_RADIUS_MAX 160
+// THE WALLS (#364), read every draw, saved. Widths are hundredths of an RS TILE, so a wall thickens with the zoom;
+// never under one screen pixel. 50 is the picture's own wall (one of its two pixels a tile).
+#define CVAR_RS_MINIMAP_WALLS CVAR_ENHANCEMENT("RsMinimapWalls") // RsMinimapWalls
+#define CVAR_RS_MINIMAP_WALL_WIDTH CVAR_ENHANCEMENT("RsMinimapWallWidth")       // straight walls
+#define CVAR_RS_MINIMAP_DIAG_WIDTH CVAR_ENHANCEMENT("RsMinimapDiagWidth")       // diagonals
+#define CVAR_RS_MINIMAP_DIAG_STRENGTH CVAR_ENHANCEMENT("RsMinimapDiagStrength") // diagonals' opacity, percent
+#define CVAR_RS_MINIMAP_WALL_SOFT CVAR_ENHANCEMENT("RsMinimapWallSoft")         // 0 crisp, 1 soft
+#define RS_MINIMAP_WALL_WIDTH_DEFAULT 50
+#define RS_MINIMAP_DIAG_WIDTH_DEFAULT 50
+#define RS_MINIMAP_WALL_WIDTH_MIN 10
+#define RS_MINIMAP_WALL_WIDTH_MAX 200
+#define RS_MINIMAP_DIAG_STRENGTH_DEFAULT 100
+#define RS_MINIMAP_DIAG_STRENGTH_MIN 10
+#define RS_MINIMAP_DIAG_STRENGTH_MAX 100
+typedef enum {
+    RS_MINIMAP_WALLS_IMAGE = 0, // the picture's own pixels
+    RS_MINIMAP_WALLS_LINES = 1, // lines over the edgeless picture
+} RsMinimapWalls;
+#define RS_MINIMAP_WALLS_DEFAULT RS_MINIMAP_WALLS_LINES // the owner's pick, 2026-12-29
 // On screen: a circle this many N64 pixels across the radius, at the bottom right where vanilla's overworld map is.
 #define RS_MINIMAP_SCREEN_RADIUS 32
 
@@ -107,6 +131,8 @@ typedef struct {
     bool entranceShown;   // the red entrance arrow showed last frame
     float centerX, centerY; // the circle's centre, centre-origin y-up N64 pixels
     uint8_t alpha;          // minimapAlpha last frame
+    int32_t lines;          // wall lines drawn last frame (#364; 0 in `image`)
+    float wallPx, diagPx;   // their widths in screen pixels, straight and diagonal
     uint32_t frame;         // the GameState frame it ran
 } RsMinimapStats;
 void RsMinimap_GetStats(RsMinimapStats* out);
@@ -126,6 +152,18 @@ bool RsMinimap_Rotate(void);
 void RsMinimap_SetRotate(bool rotate);
 int32_t RsMinimap_RadiusTiles(void);
 void RsMinimap_SetRadiusTiles(int32_t tiles);
+
+// The wall settings (#364): getters clamp, setters save and refuse (false) a value outside the range above.
+RsMinimapWalls RsMinimap_Walls(void);
+void RsMinimap_SetWalls(RsMinimapWalls walls);
+int32_t RsMinimap_WallWidth(void);
+bool RsMinimap_SetWallWidth(int32_t hundredths);
+int32_t RsMinimap_DiagWidth(void);
+bool RsMinimap_SetDiagWidth(int32_t hundredths);
+int32_t RsMinimap_DiagStrength(void);
+bool RsMinimap_SetDiagStrength(int32_t percent);
+bool RsMinimap_WallSoft(void);
+void RsMinimap_SetWallSoft(bool soft);
 
 #ifdef __cplusplus
 }
