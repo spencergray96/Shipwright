@@ -62,4 +62,5 @@
     { SCENE_CHARACTERS_333, CustomCharacters333Scene_TrySpawn, CustomCharacters333Scene_InitRoom }, // project 33300000-0333-4000-8000-000000000333 name characters_333
     { SCENE_VARROCK_SEWERS, CustomVarrockSewersScene_TrySpawn, CustomVarrockSewersScene_InitRoom }, // project 5e3e2500-0000-4000-8000-0000000d0001 name varrock_sewers
     { SCENE_TEST_DUNGEON, CustomTestDungeonScene_TrySpawn, CustomTestDungeonScene_InitRoom }, // project 5e3e2500-0000-4000-8000-0000000d0002 name test_dungeon
+    { SCENE_LUMBRIDGE, CustomLumbridgeScene_TrySpawn, CustomLumbridgeScene_InitRoom }, // project a270d846-de6a-4bc3-aa62-911da1f91f65 name lumbridge
 // END GRID TOOL EXPORTS

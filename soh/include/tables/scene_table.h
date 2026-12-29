@@ -194,4 +194,5 @@
 /* 0xB1 */ DEFINE_SCENE(characters_333_scene, none, SCENE_CHARACTERS_333, SDC_DEFAULT, 0, 0) // project 33300000-0333-4000-8000-000000000333 name characters_333
 /* 0xB2 */ DEFINE_SCENE(varrock_sewers_scene, none, SCENE_VARROCK_SEWERS, SDC_DEFAULT, 0, 0) // project 5e3e2500-0000-4000-8000-0000000d0001 name varrock_sewers
 /* 0xB3 */ DEFINE_SCENE(test_dungeon_scene, none, SCENE_TEST_DUNGEON, SDC_DEFAULT, 0, 0) // project 5e3e2500-0000-4000-8000-0000000d0002 name test_dungeon
+/* 0xB4 */ DEFINE_SCENE(lumbridge_scene, none, SCENE_LUMBRIDGE, SDC_DEFAULT, 0, 0) // project a270d846-de6a-4bc3-aa62-911da1f91f65 name lumbridge
 // END GRID TOOL EXPORTS

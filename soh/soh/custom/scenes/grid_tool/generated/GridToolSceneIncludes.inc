@@ -61,4 +61,5 @@
 #include "../characters_333/CustomCharacters333Scene.h" // project 33300000-0333-4000-8000-000000000333 name characters_333
 #include "../varrock_sewers/CustomVarrockSewersScene.h" // project 5e3e2500-0000-4000-8000-0000000d0001 name varrock_sewers
 #include "../test_dungeon/CustomTestDungeonScene.h" // project 5e3e2500-0000-4000-8000-0000000d0002 name test_dungeon
+#include "../lumbridge/CustomLumbridgeScene.h" // project a270d846-de6a-4bc3-aa62-911da1f91f65 name lumbridge
 // END GRID TOOL EXPORTS

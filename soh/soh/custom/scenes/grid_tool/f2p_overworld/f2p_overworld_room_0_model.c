@@ -1,4 +1,5 @@
 #include "../GridToolSceneData.h"
+#include "../GridToolTextures.h"
 
 // Forward declarations for display lists referenced before their definitions
 extern Gfx f2p_overworld_room_0_dl_Floor_mesh_layer_Opaque[];
