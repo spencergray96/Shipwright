@@ -1,5 +1,6 @@
 #include "global.h"
 #include "overlays/actors/ovl_En_Elf/z_en_elf.h"
+#include "overlays/actors/ovl_En_Boom/z_en_boom.h"
 #include "objects/gameplay_keep/gameplay_keep.h"
 #include "overlays/effects/ovl_Effect_Ss_Dead_Sound/z_eff_ss_dead_sound.h"
 #include "textures/icon_item_static/icon_item_static.h"
@@ -766,6 +767,9 @@ void EnItem00_Update(Actor* thisx, PlayState* play) {
     EnItem00* this = (EnItem00*)thisx;
     s32 pad;
 
+    // SOH [Fork] sturdy-bassoon#320: riding the boomerang, or just given by it.
+    const s32 carried = EnBoom_CarryState(play, &this->actor);
+
     // Rotate some drops when 3D drops are on, otherwise reset rotation back to 0 for billboard effect
     if ((this->actor.params == ITEM00_HEART && this->unk_15A >= 0) ||
         (this->actor.params >= ITEM00_ARROWS_SMALL && this->actor.params <= ITEM00_SMALL_KEY) ||
@@ -778,6 +782,23 @@ void EnItem00_Update(Actor* thisx, PlayState* play) {
         } else {
             this->actor.shape.rot.y = 0;
         }
+    }
+
+    if (carried == EN_BOOM_CARRY_HELD) {
+        // The boomerang moves it. It does not age, and Link has it when he has the boomerang.
+        this->actor.shape.rot.z = 0;
+        this->actor.shape.rot.y += this->actor.params <= ITEM00_RUPEE_RED ? 960 : 0;
+        Math_SmoothStepToF(&this->actor.scale.x, this->scale, 0.1f, this->scale * 0.1f, 0.0f);
+        this->actor.scale.y = this->actor.scale.z = this->actor.scale.x;
+        return;
+    }
+    if (carried == EN_BOOM_CARRY_GIVEN) {
+        // On Link, so the pickup below takes it now, or as soon as he can: he takes one item with a message a tick.
+        this->actor.world.pos = GET_PLAYER(play)->actor.world.pos;
+        this->actor.xzDistToPlayer = this->actor.yDistToPlayer = 0.0f;
+        this->actor.speedXZ = this->actor.velocity.y = this->actor.gravity = 0.0f;
+        this->unk_156 = 0;
+        goto collect;
     }
 
     if (GameInteractor_Should(VB_ITEM00_TIMER_TICK, this->unk_15A > 0, this)) {
@@ -830,8 +851,9 @@ void EnItem00_Update(Actor* thisx, PlayState* play) {
         }
     }
 
+    // SOH [Fork] sturdy-bassoon#320: only the boomerang ever touched this collider, and it looks for items itself now
+    // (EnBoom_FetchItems): on the AC list the nearest item would take the hit from whatever else it reached.
     Collider_UpdateCylinder(&this->actor, &this->collider);
-    CollisionCheck_SetAC(play, &play->colChkCtx, &this->collider.base);
 
     if ((this->actor.params == ITEM00_SHIELD_DEKU) || (this->actor.params == ITEM00_SHIELD_HYLIAN) ||
         (this->actor.params == ITEM00_TUNIC_ZORA) || (this->actor.params == ITEM00_TUNIC_GORON)) {
@@ -850,6 +872,7 @@ void EnItem00_Update(Actor* thisx, PlayState* play) {
         }
     }
 
+collect:
     if (play->gameOverCtx.state != GAMEOVER_INACTIVE) {
         return;
     }
@@ -976,6 +999,7 @@ void EnItem00_Update(Actor* thisx, PlayState* play) {
 
     Flags_SetCollectible(play, this->collectibleFlag);
 
+    this->actor.child = NULL; // SOH [Fork] sturdy-bassoon#320: given
     this->unk_15A = 15;
     this->unk_154 = 35;
     this->actor.shape.rot.z = 0;

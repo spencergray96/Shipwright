@@ -21,7 +21,7 @@
 // keeps only its nearest hit) and freeze Link a frame at each. What cuts is what cuts a bush, by damage flag. The
 // boomerang goes on the list as it is drawn, after this actor is, so its sweep is taken from it at the next update,
 // before it moves again. Nothing here tells it that it hit, so it flies on through the wheat; a bush turns it back.
-// Nor does an item it cuts loose on the way; his next throw can fetch that one (RsCropField_FreeItems).
+// Items it meets on the way, the wheat's among them, it brings to Link (z_en_boom.c).
 //
 // A cut tile shows its stub, which nothing cuts, and rolls the bushes' own drop table (gRsCropDropPercent of the time).
 // It stays cut until the actor is made again: a new visit to the area. Nothing is saved, and nothing grows back.

@@ -331,10 +331,12 @@
  *                                        `event=...`
  *   rs_cropfield event=spawn field= state= tiles= blocks= x= y= z=
  *   rs_cropfield event=cut field= by=<blade|round|both|boomerang|console> count= tiles=<t,..> left= rolls= drops= items=<item00 id,..|->
- *   rs_cropfield event=fetch item=<item00 id> x= z=
- *   rs_cropfield event=home item=<item00 id>
  *                                        wheat Link can cut (sturdy-bassoon#320): each field once it spawns, and
  *                                        each cut, with what dropped. Gameplay markers
+ *   rs_boomerang event=fetch item=<params, low byte> x= z=
+ *   rs_boomerang event=home items=<n>
+ *                                        an item the boomerang picked up on its way, and how many it gave Link as
+ *                                        he caught it (sturdy-bassoon#320). Gameplay markers
  *   rs_cropfield <line>                  one line of RsCropFieldConsole_Run output per marker, never `event=...`
  *   rs_boat event=<spawn|helm_on|helm_off|blocked> x= y= z= yaw= speed= helm= blocked= surface=
  *                                        the sailing prototype's boat (sturdy-bassoon#256): spawned, the helm
