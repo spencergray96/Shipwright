@@ -458,13 +458,24 @@ int32_t Run(const std::vector<std::string>& args, std::vector<std::string>& line
         RigidBake_Report(lines);
         return 0;
     }
+    // The same models' light, exact and dithered or cut to whole levels (sturdy-bassoon#360). This session's only.
+    if (sub == "shade") {
+        if (args.size() == 2 && (args[1] == "on" || args[1] == "off")) {
+            RigidBake_SetSmoothShade(args[1] == "on" ? 1 : 0);
+        } else if (args.size() != 1) {
+            lines.push_back("op=shade result=error error=usage usage=shade(on|off)");
+            return 1;
+        }
+        Addf(lines, "op=shade result=ok smooth=%s", RigidBake_SmoothShadeOn() ? "on" : "off");
+        return 0;
+    }
     // The typed word is not echoed: it is free text, and this line is parsed field by field - so no
     // spaces inside the usage value either: `sort on|off` is written sort(on|off).
     lines.push_back("op=unknown result=error error=unknown_subcommand "
                     "usage=status|on|off|rebake|reset|link(<scene>,<scene>)|sort(on|off)|props|"
                     "scroll(list|clear|<path>,<du>,<dv>[,<tile>])|clock(<seconds>|run)|texclear|"
                     "wind(list|reset|saved|<key>,<value>...)|xlu(on|off)|wobble(list|reset|saved|<key>,<value>...)|"
-                    "rigid(on|off)");
+                    "rigid(on|off)|shade(on|off)");
     return 1;
 }
 
@@ -489,7 +500,7 @@ const ConsoleSink::Command staticBakeCommand(
     "The static geometry bake's runtime switch (sturdy-bassoon#142, #153): status | on | off | "
     "rebake | reset | link <scene> <scene> | sort on|off | props | scroll [list|clear|<path> <du> "
     "<dv> [<tile>]] | clock [<seconds>|run] | texclear | wind [list|reset|saved|<key> <value>...] | xlu [on|off] | "
-    "wobble [list|reset|saved|<key> <value>...] | rigid [on|off]. On by default. on/off here "
+    "wobble [list|reset|saved|<key> <value>...] | rigid [on|off] | shade [on|off]. On by default. on/off here "
     "also save the setting (Settings > Graphics), so the choice survives a restart; `agenttest "
     "staticbake on|off` does not. Off interprets every room and "
     "keeps the bakes, so on replays them again without a re-record - flip it to compare baked and "
@@ -514,8 +525,10 @@ const ConsoleSink::Command staticBakeCommand(
     "session; on by default, saved here, this session only from agenttest. No rebake needed. wobble (#216) "
     "reports or sets the wobble that fades archive props' flames, as wind does: strength (0-1, how far their "
     "alpha falls; 0 stills them) and speed (Hz). rigid (#338) lists the boats' lists the bake holds and what it "
-    "refused; rigid off interprets them for this session (the comparison), rigid on bakes them again (the default).",
-    { { "status|on|off|rebake|reset|link|sort|props|scroll|clock|texclear|wind|xlu|wobble|rigid",
+    "refused; rigid off interprets them for this session (the comparison), rigid on bakes them again (the default). "
+    "shade off (#360) cuts their light to whole levels again, so a rocking hull's faces step; shade on, the default, "
+    "keeps the fractions and dithers them.",
+    { { "status|on|off|rebake|reset|link|sort|props|scroll|clock|texclear|wind|xlu|wobble|rigid|shade",
         Ship::ArgumentType::TEXT, true },
       { "on|off|scene|list|clear|path|seconds|run|reset|saved|key", Ship::ArgumentType::TEXT, true },
       { "scene|du|value", Ship::ArgumentType::TEXT, true },
@@ -569,6 +582,9 @@ wobble                 flame fade on marked props
 rigid                  boats through the bake (#338)
   on                   draw their lists baked (default)
   off                  interpret them, this session
+shade                  how smoothly their light changes (#360)
+  on                   exact, dithered (default)
+  off                  whole levels, this session
 )");
 
 } // namespace

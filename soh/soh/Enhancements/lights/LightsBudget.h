@@ -184,6 +184,9 @@ s32 Lights_ShadowCasts(Actor* actor, Lights* lights, LightsShadowCast* casts);
 // The identity of the light the last bind of `lights` put in `slot` (sturdy-bassoon#254): its holder's LightInfo
 // and its pool node, as a smoothed cast's key. Returns 0 when unknown: another group was bound since.
 s32 Lights_BoundSlotKey(Lights* lights, s32 slot, const void** key, s32* node);
+
+// The group the last Lights_BindAll filled: inside an actor's draw, its own lights (sturdy-bassoon#360).
+Lights* Lights_LastBound(void);
 void Lights_GetShadowStats(LightsShadowStats* out);
 // For this session only; clamped to 0.01..1 (1 is unsmoothed). Returns the rate applied.
 f32 Lights_SetShadowRate(f32 rate);

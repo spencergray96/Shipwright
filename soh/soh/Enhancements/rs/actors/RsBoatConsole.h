@@ -143,6 +143,13 @@
 //                   `points=` is a hull that fits. The first thing to read when a boat stops where it should not
 //   still [on|off]  every boat level at its float height, no bob or rock (#262; a test aid, not saved).
 //                   `op=still result=ok still=on|off`
+//   shade [reset|dump]
+//                   the light on the last drawn hull, frame by frame (#360; a test aid). `reset` starts recording, up to
+//                   4096 drawn frames, each tick's last one left out. `op=shade result=ok frames=<n> ticks=<n>
+//                   light_changes=<n> point_frames=<n> tilt_step=<n> light_step=<n>`: frames whose lights differed
+//                   from the frame before, frames with a point light on the hull, and the most a face's light moved
+//                   between two frames by the tilt alone and by the lights alone, in hundredths of a level of 255.
+//                   `dump` also writes every frame to boat-shade.csv in the game's folder (reason=write_failed)
 //   cull [on|off]   the draw cull (#293): on, the default, a boat nobody is aboard draws only when some part of it
 //                   can be on screen; off, every boat draws every frame wherever it is, as before (an A/B for the
 //                   agent loop, not saved). `op=cull result=ok cull=on|off`; list's cull= and drawn= per boat

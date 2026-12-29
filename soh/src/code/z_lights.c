@@ -140,6 +140,10 @@ void Lights_RecordLinkDeckShadow(void) {
 }
 
 // #region SOH [sturdy-bassoon#254]
+Lights* Lights_LastBound(void) {
+    return sBindLights;
+}
+
 s32 Lights_BoundSlotKey(Lights* lights, s32 slot, const void** key, s32* node) {
     if (lights != sBindLights || slot < 0 || slot >= LIGHTS_BIND_SLOTS || sBindNode[slot] == NULL) {
         return 0;

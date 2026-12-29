@@ -224,7 +224,8 @@
  *   staticbake <line>                    one line of StaticBakeConsole_Run output per marker, from
  *                                        `agenttest staticbake [status|on|off|rebake|reset|link <a> <b>|
  *                                        sort on|off|props|scroll ...|clock ...|texclear|wind ...|xlu on|off|
- *                                        wobble ...]`: `op=<sub> result=ok active=<0|1> setting=<0|1>
+ *                                        wobble ...|rigid [on|off]|shade [on|off]]`:
+ *                                        `op=<sub> result=ok active=<0|1> setting=<0|1>
  *                                        registered=<n> baked=<n> rejected=<n> supported=<0|1> sort=<0|1>
  *                                        group=<0x..|none> scenes=<n> links=<n> scrolls=<n> wind_amp=<f>
  *                                        props_xlu=<0|1> wobble_strength=<f>` (group, scenes, links: the bake
@@ -4153,7 +4154,7 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
               "baseline|tracks|testplay <track> <placeholder> [fade_in_s]|teststop [s]|combat ...] | "
             "keepinput [on|off] | kaleidoinput [on|off] | altassets [on|off] | staticbake [status|on|off|rebake|reset|link <a> <b>|sort on|off|props|"
               "scroll [list|clear|<path> <du> <dv>]|clock [<s>|run]|texclear|"
-              "wind [list|reset|saved|<key> <value>...]|xlu [on|off]] | "
+              "wind [list|reset|saved|<key> <value>...]|xlu [on|off]|rigid [on|off]|shade [on|off]] | "
               "colview [status|climb on|off] | "
               "imgui status|dump [kind]|click [kind:]<label>|clickat <x> <y>|key <name> | "
             "mipmaps [status|archive|on|off|lod <mode>|bias <n>] | save <fileNum> | loadsave <fileNum> | mark <text>";
@@ -4389,7 +4390,7 @@ void RegisterAgentTest() {
               "fadein <s>|baseline|tracks|testplay <track> <placeholder> [fade_in_s]|teststop [s]|combat ...] | "
               "keepinput [on|off] | kaleidoinput [on|off] | altassets [on|off] | staticbake [status|on|off|rebake|reset|link <a> <b>|sort on|off|props|"
               "scroll [list|clear|<path> <du> <dv>]|clock [<s>|run]|texclear|"
-              "wind [list|reset|saved|<key> <value>...]|xlu [on|off]] | "
+              "wind [list|reset|saved|<key> <value>...]|xlu [on|off]|rigid [on|off]|shade [on|off]] | "
               "colview [status|climb on|off] | "
               "imgui status|dump [kind]|click [kind:]<label>|clickat <x> <y>|key <name> | "
               "mipmaps [status|archive|on|off|lod <mode>|bias <n>] | save <fileNum> | loadsave <fileNum> | mark <text>. "

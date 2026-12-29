@@ -9,6 +9,7 @@
 #include "frame_interpolation.h"
 #include "frame_interpolation_watch.h"
 #include <fast/MtxPalette.h>
+#include "z64light.h"
 #include "soh/OTRGlobals.h"
 
 /*
@@ -510,6 +511,36 @@ const Mtx* watch_mtx;
 float watch_along;
 vector<float> watch_rise; // a ring once full
 size_t watch_head;
+// The lights drawn with it (`boat shade`, sturdy-bassoon#360), and what each frame saw.
+const Lights* watch_lights;
+uint32_t watch_lights_tick;
+bool watch_shade_on; // from the first reset
+vector<FrameInterpolationShade> watch_shade; // a ring once full
+size_t watch_shade_head;
+
+void watch_shade_frame(const MtxF& m) {
+    FrameInterpolationShade s = {};
+    s.tick = watch_lights_tick;
+    for (int a = 0; a < 3; a++) {
+        for (int c = 0; c < 3; c++) {
+            s.axes[a][c] = m.mf[a][c];
+        }
+    }
+    s.numLights = std::min<int32_t>(watch_lights->numLights, FRAME_INTERPOLATION_SHADE_LIGHTS);
+    for (int c = 0; c < 3; c++) {
+        s.ambient[c] = watch_lights->l.a.l.col[c];
+        for (int i = 0; i < s.numLights; i++) {
+            s.lights[i].color[c] = watch_lights->l.l[i].l.col[c];
+            s.lights[i].dir[c] = watch_lights->l.l[i].l.dir[c];
+        }
+    }
+    if (watch_shade.size() < FRAME_INTERPOLATION_SHADE_FRAMES) {
+        watch_shade.push_back(s);
+    } else {
+        watch_shade[watch_shade_head] = s;
+        watch_shade_head = (watch_shade_head + 1) % FRAME_INTERPOLATION_SHADE_FRAMES;
+    }
+}
 
 Data& tree_append(Op op) {
     auto& m = current_path.back()->ops[op];
@@ -1081,6 +1112,9 @@ unordered_map<Mtx*, MtxF> FrameInterpolation_Interpolate(float step) {
     // #endregion
     if (watch_mtx != nullptr) {
         if (auto it = ctx.mtx_replacements.find(const_cast<Mtx*>(watch_mtx)); it != ctx.mtx_replacements.end()) {
+            if (watch_lights != nullptr) {
+                watch_shade_frame(it->second);
+            }
             const float rise = it->second.mf[2][1] * watch_along;
             if (watch_rise.size() < FRAME_INTERPOLATION_WATCH_FRAMES) {
                 watch_rise.push_back(rise);
@@ -1101,6 +1135,25 @@ unordered_map<Mtx*, MtxF> FrameInterpolation_Interpolate(float step) {
 void FrameInterpolation_WatchTilt(const Mtx* mtx, float along) {
     watch_mtx = mtx;
     watch_along = along;
+}
+
+void FrameInterpolation_WatchShade(const Lights* lights, uint32_t tick) {
+    watch_lights = watch_shade_on ? lights : nullptr;
+    watch_lights_tick = tick;
+}
+
+void FrameInterpolation_WatchShadeReset(void) {
+    watch_shade_on = true;
+    watch_shade.clear();
+    watch_shade_head = 0;
+}
+
+int32_t FrameInterpolation_WatchShadeGet(FrameInterpolationShade* out, int32_t max) {
+    const size_t n = std::min<size_t>(watch_shade.size(), max);
+    for (size_t i = 0; i < n; i++) {
+        out[i] = watch_shade[(watch_shade_head + i) % watch_shade.size()];
+    }
+    return (int32_t)n;
 }
 
 void FrameInterpolation_WatchReset(void) {
@@ -1140,6 +1193,7 @@ void FrameInterpolation_StartRecord(void) {
     world_space_depth = 0;
     // #endregion
     watch_mtx = nullptr;
+    watch_lights = nullptr;
     pending_snap_gx = pending_snap_gy = 0.0f; // sturdy-bassoon#306: never carry a snap into the next tick
     sTickGeneration++;                        // sturdy-bassoon#335: a new tick, a new palette set
     sTickRuns.clear();
