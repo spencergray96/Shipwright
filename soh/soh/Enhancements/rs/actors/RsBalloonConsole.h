@@ -29,8 +29,9 @@
 //                   climb was refused, blocks: refusals since spawn; link_on: Link stands on that basket's floor or
 //                   rail; away: ticks since he last did; abandoned: the `abandon` behaviour is running; stand_dist:
 //                   Link's xz distance from the stand point; cam: the steering camera holds the view;
-//                   link_can_take: Link is free to take controls (RsSteer_LinkCanTake); controls_in_reach: A would
-//                   take some balloon's now; a_label: the A button's do-action id (0 is none, as at the controls);
+//                   link_can_take: Link is free to take controls (RsSteer_LinkCanTake; someone offering to talk
+//                   does not count); controls_in_reach: A would take some balloon's now, any talker outbid;
+//                   a_label: the A button's do-action id (0 is none, as at the controls);
 //                   link_ledge: Player's ledgeClimbType, ledgeClimbDelayTimer and yDistToLedge; link_health: his
 //                   health in sixteenths of a heart, for fall damage; hud: what the steering label drew last frame;
 //                   map_arrow: what the last minimap draw did with that balloon's orange arrow, as `boat list`'s

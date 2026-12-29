@@ -23,8 +23,17 @@ extern "C" {
 
 // Link is free to take the controls: on nothing but his feet, empty-handed and doing nothing else. 0 while he aims
 // or looks in first person, has a sword or item out, holds, carries or throws something, shields, hangs, jumps,
-// falls, talks, is hurt or is in a cutscene. The boat's RsBoat_LinkCanTakeHelm, the same test.
+// falls, talks, is hurt or is in a cutscene. Someone offering to talk does not count: RsSteer_WinsPress settles that.
 s32 RsSteer_LinkCanTake(const Player* player);
+
+// `vehicle`'s controls, at `controls`, get the A press rather than whoever is offering Link a talk or a check
+// (sturdy-bassoon#362). Every vehicle asks this beside LinkCanTake, or one A takes the controls while the prompt
+// says "Speak". It reads what Player reads this tick, so the two never both answer:
+//   - Z-locked on the vehicle: the controls. Player refuses a talk from anyone but the lock.
+//   - a talk that starts without A (a staircase bump, an NPC's next line), or one already starting: the talk.
+//   - Z-locked on anything else while someone offers: not the controls. Targeting them is not asking to steer.
+//   - no lock: the nearer to Link in x/z (the owner's pick, 2026-12-28), vanilla's rule between two talkers.
+s32 RsSteer_WinsPress(const Player* player, const Actor* vehicle, const Vec3f* controls);
 
 // Hands the pad to the vehicle, and back. LetGo masks A and B for Player for a few ticks.
 void RsSteer_Take(Player* player);
