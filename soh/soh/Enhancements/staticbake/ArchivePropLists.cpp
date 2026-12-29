@@ -612,6 +612,9 @@ extern "C" const ArchivePropsCropField* ArchiveProps_CropField(PlayState* play, 
     }
     if (found->second.check != check) {
         *miss = ARCHIVE_PROPS_ANIM_CHECK;
+        SPDLOG_WARN("[staticbake] archive prop list {}: crop field {} has check {}, its row {}: the scene and the archive "
+                    "are from two exports, so it draws nothing until the game is built (sturdy-bassoon#320)",
+                    path, field, found->second.check, check);
         return nullptr;
     }
     *miss = ARCHIVE_PROPS_ANIM_OK;

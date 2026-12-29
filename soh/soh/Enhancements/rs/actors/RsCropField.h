@@ -28,7 +28,7 @@
 #include "soh/Enhancements/staticbake/ArchivePropLists.h"
 
 #define RS_CROPFIELD_TILES_MAX 256 // crops.ts CROP_FIELD_MAX_TILES splits a bigger field
-#define RS_CROPFIELD_DRAW_DISTANCE 6000
+#define RS_CROPFIELD_DRAW_DISTANCE 16000 // the far clip of a grid-tool scene: baked wheat has no nearer limit either
 
 typedef enum RsCropStub {
     RS_CROP_STUB_SWAY,  // the clipped wheat with its own wind weights: a faint shiver

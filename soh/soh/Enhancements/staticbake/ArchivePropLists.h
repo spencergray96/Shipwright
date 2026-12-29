@@ -169,7 +169,8 @@ Gfx* const* ArchiveProps_RoomLists(PlayState* play, s32 roomNum, s32 pass, s32* 
 const ArchivePropsAnimCopy* ArchiveProps_AnimCopy(PlayState* play, s32 roomNum, s32 list, s32 copy, s32 check,
                                                   s32* miss);
 // From an Rs_CropField: field `field` of the room's declared list `list`, as ArchiveProps_AnimCopy gives a copy, with
-// the same misses. A field of more than `maxTiles` is NO_LINE.
+// its misses, but for NO_POSE: a list the archive lacks drops the whole table (NO_TABLE, and a log line). A field of
+// more than `maxTiles` is NO_LINE.
 const ArchivePropsCropField* ArchiveProps_CropField(PlayState* play, s32 roomNum, s32 list, s32 field, s32 check,
                                                     s32 maxTiles, s32* miss);
 // Bumped whenever held lists are released (a new bake group, `staticbake reset`): a copy fetched under an

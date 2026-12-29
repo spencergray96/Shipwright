@@ -160,7 +160,8 @@ void RsCropField_Cut(RsCropField* this, PlayState* play, const s16* tiles, s32 c
             idsAt += snprintf(ids + idsAt, sizeof(ids) - (size_t)idsAt, "%s%d", idsAt ? "," : "", (int)t);
         }
         if (Rand_ZeroFloat(100.0f) < (f32)gRsCropDropPercent) {
-            // Table 0, a field bush's. It returns nothing, so what it made is what now heads its actor list.
+            // Table 0, a field bush's. It returns nothing, so its items are what now heads their actor list (a fairy,
+            // which it can also make, is in another and goes uncounted).
             Actor* head = play->actorCtx.actorLists[ACTORCAT_MISC].head;
             Actor* a;
 
@@ -241,7 +242,7 @@ void RsCropField_Update(Actor* thisx, PlayState* play) {
             }
         }
         if (hits > 0) {
-            RsCropField_Cut(this, play, hit, hits, this->sweepCount > 0 ? "blade" : "round");
+            RsCropField_Cut(this, play, hit, hits, this->sweepCount == 0 ? "round" : this->roundCount == 0 ? "blade" : "both");
         }
     }
     this->sweepCount = 0;
