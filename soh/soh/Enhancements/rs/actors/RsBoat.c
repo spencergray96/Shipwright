@@ -4102,35 +4102,57 @@ static void RsBoat_HullMatrixEnd(void) {
     }
 }
 
-// `boat footing`: where Link stands in the space of the matrix this hull is drawn with, the stack's top. Standing still,
-// he should not move in it at all. `tableY` is the height the engine's table would have stood him at.
+// Whom `boat footing` watches: Link, or the first live copy of the actor it was given.
+static const Actor* RsBoat_FootingRider(PlayState* play) {
+    const Actor* a;
+    s32 i;
+
+    if (gRsBoatFooting.actorId == ACTOR_PLAYER) {
+        return &GET_PLAYER(play)->actor;
+    }
+    for (i = 0; i < ACTORCAT_MAX; i++) {
+        for (a = play->actorCtx.actorLists[i].head; a != NULL; a = a->next) {
+            if (a->id == gRsBoatFooting.actorId && a->update != NULL) {
+                return a;
+            }
+        }
+    }
+    return NULL;
+}
+
+// `boat footing`: where the rider stands in the space of the matrix this hull is drawn with, the stack's top. Standing
+// still, he should not move in it at all.
 static void RsBoat_WatchFooting(const RsBoat* this, PlayState* play) {
     RsBoatFooting* f = &gRsBoatFooting;
-    Player* player = GET_PLAYER(play);
+    const Actor* rider;
     MtxF hull;
     MtxF inverse;
     Vec3f world;
     Vec3f at;
     Vec3f table;
+    Vec3f floor;
     f32 v[RS_BOAT_FOOTING_AXES];
     s32 i;
 
-    if (!f->on || player == NULL || !(player->actor.bgCheckFlags & BGCHECKFLAG_GROUND) ||
-        RsBoat_HullOf(play, player->actor.floorBgId) != this) {
+    if (!f->on || (rider = RsBoat_FootingRider(play)) == NULL || !(rider->bgCheckFlags & BGCHECKFLAG_GROUND) ||
+        RsBoat_HullOf(play, rider->floorBgId) != this) {
         return;
     }
     Matrix_Get(&hull);
     if (SkinMatrix_Invert(&hull, &inverse) != 0) {
         return;
     }
-    world = player->actor.world.pos;
+    world = rider->world.pos;
     SkinMatrix_Vec3fMtxFMultXYZ(&inverse, &world, &at);
-    world.y = RsBoat_FloorYBy(play, player->actor.floorPoly, player->actor.floorBgId, world.x, world.z, world.y, 0);
+    world.y = RsBoat_FloorYBy(play, rider->floorPoly, rider->floorBgId, world.x, world.z, world.y, 0);
     SkinMatrix_Vec3fMtxFMultXYZ(&inverse, &world, &table);
+    world.y = rider->floorHeight;
+    SkinMatrix_Vec3fMtxFMultXYZ(&inverse, &world, &floor);
     v[RS_BOAT_FOOTING_X] = at.x;
     v[RS_BOAT_FOOTING_Y] = at.y;
     v[RS_BOAT_FOOTING_Z] = at.z;
     v[RS_BOAT_FOOTING_TABLE_Y] = table.y;
+    v[RS_BOAT_FOOTING_FLOOR_Y] = floor.y;
     for (i = 0; i < RS_BOAT_FOOTING_AXES; i++) {
         f->lo[i] = f->ticks == 0 ? v[i] : MIN(f->lo[i], v[i]);
         f->hi[i] = f->ticks == 0 ? v[i] : MAX(f->hi[i], v[i]);

@@ -489,17 +489,20 @@ extern s32 gRsBoatSmoothFloat;
 // 2026-12-24). Link's body and feet follow it (RsBoat_ExactFloorY); the collision itself keeps the table.
 extern s32 gRsBoatSmoothRock;
 
-// `boat footing`: Link's place in the space of the hull as drawn, each tick he stands on a boat, lowest and highest.
+// `boat footing`: a rider's place (Link's, or the first live copy of `actorId`) in the space of the hull as drawn, each
+// tick he stands on a boat, lowest and highest.
 typedef enum RsBoatFootingAxis {
     RS_BOAT_FOOTING_X,
     RS_BOAT_FOOTING_Y,
     RS_BOAT_FOOTING_Z,
     RS_BOAT_FOOTING_TABLE_Y, // the height the engine's sine table would have stood him at
+    RS_BOAT_FOOTING_FLOOR_Y, // his floorHeight, which the circle shadow is drawn at
     RS_BOAT_FOOTING_AXES,
 } RsBoatFootingAxis;
 
 typedef struct RsBoatFooting {
     s32 on; // from the first `boat footing reset`
+    s16 actorId; // ACTOR_PLAYER, the default, for Link
     s32 ticks;
     f32 lo[RS_BOAT_FOOTING_AXES];
     f32 hi[RS_BOAT_FOOTING_AXES];
