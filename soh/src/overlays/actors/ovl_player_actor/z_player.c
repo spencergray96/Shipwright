@@ -11192,11 +11192,12 @@ void Player_UpdateInterface(PlayState* play, Player* this) {
         }
 
         // SOH [Fork] sturdy-bassoon#256: a boat's tiller in reach reads "Check" on A, as a sign does, in place
-        // of an idle label only - never over a door, an item, a climb or a real talk offer. The boat takes the
-        // A press itself before Player updates; this is only the label that says so. A balloon's controls in
+        // of an idle label or "Speak", never over a door, an item or a climb. "Speak" because the tiller is only
+        // in reach when it wins the press from whoever is offering to talk (RsSteer_WinsPress, #362). The boat takes
+        // the A press itself before Player updates; this is only the label that says so. A balloon's controls in
         // reach read the same (#274).
         if ((doAction == DO_ACTION_NONE || doAction == DO_ACTION_ATTACK || doAction == DO_ACTION_JUMP ||
-             doAction == DO_ACTION_PUTAWAY) &&
+             doAction == DO_ACTION_PUTAWAY || doAction == DO_ACTION_SPEAK) &&
             (RsBoat_TillerInReach(play) || RsBalloon_ControlsInReach(play))) {
             doAction = DO_ACTION_CHECK;
         }

@@ -15,6 +15,7 @@
 #include "global.h"
 #include "overlays/effects/ovl_Effect_Ss_G_Ripple/z_eff_ss_g_ripple.h" // the wake's rings and splash, spawned at
 #include "overlays/effects/ovl_Effect_Ss_G_Splash/z_eff_ss_g_splash.h" // its own priority
+#include "soh/Enhancements/lights/LightsBudget.h"
 #include "soh/frame_interpolation.h"
 #include "soh/frame_interpolation_watch.h" // `boat sway`
 #include "soh/Enhancements/rs/boats/RsBoatDock.h"
@@ -2121,17 +2122,20 @@ static void RsBoat_SetRefuge(RsBoat* this) {
 
 // Link could take this boat's helm with A now: on its deck, free to, and either within reach of the tiller or
 // locked on to it with Z, which works from anywhere on the skiff's deck (its bow is ~200 from the tiller) and the
-// sloop's stern half (RsBoat_Init's targetMode).
+// sloop's stern half (RsBoat_Init's targetMode) - and nobody offering a talk has the better claim to the press.
 static s32 RsBoat_TillerReachable(const RsBoat* this, const Player* player) {
     Vec3f helm;
 
     if (this->helm || !RsBoat_LinkOnDeck(this, player) || !RsSteer_LinkCanTake(player)) {
         return 0;
     }
+    RsBoat_HelmPos(this, &helm);
+    if (!RsSteer_WinsPress(player, &this->dyna.actor, &helm)) {
+        return 0;
+    }
     if (player->focusActor == &this->dyna.actor) {
         return 1;
     }
-    RsBoat_HelmPos(this, &helm);
     return Math_Vec3f_DistXZ(&helm, (Vec3f*)&player->actor.world.pos) < RS_BOAT_HELM_RANGE;
 }
 
@@ -3917,6 +3921,7 @@ static void RsBoat_DrawLists(RsBoat* this, PlayState* play, Gfx* model, s32 fade
                 Mtx* mtx = MATRIX_NEWMTX(gfxCtx);
 
                 FrameInterpolation_WatchTilt(mtx, hull->bowZ); // `boat sway`
+                FrameInterpolation_WatchShade(Lights_LastBound(), play->state.frames); // `boat shade`
                 gSPMatrix((*dl)++, mtx, G_MTX_MODELVIEW | G_MTX_LOAD);
             }
             gSPDisplayList((*dl)++, RsBoat_Bakeable(model, sRsBoatKinds[this->kind].list, NULL, colours));

@@ -225,7 +225,8 @@
  *   staticbake <line>                    one line of StaticBakeConsole_Run output per marker, from
  *                                        `agenttest staticbake [status|on|off|rebake|reset|link <a> <b>|
  *                                        sort on|off|props|scroll ...|clock ...|texclear|wind ...|xlu on|off|
- *                                        wobble ...]`: `op=<sub> result=ok active=<0|1> setting=<0|1>
+ *                                        wobble ...|rigid [on|off]|shade [on|off]]`:
+ *                                        `op=<sub> result=ok active=<0|1> setting=<0|1>
  *                                        registered=<n> baked=<n> rejected=<n> supported=<0|1> sort=<0|1>
  *                                        group=<0x..|none> scenes=<n> links=<n> scrolls=<n> wind_amp=<f>
  *                                        props_xlu=<0|1> wobble_strength=<f>` (group, scenes, links: the bake
@@ -687,6 +688,7 @@
  *                                          the RS sprite debug draw (sturdy-bassoon#297): one
  *                                          `rs_sprite op=...` marker a line, as RsSpritesConsole.h lists
  *   agenttest minimap [status]|icons|mode north|rotate|radius <tiles>|default|filter bilerp|point|snap on|off
+ *                     |walls image|lines|wallwidth|diagwidth|diagstrength <n>|default|walledge crisp|soft (#364)
  *                                          the round HUD minimap in RS scenes (sturdy-bassoon#306): one
  *                                          `rs_minimap op=...` marker a line, as RsMinimapConsole.h lists
  *   agenttest region get|set <uk|us>|toggle|expand <text...>|overlay [on|off]
@@ -4134,7 +4136,9 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
               "worldmap [status]|storey ground|all|current|below|debug off|whole|link|block <w> <h>|pixel <x> <z> | "
               "rssprite [status]|info <token>|show <token> <x> <y> [<w> [<h>]]|layout|filter bilerp|point|"
               "blend xlu|cutout|panel on|off|clear | "
-              "minimap [status]|mode north|rotate|radius <tiles>|default|filter bilerp|point|snap on|off | "
+              "minimap [status]|icons|mode north|rotate|radius <tiles>|default|filter bilerp|point|snap on|off|"
+              "walls image|lines|wallwidth <n>|default|diagwidth <n>|default|diagstrength <percent>|default|"
+              "walledge crisp|soft | "
               "swim status|on|off|length <s>|default|budget <ticks>|drown|refuge here|clear|points | "
               "stairs list|dump <id>|menu <id> <row>|where|go <id> <row>|status|fade [ticks|default]|"
               "bump [on|off|default|hold <ticks|default>]|actors|badcheck | "
@@ -4163,7 +4167,7 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
               "baseline|tracks|testplay <track> <placeholder> [fade_in_s]|teststop [s]|combat ...] | "
             "keepinput [on|off] | kaleidoinput [on|off] | altassets [on|off] | staticbake [status|on|off|rebake|reset|link <a> <b>|sort on|off|props|"
               "scroll [list|clear|<path> <du> <dv>]|clock [<s>|run]|texclear|"
-              "wind [list|reset|saved|<key> <value>...]|xlu [on|off]] | "
+              "wind [list|reset|saved|<key> <value>...]|xlu [on|off]|rigid [on|off]|shade [on|off]] | "
               "colview [status|climb on|off] | "
               "imgui status|dump [kind]|click [kind:]<label>|clickat <x> <y>|key <name> | "
             "mipmaps [status|archive|on|off|lod <mode>|bias <n>] | save <fileNum> | loadsave <fileNum> | mark <text>";
@@ -4371,7 +4375,9 @@ void RegisterAgentTest() {
               "worldmap [status]|storey ground|all|current|below|debug off|whole|link|block <w> <h>|pixel <x> <z> | "
               "rssprite [status]|info <token>|show <token> <x> <y> [<w> [<h>]]|layout|filter bilerp|point|"
               "blend xlu|cutout|panel on|off|clear | "
-              "minimap [status]|mode north|rotate|radius <tiles>|default|filter bilerp|point|snap on|off | "
+              "minimap [status]|icons|mode north|rotate|radius <tiles>|default|filter bilerp|point|snap on|off|"
+              "walls image|lines|wallwidth <n>|default|diagwidth <n>|default|diagstrength <percent>|default|"
+              "walledge crisp|soft | "
               "swim status|on|off|length <s>|default|budget <ticks>|drown|refuge here|clear|points | "
               "stairs list|dump <id>|menu <id> <row>|where|go <id> <row>|status|fade [ticks|default]|"
               "bump [on|off|default|hold <ticks|default>]|actors|badcheck | "
@@ -4400,7 +4406,7 @@ void RegisterAgentTest() {
               "fadein <s>|baseline|tracks|testplay <track> <placeholder> [fade_in_s]|teststop [s]|combat ...] | "
               "keepinput [on|off] | kaleidoinput [on|off] | altassets [on|off] | staticbake [status|on|off|rebake|reset|link <a> <b>|sort on|off|props|"
               "scroll [list|clear|<path> <du> <dv>]|clock [<s>|run]|texclear|"
-              "wind [list|reset|saved|<key> <value>...]|xlu [on|off]] | "
+              "wind [list|reset|saved|<key> <value>...]|xlu [on|off]|rigid [on|off]|shade [on|off]] | "
               "colview [status|climb on|off] | "
               "imgui status|dump [kind]|click [kind:]<label>|clickat <x> <y>|key <name> | "
               "mipmaps [status|archive|on|off|lod <mode>|bias <n>] | save <fileNum> | loadsave <fileNum> | mark <text>. "

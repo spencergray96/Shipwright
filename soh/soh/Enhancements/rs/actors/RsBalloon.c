@@ -616,7 +616,8 @@ static s32 RsBalloon_ControlsReachable(const RsBalloon* this, const Player* play
         return 0;
     }
     RsBalloon_StandPos(this, &stand);
-    return Math_Vec3f_DistXZ(&stand, (Vec3f*)&player->actor.world.pos) < RS_BALLOON_CONTROLS_RANGE;
+    return Math_Vec3f_DistXZ(&stand, (Vec3f*)&player->actor.world.pos) < RS_BALLOON_CONTROLS_RANGE &&
+           RsSteer_WinsPress(player, &this->dyna.actor, &stand);
 }
 
 s32 RsBalloon_ControlsInReach(PlayState* play) {

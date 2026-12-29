@@ -1090,6 +1090,8 @@ void Environment_Update(PlayState* play, EnvironmentContext* envCtx, LightContex
                         }
 
                         // set light1 direction for the sun
+                        // SOH [sturdy-bassoon#360] RigidBake.cpp's SetFineLights repeats this without the rounding: keep
+                        // the two alike
                         envCtx->lightSettings.light1Dir[0] =
                             -(Math_SinS(((void)0, gSaveContext.dayTime) - 0x8000) * 120.0f);
                         envCtx->lightSettings.light1Dir[1] =

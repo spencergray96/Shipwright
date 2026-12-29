@@ -16,7 +16,8 @@
 // while the drawn floor moved smoothly. Its height is kept as a float (`alt`) and the actor stands on it rounded.
 //
 // THE CONTROLS. The boat's helm, through RsSteer.h: A within RS_BALLOON_CONTROLS_RANGE of the stand point (in front
-// of the panel on the back wall) from a Link free to take them; B lets go, as do being hurt and being knocked off
+// of the panel on the back wall) from a Link free to take them,
+// and no nearer talker (RsSteer_WinsPress); B lets go, as do being hurt and being knocked off
 // the stand point. At the controls the stick turns and drives (forward only; pulled back it brakes), C-up or
 // Modifier 1 climbs, C-down or Modifier 2 sinks. C-up and C-down are free while the controls are held (Player sees
 // no input), and on the owner's pad and keyboard they are the right stick and the arrow keys; Modifier 1 and 2 are
@@ -183,7 +184,8 @@ void RsBalloon_StandPos(const RsBalloon* balloon, Vec3f* out);
 // Stands Link at the controls facing ahead, `lift` over the floor.
 void RsBalloon_StandAtControls(const RsBalloon* balloon, Player* player, f32 lift);
 
-// 1 when A would take some balloon's controls right now; Player reads it for the A label ("Check").
+// 1 when A would take some balloon's controls right now, no talker winning the press (RsSteer_WinsPress);
+// Player reads it for the A label ("Check").
 s32 RsBalloon_ControlsInReach(PlayState* play);
 
 // 1 while Link holds some balloon's controls; Player blanks the A label, and the steering label reads it.

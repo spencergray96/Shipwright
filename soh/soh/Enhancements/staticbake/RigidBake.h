@@ -45,6 +45,12 @@ extern "C" {
 s32 RigidBake_IsOn(void);
 void RigidBake_SetOn(s32 on);
 
+// Smooth shade (sturdy-bassoon#360): the held copies keep their light's fractions and dither them, and take the sun's
+// direction before the N64 light rounds it, so a slowly rocking hull's flat faces do not step in shade. On by default;
+// `staticbake shade on|off` switches it for the session. Nothing drawn outside these copies changes.
+s32 RigidBake_SmoothShadeOn(void);
+void RigidBake_SetSmoothShade(s32 on);
+
 // The list to draw for `list` (an archive list of `length` Gfx, its G_ENDDL included), under the matrix the caller has
 // set. Switch off, or a table the bake cannot hold: `list` itself, interpreted (the refusal counted under `name`).
 // Otherwise a held copy, registered with the bake, with each G_DL through `segment` pointed into a held copy of
