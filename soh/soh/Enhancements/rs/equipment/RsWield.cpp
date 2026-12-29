@@ -39,6 +39,7 @@ namespace {
 
 constexpr int kAges = 2; // LINK_AGE_ADULT, LINK_AGE_CHILD: the order of the arrays below
 constexpr s16 kStringHalf = 10; // half the string's width in limb units, vanilla's own
+constexpr float kStringPast = 0.05f; // how far past its rest a loosed string swings, in draws
 constexpr s16 kStringLong = 1000; // sStringHalf's length: the matrix scales it to the half's
 
 // The rolls about the grip: equip_fit.py's ROLLS, in its order. One for each way he holds the item, then the
@@ -280,9 +281,9 @@ void FoldThumb(const Thumb& t, Vtx& v) {
     v.n.n[2] = (s8)CLAMP(lroundf(normal.z), -127, 127);
 }
 
-// Points a copied vertex load at a copy with the thumb folded. The interpreter takes an offset this large for a
-// pointer.
-void FoldThumbOf(PlayState* play, Gfx* load, const Thumb& thumb) {
+// Points a copied vertex load at a copy with the thumb folded, and mirrored through the palm for the other hand. The
+// interpreter takes an offset this large for a pointer.
+void FoldThumbOf(PlayState* play, Gfx* load, const Thumb& thumb, bool mirrored) {
     const int count = (load[0].words.w0 >> 12) & 0xFF;
     const uintptr_t at = load[0].words.w1;
     const Vtx* from = (const Vtx*)at;
@@ -299,6 +300,10 @@ void FoldThumbOf(PlayState* play, Gfx* load, const Thumb& thumb) {
     for (int i = 0; i < count; i++) {
         folded[i] = from[i];
         FoldThumb(thumb, folded[i]);
+        if (mirrored) {
+            folded[i].v.ob[2] = -folded[i].v.ob[2];
+            folded[i].n.n[2] = (s8)-folded[i].n.n[2];
+        }
     }
     load[0].words.w1 = (uintptr_t)folded;
 }
@@ -315,7 +320,12 @@ struct FirstPersonArm {
 };
 constexpr int kArmMost = 400; // commands; vanilla's longer list is 176
 
-Gfx* FirstPersonArmOf(PlayState* play, const Wield& w) {
+// A mirrored triangle's corners run the other way round: its last two change places, so it still faces out.
+uintptr_t TurnedTriangle(uintptr_t word) {
+    return (word & ~(uintptr_t)0xFFFF) | ((word & 0xFF) << 8) | ((word >> 8) & 0xFF);
+}
+
+Gfx* FirstPersonArmOf(PlayState* play, const Wield& w, bool mirrored = false) {
     static const FirstPersonArm sArms[kAges] = {
         { gLinkAdultRightHandHoldingBowFirstPersonDL, 62, 172 },
         { gLinkChildRightArmStretchedSlingshotDL, 22, 196 },
@@ -332,6 +342,12 @@ Gfx* FirstPersonArmOf(PlayState* play, const Wield& w) {
         const uint8_t op = (uint8_t)(from[i].words.w0 >> 24);
         const int here = op == (uint8_t)G_TRI1 ? 1 : op == (uint8_t)G_TRI2 ? 2 : 0;
         arm[i] = here != 0 && tris < a.weapon ? blank : from[i];
+        if (mirrored && here != 0 && tris >= a.weapon) {
+            arm[i].words.w0 = TurnedTriangle(arm[i].words.w0);
+            if (here == 2) {
+                arm[i].words.w1 = TurnedTriangle(arm[i].words.w1);
+            }
+        }
         tris += here;
         if (op == (uint8_t)G_ENDDL) {
             return tris == a.total ? arm : nullptr;
@@ -342,7 +358,7 @@ Gfx* FirstPersonArmOf(PlayState* play, const Wield& w) {
             i++;
             arm[i] = from[i];
             if (op == (uint8_t)G_VTX_OTR_HASH && w.hasThumb[gSaveContext.linkAge]) {
-                FoldThumbOf(play, &arm[i - 1], w.thumb[gSaveContext.linkAge]);
+                FoldThumbOf(play, &arm[i - 1], w.thumb[gSaveContext.linkAge], mirrored);
             }
         }
     }
@@ -527,14 +543,23 @@ void DrawLimb(s32 limb, Gfx** dList, Player* player, PlayState* play) {
     if (w == nullptr) {
         return;
     }
+    const bool firstPerson = IsFirstPerson(player);
+    // Vanilla draws the child no left arm here: a slingshot shows none. With a bow it is what brings the arrow. His
+    // third-person one is a few large blocks this close, so it is his right arm's first-person mesh, mirrored.
+    if (firstPerson && LINK_IS_CHILD && limb == PLAYER_LIMB_L_HAND) {
+        *dList = FirstPersonArmOf(play, *w, true);
+        return;
+    }
     if (limb != PLAYER_LIMB_R_HAND || *dList == nullptr) {
         return;
     }
-    const bool firstPerson = IsFirstPerson(player);
     const int pose = (player->stateFlags1 & PLAYER_STATE1_READY_TO_FIRE) ? kDrawn : firstPerson ? kAimed : kCarried;
     Math_SmoothStepToF(&sRoll, RollOf(*w, pose), kRollShare, kRollMost, kRollLeast);
-    if (pose == kAimed) {
-        sLowerRoll = RollOf(*w, kString); // at once: unseen, and just after a shot the string would cross his hand
+    if (firstPerson) {
+        // By how far the string is back, not by time: as he starts to draw, and just after a shot, it still runs by his
+        // hand and would cross it.
+        const float back = CLAMP(player->unk_858, 0.0f, 1.0f);
+        sLowerRoll = RollOf(*w, kString) + (RollOf(*w, kDrawn) - RollOf(*w, kString)) * back;
     } else {
         Math_SmoothStepToF(&sLowerRoll, RollOf(*w, pose), kRollShare, kRollMost, kRollLeast);
     }
@@ -559,6 +584,14 @@ struct AsideArrow {
     bool loosed = false;
     Vec3f from = {}; // where it was loosed
     float reach = 0.0f; // and how far it is to what it will meet
+    Vec3f eye = {};     // and from where he saw it go
+    // Its trail's points on its true line, and how much of the way aside each is drawn.
+    struct {
+        Vec3f tip, base;
+        float share;
+    } trail[16];
+    int trailed = 0;
+    u32 trailedAt = 0; // the tick of the last
 };
 AsideArrow sArrows[4]; // more than are ever in the air: the next is nocked while the last still flies
 int sNextArrow = 0;
@@ -578,6 +611,7 @@ AsideArrow* AsideOf(const Actor* arrow) {
 constexpr float kArrowAboveTogether = 1.5f;
 constexpr float kArrowAboveDrawn = 2.25f;
 constexpr float kArrowDrawn = 400.0f; // how far behind the wood its origin is by then, in the limb's units
+constexpr float kEyeMost = 5.0f; // how far the near end of its line follows his eye
 constexpr float kArrowRange = 2700.0f; // as far as an arrow flies: 12 ticks at 225
 
 // How far ahead of a loosed arrow the first floor or wall on its line is.
@@ -592,6 +626,47 @@ float ReachOf(Actor* arrow, PlayState* play) {
     return met ? fmaxf(1.0f, Math_Vec3f_DistXYZ(&from, &hit)) : kArrowRange;
 }
 
+// How far aside the near end of a loosed arrow's line is now. As he relaxes after a shot his head and the bow go a few
+// units sideways, and the line goes with them, or it no longer points back at the bow it came from.
+Vec3f LineAside(const AsideArrow& aside, PlayState* play) {
+    Player* player = GET_PLAYER(play);
+    Vec3f moved = { play->view.eye.x - aside.eye.x, play->view.eye.y - aside.eye.y, play->view.eye.z - aside.eye.z };
+    const float size = sqrtf(moved.x * moved.x + moved.y * moved.y + moved.z * moved.z);
+    const float keep = !IsFirstPerson(player) ? 0.0f : size > kEyeMost ? kEyeMost / size : 1.0f;
+    return { aside.by.x + moved.x * keep, aside.by.y + moved.y * keep, aside.by.z + moved.z * keep };
+}
+
+// Lays a loosed arrow's whole trail again along the line it is on now. The effect keeps whole units, cut off rather than
+// rounded, which alone puts it up to one to the side; this rounds.
+//
+// `had` is how many points the effect had before this draw. One a tick: a draw again within it, with the game held still
+// and his eye not, would add another in the same place, and the piece that fades the trail in would have no length.
+void LayTrail(AsideArrow& aside, const EnArrow& arrow, EffectBlure* trail, int had, const Vec3f& line, float share,
+              u32 tick) {
+    const WeaponInfo& now = arrow.weaponInfo;
+    const Vec3f tip = { now.tip.x - line.x * share, now.tip.y - line.y * share, now.tip.z - line.z * share };
+    const Vec3f base = { now.base.x - line.x * share, now.base.y - line.y * share, now.base.z - line.z * share };
+    if (trail->numElements > had) {
+        if (aside.trailed > 0 && aside.trailedAt == tick) {
+            trail->elements[had].state = 2; // unused, as the effect marks it
+            trail->numElements = (u8)had;
+            aside.trail[aside.trailed - 1] = { tip, base, share };
+        } else if (aside.trailed < (int)std::size(aside.trail)) {
+            aside.trail[aside.trailed++] = { tip, base, share };
+        }
+        aside.trailedAt = tick;
+    }
+    // From the newest back: the oldest are the first to go.
+    const auto put = [&](Vec3s& to, const Vec3f& at, float part) {
+        to = { (s16)lroundf(at.x + line.x * part), (s16)lroundf(at.y + line.y * part),
+               (s16)lroundf(at.z + line.z * part) };
+    };
+    for (int e = trail->numElements - 1, i = aside.trailed - 1; e >= 0 && i >= 0; e--, i--) {
+        put(trail->elements[e].p1, aside.trail[i].tip, aside.trail[i].share);
+        put(trail->elements[e].p2, aside.trail[i].base, aside.trail[i].share);
+    }
+}
+
 // Beside the wood while nocked. Once loosed the distance closes evenly all the way to what it meets, so it is seen to fly
 // one straight line from the bow to there. Closed any sooner its trail bends, young Link's plainly: his is slid the
 // furthest.
@@ -604,9 +679,11 @@ void DrawArrowAside(Actor* actor, PlayState* play) {
         return;
     }
     float share = 1.0f;
+    Vec3f by = aside->by;
     if (actor->parent == nullptr) {
         if (!aside->loosed) {
             aside->loosed = true;
+            aside->eye = play->view.eye;
             aside->from = actor->world.pos;
             aside->reach = ReachOf(actor, play);
         }
@@ -614,15 +691,20 @@ void DrawArrowAside(Actor* actor, PlayState* play) {
         if (arrow->touchedPoly || arrow->hitFlags != 0) {
             share = 0.0f; // it sticks where it is
         }
+        by = LineAside(*aside, play);
     }
     aside->placed = false;
     MtxF m;
     Matrix_Get(&m);
-    const Vec3f by = { aside->by.x * share, aside->by.y * share, aside->by.z * share };
+    const Vec3f line = by;
+    by = { line.x * share, line.y * share, line.z * share };
     const auto along = [&](float x, float y, float z) {
         return (by.x * x + by.y * y + by.z * z) / (x * x + y * y + z * z);
     };
     Matrix_Translate(along(m.xx, m.yx, m.zx), along(m.xy, m.yy, m.zy), along(m.xz, m.yz, m.zz), MTXMODE_APPLY);
+    EffectBlure* trail =
+        actor->params <= ARROW_LIGHT ? (EffectBlure*)Effect_GetByIndex(arrow->effectIndex) : nullptr;
+    const int had = trail != nullptr ? trail->numElements : 0;
     sArrowDraw(actor, play);
     // EnArrow sets what it hits with from its drawing: this tick's place and the last one's. Put both back.
     Vec3f* quad = arrow->collider.dim.quad;
@@ -636,6 +718,9 @@ void DrawArrowAside(Actor* actor, PlayState* play) {
         Collider_SetQuadVertices(&arrow->collider, &a, &b, &c, &d);
     }
     aside->drawnBy = by;
+    if (aside->loosed && trail != nullptr) {
+        LayTrail(*aside, *arrow, trail, had, line, share, play->gameplayFrames);
+    }
 }
 
 float ArrowZOf(const Wield& w) {
@@ -724,8 +809,9 @@ static bool DrawString(Player* player, PlayState* play, const Vec3f& vanillaAt) 
     const Vec3f nocks[2] = { Roll(*w, sLowerRoll, Reshape(shape, w->string[age][0])),
                              Roll(*w, sRoll, Reshape(shape, w->string[age][1])) };
     const Vec3f back = { w->string[age][2].x, w->string[age][2].y, w->string[age][2].z + aside };
-    // Straight between the nocks at rest; just loosed, it swings a little past that, as vanilla's does.
-    const float drawn = player->unk_858;
+    // Straight between the nocks at rest. Just loosed, vanilla's swings nearly half a draw past that, which would take
+    // this one through his fist and the wood.
+    const float drawn = fmaxf(player->unk_858, -kStringPast);
     const Vec3f rest = { (nocks[0].x + nocks[1].x) / 2, (nocks[0].y + nocks[1].y) / 2, (nocks[0].z + nocks[1].z) / 2 };
     const Vec3f held = { rest.x + (back.x - rest.x) * drawn, rest.y + (back.y - rest.y) * drawn,
                          rest.z + (back.z - rest.z) * drawn };
