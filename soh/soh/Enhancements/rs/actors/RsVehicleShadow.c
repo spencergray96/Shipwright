@@ -1,6 +1,6 @@
 /*
- * RsVehicleShadow.c - Link's shadow on a vehicle he stands in (sturdy-bassoon#267): the boats, and the balloon's
- * basket. RsVehicleShadow.h has the design.
+ * RsVehicleShadow.c - the shadow of Link (sturdy-bassoon#267) and of anyone else (#363) on a vehicle they stand in: the
+ * boats, and the balloon's basket. RsVehicleShadow.h has the design.
  */
 
 #include <math.h>
@@ -96,20 +96,27 @@ RsVehicleShadowStats gRsVehicleShadow = { .feetOver = -999.0f, .lowestDrawn = 99
 static Vtx sShadowScratch[RS_VEHICLE_SHADOW_MAX_VTX];
 RsVehicleShadowTraceRow gRsVehicleShadowTrace[RS_VEHICLE_SHADOW_TRACE];
 s32 gRsVehicleShadowTraceNext;
-// His place last tick (model space), for the auto anchor's speed, and whether it glides.
-static f32 sShadowLastX;
-static f32 sShadowLastZ;
-static u32 sShadowLastFrame;
-static s32 sShadowGlide;
-// How far in it has faded (0..1), and the tick it last drew.
-static f32 sShadowAppear;
-static u32 sShadowDrawnFrame;
-// His height (model space) the last tick his floor was really this vehicle, for a tick it is only last tick's
-// (RsVehicleShadow_LinkOver): his floor slips because he has started to fall off the rail's edge, 3 to 7.5 units in
-// one tick before the boat sets him back, and at that height the rim's shadow was cut as over his feet.
-static f32 sShadowFloorY;
-// The vehicle all of the above belongs to: model space is its own, so another vehicle starts afresh.
-static const Actor* sShadowOwner;
+// What one shadow remembers from tick to tick.
+typedef struct RsVehicleShadowState {
+    const Actor* actor; // whose it is; only ever compared, as he may have been freed
+    // The vehicle all of the below belongs to: model space is its own, so another vehicle starts afresh.
+    const Actor* vehicle;
+    // His place last tick (model space), for the auto anchor's speed, and whether it glides.
+    f32 lastX;
+    f32 lastZ;
+    u32 lastFrame;
+    s32 glide;
+    // How far in it has faded (0..1), and the tick it last drew.
+    f32 appear;
+    u32 drawnFrame;
+    // Link's height (model space) the last tick his floor was really this vehicle, for a tick it is only last tick's
+    // (RsVehicleShadow_LinkOver): his floor slips because he has started to fall off the rail's edge, 3 to 7.5 units
+    // in one tick before the boat sets him back, and at that height the rim's shadow was cut as over his feet.
+    f32 floorY;
+} RsVehicleShadowState;
+static RsVehicleShadowState sLinkState;
+static RsVehicleShadowState sRiderStates[RS_VEHICLE_SHADOW_RIDERS];
+RsVehicleShadowRiderStats gRsVehicleShadowRiders;
 
 void RsVehicleShadow_StatsReset(void) {
     gRsVehicleShadow.drawn = gRsVehicleShadow.held = 0;
@@ -200,7 +207,8 @@ static s32 RsVehicleShadow_ClipPoly(f32 (*in)[RS_VEHICLE_SHADOW_CORNER], s32 n, 
     return count;
 }
 
-// Link's shadow over this vehicle in RS_VEHICLE_SHADOW_DRAPED, cast onto the drawn hull itself: every face of it that
+// One shadow over this vehicle in RS_VEHICLE_SHADOW_DRAPED, Link's or another rider's,
+// cast onto the drawn hull itself: every face of it that
 // does not point down (RsVehicleDeck's faces) under the shadow's square, clipped to the square and drawn again wearing
 // the circle's texture laid on from straight above. So it lies on the trim to its very edge, over the covered bow's
 // crown and its edges, and down the slanted inner walls as he climbs them, where a height-field grid stepped and
@@ -212,12 +220,13 @@ static s32 RsVehicleShadow_ClipPoly(f32 (*in)[RS_VEHICLE_SHADOW_CORNER], s32 n, 
 // another (the deck under the trim, under the lid) stays hidden: it is depth-tested. Its own render state, unfogged:
 // the vanilla shadows' (setup 0x2C) turns fog on, which overwrites the shade alpha the fades ride on. Black near the
 // camera is the same either way.
-void RsVehicleShadow_Draw(PlayState* play, const RsVehicleShadowSource* src) {
-    static u8 sInterpKey;
+static void RsVehicleShadow_DrawOne(PlayState* play, const RsVehicleShadowSource* src, const Actor* actor,
+                                    RsVehicleShadowState* state, RsVehicleShadowStats* stats) {
     Actor* vehicle = src->vehicle;
     const RsVehicleDeckHeights* map;
     const RsVehicleDeckFace* faces;
     const Player* player = GET_PLAYER(play);
+    const s32 isLink = actor == &player->actor;
     GraphicsContext* gfxCtx = play->state.gfxCtx;
     s16 polyStart[RS_VEHICLE_SHADOW_MAX_POLYS];
     u8 polyCount[RS_VEHICLE_SHADOW_MAX_POLYS];
@@ -244,21 +253,10 @@ void RsVehicleShadow_Draw(PlayState* play, const RsVehicleShadowSource* src) {
     s32 f;
     s32 i;
 
-    if (player == NULL || src->bgId < 0 || src->deck == NULL || !RsVehicleShadow_LinkOver(play, player, src) ||
-        player->actor.shape.shadowDraw == NULL ||
-        RsVehicleShadow_Mode(play, &player->actor) != RS_VEHICLE_SHADOW_DRAPED) {
-        // Not drawn while he was aboard last tick: traced (tris -2) with his floor's bgId as `deck`, his bgCheckFlags
-        // as `under` and the mode as `str`, to tell a lost floor from a mode.
-        if (player != NULL && src->linkAboard) {
-            RsVehicleShadow_Trace(play, player, 0.0f, 0.0f, 0.0f, (f32)player->actor.floorBgId,
-                                  (f32)player->actor.bgCheckFlags, (f32)RsVehicleShadow_Mode(play, &player->actor), -2);
-        }
-        return;
-    }
     map = &src->deck->map;
     faces = src->deck->faces;
     numFaces = src->deck->numFaces;
-    // Link in the vehicle's space: the inverse of Actor_Draw's matrix for it (scale 1).
+    // Him in the vehicle's space: the inverse of Actor_Draw's matrix for it (scale 1).
     SkinMatrix_SetTranslateRotateYXZScale(&hullMtx, 1.0f, 1.0f, 1.0f, vehicle->shape.rot.x, vehicle->shape.rot.y,
                                           vehicle->shape.rot.z, vehicle->world.pos.x,
                                           vehicle->world.pos.y + vehicle->shape.yOffset, vehicle->world.pos.z);
@@ -269,9 +267,9 @@ void RsVehicleShadow_Draw(PlayState* play, const RsVehicleShadowSource* src) {
     // the next ticks, so his feet as last drawn stand in, and the shadow stays with the foot still on the deck (the
     // owner, 2026-10-30: it hopped onto the trim as the climb began). His lower foot reads the deck he is over and the
     // fades; anything over his higher foot is a wall.
-    SkinMatrix_Vec3fMtxFMultXYZ(&toBoat, (Vec3f*)&player->actor.world.pos, &link);
+    SkinMatrix_Vec3fMtxFMultXYZ(&toBoat, (Vec3f*)&actor->world.pos, &link);
     my = myHigh = link.y - src->modelY;
-    if (player->stateFlags1 & (PLAYER_STATE1_HANGING_OFF_LEDGE | PLAYER_STATE1_CLIMBING_LEDGE)) {
+    if (isLink && (player->stateFlags1 & (PLAYER_STATE1_HANGING_OFF_LEDGE | PLAYER_STATE1_CLIMBING_LEDGE))) {
         Vec3f feet[2];
 
         SkinMatrix_Vec3fMtxFMultXYZ(&toBoat, (Vec3f*)&player->actor.shape.feetPos[FOOT_LEFT], &feet[0]);
@@ -283,39 +281,40 @@ void RsVehicleShadow_Draw(PlayState* play, const RsVehicleShadowSource* src) {
     }
     mx = link.x;
     mz = link.z - src->modelZ;
-    if (sShadowOwner != vehicle) {
-        sShadowOwner = vehicle;
-        sShadowLastFrame = sShadowDrawnFrame = 0;
-        sShadowGlide = 0;
+    if (state->actor != actor || state->vehicle != vehicle) {
+        state->actor = actor;
+        state->vehicle = vehicle;
+        state->lastFrame = state->drawnFrame = 0;
+        state->glide = 0;
     }
-    if (player->actor.floorBgId == (u8)src->bgId) {
-        sShadowFloorY = my;
-    } else if (sShadowDrawnFrame + 1 == (u32)play->state.frames) {
-        my = myHigh = MAX(my, sShadowFloorY);
+    if (actor->floorBgId == (u8)src->bgId) {
+        state->floorY = my;
+    } else if (state->drawnFrame + 1 == (u32)play->state.frames) {
+        my = myHigh = MAX(my, state->floorY);
     }
     {
-        const f32 moved = (sShadowLastFrame + 1 == (u32)play->state.frames)
-                              ? sqrtf(SQ(mx - sShadowLastX) + SQ(mz - sShadowLastZ))
+        const f32 moved = (state->lastFrame + 1 == (u32)play->state.frames)
+                              ? sqrtf(SQ(mx - state->lastX) + SQ(mz - state->lastZ))
                               : 0.0f;
 
         if (moved >= RS_VEHICLE_SHADOW_GLIDE_ON) {
-            sShadowGlide = 1;
+            state->glide = 1;
         } else if (moved < RS_VEHICLE_SHADOW_GLIDE_OFF) {
-            sShadowGlide = 0;
+            state->glide = 0;
         }
-        sShadowLastX = mx;
-        sShadowLastZ = mz;
-        sShadowLastFrame = play->state.frames;
-        glide = (anchor == RS_VEHICLE_SHADOW_ANCHOR_LINK) || (anchor == RS_VEHICLE_SHADOW_ANCHOR_AUTO && sShadowGlide);
+        state->lastX = mx;
+        state->lastZ = mz;
+        state->lastFrame = play->state.frames;
+        glide = (anchor == RS_VEHICLE_SHADOW_ANCHOR_LINK) || (anchor == RS_VEHICLE_SHADOW_ANCHOR_AUTO && state->glide);
     }
 
-    gRsVehicleShadow.frame = play->state.frames;
-    gRsVehicleShadow.kind = src->kind;
-    gRsVehicleShadow.feetOver = -999.0f;
-    gRsVehicleShadow.lit = gRsVehicleShadow.tris = gRsVehicleShadow.faces = gRsVehicleShadow.dropped = 0;
-    radius = player->actor.shape.shadowScale * player->actor.scale.x * RsVehicleShadow_Size() *
+    stats->frame = play->state.frames;
+    stats->kind = src->kind;
+    stats->feetOver = -999.0f;
+    stats->lit = stats->tris = stats->faces = stats->dropped = 0;
+    radius = actor->shape.shadowScale * actor->scale.x * (isLink ? RsVehicleShadow_Size() : 1.0f) *
              RS_VEHICLE_SHADOW_CIRCLE_HALF;
-    gRsVehicleShadow.radius = radius;
+    stats->radius = radius;
 
     // The deck he is over: of the drawn deck under his middle and on the two rings round it, the one nearest
     // his lower foot - the deck beside a log he stands between (the raft's helm), the deck a foot is still on as he
@@ -339,22 +338,24 @@ void RsVehicleShadow_Draw(PlayState* play, const RsVehicleShadowSource* src) {
         }
     }
     if (present < 0.5f || my < deck - RS_VEHICLE_SHADOW_OVER_FEET) {
-        gRsVehicleShadow.held++;
-        RsVehicleShadow_Trace(play, player, mx, my, mz, deck, 0.0f, 0.0f, -1);
+        stats->held++;
+        if (isLink) {
+            RsVehicleShadow_Trace(play, player, mx, my, mz, deck, 0.0f, 0.0f, -1);
+        }
         return;
     }
-    gRsVehicleShadow.feetOver = my - deck;
-    gRsVehicleShadow.drawn++;
-    gRsVehicleShadow.lowestDrawn = MIN(gRsVehicleShadow.lowestDrawn, my - deck);
+    stats->feetOver = my - deck;
+    stats->drawn++;
+    stats->lowestDrawn = MIN(stats->lowestDrawn, my - deck);
     // Vanilla's fade with height (ActorShadow_Draw), for a jump; and what lies further under him than the deck he is
     // over, or his lower foot, fades out under it: the deck seen from the rail.
-    strength = player->actor.shape.shadowAlpha * (1.0f - CLAMP(my - deck, 0.0f, 150.0f) / 350.0f);
-    if (sShadowDrawnFrame + 1 != (u32)play->state.frames) {
-        sShadowAppear = 0.0f;
+    strength = actor->shape.shadowAlpha * (1.0f - CLAMP(my - deck, 0.0f, 150.0f) / 350.0f);
+    if (state->drawnFrame + 1 != (u32)play->state.frames) {
+        state->appear = 0.0f;
     }
-    sShadowAppear = MIN(sShadowAppear + 1.0f / RS_VEHICLE_SHADOW_FADE_IN, 1.0f);
-    sShadowDrawnFrame = play->state.frames;
-    strength *= sShadowAppear;
+    state->appear = MIN(state->appear + 1.0f / RS_VEHICLE_SHADOW_FADE_IN, 1.0f);
+    state->drawnFrame = play->state.frames;
+    strength *= state->appear;
     under = MIN(my, deck);
     // Not eased from tick to tick: easing it (against a wall flicker the slide turned out to cause) left the deck under
     // his feet lightened for ~5 ticks after he stepped down off the rim, the shadow seeming to lag behind him (the
@@ -364,7 +365,7 @@ void RsVehicleShadow_Draw(PlayState* play, const RsVehicleShadowSource* src) {
     // origin (CVAR_RS_VEHICLE_SHADOW_ANCHOR).
     ax = glide ? mx : 0.0f;
     az = glide ? mz : 0.0f;
-    gRsVehicleShadow.glide = glide;
+    stats->glide = glide;
     for (f = 0; f < numFaces && numPolys < RS_VEHICLE_SHADOW_MAX_POLYS; f++) {
         const RsVehicleDeckFace* face = &faces[f];
         f32 polyA[RS_VEHICLE_SHADOW_POLY][RS_VEHICLE_SHADOW_CORNER];
@@ -422,7 +423,7 @@ void RsVehicleShadow_Draw(PlayState* play, const RsVehicleShadowSource* src) {
                 s32 shaded = 0;
 
                 if (numPolys >= RS_VEHICLE_SHADOW_MAX_POLYS || numVtx + pn > RS_VEHICLE_SHADOW_MAX_VTX) {
-                    gRsVehicleShadow.dropped++;
+                    stats->dropped++;
                     continue;
                 }
                 for (i = 0; i < pn; i++) {
@@ -465,13 +466,15 @@ void RsVehicleShadow_Draw(PlayState* play, const RsVehicleShadowSource* src) {
                 numVtx += pn;
             }
             if (faceLit > 0) {
-                gRsVehicleShadow.faces++;
-                gRsVehicleShadow.lit += faceLit;
+                stats->faces++;
+                stats->lit += faceLit;
             }
         }
     }
     if (numPolys == 0) {
-        RsVehicleShadow_Trace(play, player, mx, my, mz, deck, under, strength, 0);
+        if (isLink) {
+            RsVehicleShadow_Trace(play, player, mx, my, mz, deck, under, strength, 0);
+        }
         return;
     }
     vtx = Graph_Alloc(gfxCtx, sizeof(Vtx) * numVtx);
@@ -480,7 +483,7 @@ void RsVehicleShadow_Draw(PlayState* play, const RsVehicleShadowSource* src) {
     OPEN_DISPS(gfxCtx);
 
     // A child per anchor, so a switch draws its first tick as it is rather than blended from the other's.
-    FrameInterpolation_RecordOpenChild(&sInterpKey, glide);
+    FrameInterpolation_RecordOpenChild(state, glide);
     Matrix_Push();
     Matrix_Translate(ax, src->modelY, az + src->modelZ, MTXMODE_APPLY);
     Matrix_Scale(1.0f / RS_VEHICLE_SHADOW_VTX_SCALE, 1.0f / RS_VEHICLE_SHADOW_VTX_SCALE,
@@ -521,7 +524,7 @@ void RsVehicleShadow_Draw(PlayState* play, const RsVehicleShadowSource* src) {
             if (k + 1 < polyCount[i]) {
                 gSP1Triangle(POLY_OPA_DISP++, base, base + k, base + k + 1, 0);
             }
-            gRsVehicleShadow.tris += polyCount[i] - 2;
+            stats->tris += polyCount[i] - 2;
         }
     }
     // As RsBoat_Draw leaves things for the actors after it.
@@ -529,5 +532,97 @@ void RsVehicleShadow_Draw(PlayState* play, const RsVehicleShadowSource* src) {
     gSPSetGeometryMode(POLY_OPA_DISP++, G_CULL_BACK);
 
     CLOSE_DISPS(gfxCtx);
-    RsVehicleShadow_Trace(play, player, mx, my, mz, deck, under, strength, gRsVehicleShadow.tris);
+    if (isLink) {
+        RsVehicleShadow_Trace(play, player, mx, my, mz, deck, under, strength, stats->tris);
+    }
+}
+
+// The memory of a rider's shadow: his own, else the one longest unused, or NULL when this tick has used them all.
+static RsVehicleShadowState* RsVehicleShadow_StateFor(const Actor* actor, u32 frame) {
+    RsVehicleShadowState* oldest = NULL;
+    s32 i;
+
+    for (i = 0; i < RS_VEHICLE_SHADOW_RIDERS; i++) {
+        RsVehicleShadowState* state = &sRiderStates[i];
+
+        if (state->actor == actor) {
+            return state;
+        }
+        if (state->lastFrame != frame && (oldest == NULL || state->lastFrame < oldest->lastFrame)) {
+            oldest = state;
+        }
+    }
+    return oldest;
+}
+
+s32 RsVehicleShadow_DrewFor(PlayState* play, const Actor* actor) {
+    s32 i;
+
+    if (gRsVehicleShadowRiders.frame != (u32)play->state.frames) {
+        return 0; // every actor's circle asks: no vehicle has drawn a rider's this tick
+    }
+    for (i = 0; i < RS_VEHICLE_SHADOW_RIDERS; i++) {
+        if (sRiderStates[i].actor == actor) {
+            return sRiderStates[i].drawnFrame == (u32)play->state.frames;
+        }
+    }
+    return 0;
+}
+
+// Everyone else standing on the vehicle who has vanilla's circle for a shadow and was in view on the last tick drawn.
+static void RsVehicleShadow_DrawRiders(PlayState* play, const RsVehicleShadowSource* src) {
+    const u32 frame = play->state.frames;
+    RsVehicleShadowRiderStats* riders = &gRsVehicleShadowRiders;
+    const u64 start = osGetTime();
+    s32 category;
+
+    if (riders->frame != frame) {
+        memset(riders, 0, sizeof(*riders));
+        riders->frame = frame;
+    }
+    for (category = 0; category < ACTORCAT_MAX; category++) {
+        const Actor* actor = play->actorCtx.actorLists[category].head;
+
+        for (; actor != NULL; actor = actor->next) {
+            RsVehicleShadowStats stats = { 0 };
+            RsVehicleShadowState* state;
+
+            if (actor->shape.shadowDraw != ActorShadow_DrawCircle || actor->floorBgId != (u8)src->bgId ||
+                !(actor->bgCheckFlags & BGCHECKFLAG_GROUND) || !actor->isDrawn || actor->update == NULL ||
+                actor->floorPoly == NULL || category == ACTORCAT_PLAYER) {
+                continue;
+            }
+            state = RsVehicleShadow_StateFor(actor, frame);
+            if (state == NULL) {
+                riders->refused++;
+                continue;
+            }
+            RsVehicleShadow_DrawOne(play, src, actor, state, &stats);
+            riders->drawn += stats.tris > 0;
+            riders->tris += stats.tris;
+            riders->radius = stats.radius;
+            riders->feetOver = stats.feetOver;
+        }
+    }
+    riders->us += (s32)OS_CYCLES_TO_USEC(osGetTime() - start);
+}
+
+void RsVehicleShadow_Draw(PlayState* play, const RsVehicleShadowSource* src) {
+    const Player* player = GET_PLAYER(play);
+
+    if (player == NULL || src->bgId < 0 || src->deck == NULL) {
+        return;
+    }
+    if (RsVehicleShadow_LinkOver(play, player, src) && player->actor.shape.shadowDraw != NULL &&
+        RsVehicleShadow_Mode(play, &player->actor) == RS_VEHICLE_SHADOW_DRAPED) {
+        RsVehicleShadow_DrawOne(play, src, &player->actor, &sLinkState, &gRsVehicleShadow);
+    } else if (src->linkAboard) {
+        // Not drawn while he was aboard last tick: traced (tris -2) with his floor's bgId as `deck`, his bgCheckFlags
+        // as `under` and the mode as `str`, to tell a lost floor from a mode.
+        RsVehicleShadow_Trace(play, player, 0.0f, 0.0f, 0.0f, (f32)player->actor.floorBgId,
+                              (f32)player->actor.bgCheckFlags, (f32)RsVehicleShadow_Mode(play, &player->actor), -2);
+    }
+    if (CVarGetInteger(CVAR_RS_VEHICLE_SHADOW, RS_VEHICLE_SHADOW_DEFAULT) == RS_VEHICLE_SHADOW_DRAPED) {
+        RsVehicleShadow_DrawRiders(play, src);
+    }
 }

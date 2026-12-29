@@ -174,7 +174,9 @@
 //                   back (no drawn deck under him or his feet under it: climbing) and the lowest feet_over a draw
 //                   had; anchor= where its pieces are built (RsVehicleShadowAnchor, saved; default clears it with the
 //                   rest), glide= whether the last draw was built relative to him, dropped= faces it left out past
-//                   its corner cap.
+//                   its corner cap. The rest is everyone else aboard (#363), over the last tick a vehicle drew: riders=
+//                   shadows drawn, rider_tris=, rider_us= CPU time, rider_radius= and rider_feet_over= the last one's,
+//                   riders_refused= past RS_VEHICLE_SHADOW_RIDERS. In feet or circle they have vanilla's circle.
 //                   Works with no scene. `trace` prints the last RS_VEHICLE_SHADOW_TRACE draws instead, one line each:
 //                   `t=<frame> x= y= z= deck= under= str= speed= tris= climb=<0|1> glide=<0|1>`, a row each tick it
 //                   drew (tris), was held back (tris=-1) or was not drawn with him aboard the tick before (tris=-2:

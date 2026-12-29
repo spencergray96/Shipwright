@@ -663,7 +663,8 @@ int32_t Climb(const std::vector<std::string>& args, std::vector<std::string>& li
     return 0;
 }
 
-// Link's shadow over a boat (#267, saved): the mode, its size, and the draped shadow's last draw (RsVehicleShadowStats).
+// The shadows over a boat (#267, #363; saved): the mode, its size, and the draped shadows' last draws
+// (RsVehicleShadowStats, RsVehicleShadowRiderStats).
 int32_t Shadow(const std::vector<std::string>& args, std::vector<std::string>& lines) {
     // in RsVehicleShadowMode order
     static const char* const kModes[] = { "feet", "circle", "draped" };
@@ -727,16 +728,18 @@ int32_t Shadow(const std::vector<std::string>& args, std::vector<std::string>& l
     }
     const int32_t mode = CVarGetInteger(CVAR_RS_VEHICLE_SHADOW, RS_VEHICLE_SHADOW_DEFAULT);
     const RsVehicleShadowStats& s = gRsVehicleShadow;
+    const RsVehicleShadowRiderStats& r = gRsVehicleShadowRiders;
     const int32_t age = (s.frame == 0 || gPlayState == nullptr) ? -1 : (int32_t)(gPlayState->state.frames - s.frame);
     Addf(lines,
          "op=shadow result=ok mode=%s size=%d age=%d kind=%s radius=%.1f feet_over=%.1f lit=%d faces=%d tris=%d "
-         "drawn=%d held=%d lowest_drawn=%.1f anchor=%s glide=%d dropped=%d",
+         "drawn=%d held=%d lowest_drawn=%.1f anchor=%s glide=%d dropped=%d riders=%d rider_tris=%d rider_us=%d "
+         "rider_radius=%.1f rider_feet_over=%.1f riders_refused=%d",
          (mode >= 0 && mode < kModeCount) ? kModes[mode] : "?",
          CVarGetInteger(CVAR_RS_VEHICLE_SHADOW_SIZE, RS_VEHICLE_SHADOW_SIZE_DEFAULT), (int)age,
          s.kind == RS_VEHICLE_SHADOW_KIND_BASKET ? "basket" : RsBoat_KindName(s.kind), s.radius, s.feetOver, (int)s.lit,
          (int)s.faces, (int)s.tris, (int)s.drawn, (int)s.held, s.lowestDrawn,
          kAnchors[CLAMP(CVarGetInteger(CVAR_RS_VEHICLE_SHADOW_ANCHOR, RS_VEHICLE_SHADOW_ANCHOR_AUTO), 0, 2)],
-         (int)s.glide, (int)s.dropped);
+         (int)s.glide, (int)s.dropped, (int)r.drawn, (int)r.tris, (int)r.us, r.radius, r.feetOver, (int)r.refused);
     return 0;
 }
 
