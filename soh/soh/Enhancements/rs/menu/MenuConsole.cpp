@@ -1218,7 +1218,8 @@ int32_t Song(std::vector<std::string>& lines) {
 // A second line, `op=equips section=player`, is Link in the world (#123): the live Player's sword item,
 // shield, tunic and boots, the model group and hand/sheath types Player_SetModelGroup derived from them,
 // the save's age, and `syncs=` - how many times the scroll's close has handed the save to the Player.
-// The save line changing while this one does not is exactly the #123 bug.
+// The save line changing while this one does not is exactly the #123 bug. `held=` (a PLAYER_IA_), `first_person=` and
+// `nocked=` (an ARROW_ type, -1 for none) are the bow's readout (#353).
 int32_t Equips(std::vector<std::string>& lines) {
     const RsMenuEquipState e = RsMenu_EquipState();
     Addf(lines,
@@ -1229,9 +1230,10 @@ int32_t Equips(std::vector<std::string>& lines) {
          e.swordless ? 1 : 0, e.inf29, e.swordHealth, e.bgsFlag, e.dpadEquips ? 1 : 0, e.equipsDone);
     Addf(lines,
          "op=equips section=player valid=%d sword=%d shield=%d tunic=%d boots=%d model_group=%d anim_type=%d "
-         "left_hand=%d right_hand=%d sheath=%d age=%d syncs=%d",
+         "left_hand=%d right_hand=%d sheath=%d age=%d syncs=%d held=%d first_person=%d nocked=%d",
          e.player ? 1 : 0, e.playerSword, e.playerShield, e.playerTunic, e.playerBoots, e.modelGroup,
-         e.modelAnimType, e.leftHandType, e.rightHandType, e.sheathType, e.linkAge, e.playerSyncs);
+         e.modelAnimType, e.leftHandType, e.rightHandType, e.sheathType, e.linkAge, e.playerSyncs,
+         e.heldAction, e.firstPerson, e.nockedArrow);
     return 0;
 }
 
