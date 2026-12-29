@@ -549,55 +549,93 @@ void DrawLimb(s32 limb, Gfx** dList, Player* player, PlayState* play) {
     sDrawn.firstPerson += firstPerson;
 }
 
-// The arrow being held or just loosed, and how far aside of its true place it is drawn, in the world's units. Only the
-// drawing moves: where the arrow is, and so where it flies, stays Player's.
-struct {
-    Actor* actor = nullptr;
-    ActorFunc draw = nullptr; // its own
+// An arrow being held or in flight, and how far aside of its true place it is drawn, in the world's units. Only the
+// drawing moves: where the arrow is, where it flies and what it hits stay Player's and its own.
+struct AsideArrow {
+    Actor* actor = nullptr; // compared, never followed: it may be long gone
     Vec3f by = {};
-    bool placed = false; // since it was last drawn
+    Vec3f drawnBy = {};  // when it was last drawn
+    bool placed = false; // since then
     bool loosed = false;
     Vec3f from = {}; // where it was loosed
-} sArrow;
+    float reach = 0.0f; // and how far it is to what it will meet
+};
+AsideArrow sArrows[4]; // more than are ever in the air: the next is nocked while the last still flies
+int sNextArrow = 0;
+ActorFunc sArrowDraw = nullptr; // EnArrow's own, the same for all of them
+
+AsideArrow* AsideOf(const Actor* arrow) {
+    for (AsideArrow& aside : sArrows) {
+        if (aside.actor == arrow) {
+            return &aside;
+        }
+    }
+    return nullptr;
+}
 // How far up the grip a nocked arrow passes at least, in halves of the fist's width. With his hands together it is over
 // the fist and still in his other hand, higher and its feathers come out of the back of that. Drawn back it is over the
 // fingertips too, where the adult's reach 1.8, and just under where a fully drawn arrow lies, 2.27.
 constexpr float kArrowAboveTogether = 1.5f;
 constexpr float kArrowAboveDrawn = 2.25f;
 constexpr float kArrowDrawn = 400.0f; // how far behind the wood its origin is by then, in the limb's units
-constexpr float kArrowEase = 150.0f; // a loosed arrow is back on its true line this far on, less than a tick's flight
+constexpr float kArrowRange = 2700.0f; // as far as an arrow flies: 12 ticks at 225
 
-// Beside the wood while nocked, and as it passes the bow once loosed: its trail starts from here too.
-void DrawArrowAside(Actor* arrow, PlayState* play) {
+// How far ahead of a loosed arrow the first floor or wall on its line is.
+float ReachOf(Actor* arrow, PlayState* play) {
+    const Vec3s& rot = arrow->world.rot;
+    Vec3f from = arrow->world.pos, hit;
+    Vec3f to = { from.x + Math_SinS(rot.y) * Math_CosS(rot.x) * kArrowRange, from.y - Math_SinS(rot.x) * kArrowRange,
+                 from.z + Math_CosS(rot.y) * Math_CosS(rot.x) * kArrowRange };
+    CollisionPoly* poly = nullptr;
+    s32 bgId;
+    const bool met = BgCheck_ProjectileLineTest(&play->colCtx, &from, &to, &hit, &poly, true, true, true, true, &bgId);
+    return met ? fmaxf(1.0f, Math_Vec3f_DistXYZ(&from, &hit)) : kArrowRange;
+}
+
+// Beside the wood while nocked. Once loosed the distance closes evenly all the way to what it meets, so it is seen to fly
+// one straight line from the bow to there. Closed any sooner its trail bends, young Link's plainly: his is slid the
+// furthest.
+void DrawArrowAside(Actor* actor, PlayState* play) {
+    AsideArrow* aside = AsideOf(actor);
+    EnArrow* arrow = (EnArrow*)actor;
+    if (aside == nullptr || (actor->parent != nullptr && !aside->placed)) {
+        actor->draw = sArrowDraw;
+        sArrowDraw(actor, play);
+        return;
+    }
     float share = 1.0f;
-    bool done = false;
-    if (arrow != sArrow.actor) {
-        done = true;
-    } else if (arrow->parent != nullptr) {
-        done = !sArrow.placed;
-    } else {
-        if (!sArrow.loosed) {
-            sArrow.loosed = true;
-            sArrow.from = arrow->world.pos;
+    if (actor->parent == nullptr) {
+        if (!aside->loosed) {
+            aside->loosed = true;
+            aside->from = actor->world.pos;
+            aside->reach = ReachOf(actor, play);
         }
-        const float flown = Math_Vec3f_DistXYZ(&sArrow.from, &arrow->world.pos);
-        share = fmaxf(0.0f, 1.0f - flown / kArrowEase);
-        // Some ticks after it is on its line: a frame between two ticks is drawn from the same matrix calls in both.
-        done = flown > 4.0f * kArrowEase;
+        share = fmaxf(0.0f, 1.0f - Math_Vec3f_DistXYZ(&aside->from, &actor->world.pos) / aside->reach);
+        if (arrow->touchedPoly || arrow->hitFlags != 0) {
+            share = 0.0f; // it sticks where it is
+        }
     }
-    sArrow.placed = false;
-    if (done) {
-        arrow->draw = sArrow.draw;
-    } else {
-        MtxF m;
-        Matrix_Get(&m);
-        const Vec3f by = { sArrow.by.x * share, sArrow.by.y * share, sArrow.by.z * share };
-        const auto along = [&](float x, float y, float z) {
-            return (by.x * x + by.y * y + by.z * z) / (x * x + y * y + z * z);
-        };
-        Matrix_Translate(along(m.xx, m.yx, m.zx), along(m.xy, m.yy, m.zy), along(m.xz, m.yz, m.zz), MTXMODE_APPLY);
+    aside->placed = false;
+    MtxF m;
+    Matrix_Get(&m);
+    const Vec3f by = { aside->by.x * share, aside->by.y * share, aside->by.z * share };
+    const auto along = [&](float x, float y, float z) {
+        return (by.x * x + by.y * y + by.z * z) / (x * x + y * y + z * z);
+    };
+    Matrix_Translate(along(m.xx, m.yx, m.zx), along(m.xy, m.yy, m.zy), along(m.xz, m.yz, m.zz), MTXMODE_APPLY);
+    sArrowDraw(actor, play);
+    // EnArrow sets what it hits with from its drawing: this tick's place and the last one's. Put both back.
+    Vec3f* quad = arrow->collider.dim.quad;
+    const WeaponInfo& now = arrow->weaponInfo;
+    if (now.active && quad[0].x == now.base.x && quad[0].y == now.base.y && quad[0].z == now.base.z) {
+        const Vec3f& last = aside->drawnBy;
+        Vec3f a = { quad[0].x - by.x, quad[0].y - by.y, quad[0].z - by.z };
+        Vec3f b = { quad[1].x - by.x, quad[1].y - by.y, quad[1].z - by.z };
+        Vec3f c = { quad[2].x - last.x, quad[2].y - last.y, quad[2].z - last.z };
+        Vec3f d = { quad[3].x - last.x, quad[3].y - last.y, quad[3].z - last.z };
+        Collider_SetQuadVertices(&arrow->collider, &a, &b, &c, &d);
     }
-    sArrow.draw(arrow, play);
+    aside->drawnBy = by;
 }
 
 float ArrowZOf(const Wield& w) {
@@ -606,8 +644,8 @@ float ArrowZOf(const Wield& w) {
 
 // Slides a nocked arrow, tip and tail alike, toward the palm's side until it passes beside the wood. Vanilla's lies near
 // the middle of the hand, where vanilla's thin bow only just clears it. As his other hand first brings it to the bow,
-// vanilla's also runs through the fist, so it is slid up along the grip until it is above that. The matrix is the hand limb's, moved to `limbAt`,
-// and the arrow has already been put in his other hand, which draws first. Returns how far, in the limb's units.
+// vanilla's also runs through the fist, so it is slid up along the grip until it is above that. The matrix is the hand
+// limb's, moved to `limbAt`, and the arrow has already been put in his other hand, which draws first. Returns how far, in the limb's units.
 float SlideArrow(Player* player, const Wield& w, const Vec3f& limbAt) {
     const int age = gSaveContext.linkAge;
     Actor* arrow = player->heldActor;
@@ -649,14 +687,20 @@ float SlideArrow(Player* player, const Wield& w, const Vec3f& limbAt) {
     }
     sDrawn.arrowUp = up;
     sDrawn.arrowMoved = aside;
-    if (arrow != sArrow.actor || arrow->draw != DrawArrowAside) {
-        sArrow.actor = arrow;
-        sArrow.draw = arrow->draw != DrawArrowAside ? arrow->draw : sArrow.draw;
+    AsideArrow* mine = AsideOf(arrow);
+    if (mine == nullptr) {
+        mine = &sArrows[sNextArrow];
+        sNextArrow = (sNextArrow + 1) % (int)std::size(sArrows);
+    }
+    if (arrow->draw != DrawArrowAside) {
+        *mine = {};
+        mine->actor = arrow;
+        sArrowDraw = arrow->draw;
         arrow->draw = DrawArrowAside;
     }
-    sArrow.loosed = false;
-    sArrow.placed = true;
-    sArrow.by = { m.xx * up + m.xz * aside, m.yx * up + m.yz * aside, m.zx * up + m.zz * aside };
+    mine->loosed = false;
+    mine->placed = true;
+    mine->by = { m.xx * up + m.xz * aside, m.yx * up + m.yz * aside, m.zx * up + m.zz * aside };
     sDrawn.arrows += aside > 0.0f;
     return aside;
 }
