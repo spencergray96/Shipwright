@@ -380,8 +380,8 @@ int32_t MusicConsole_Run(const std::vector<std::string>& args, std::vector<std::
     if (sub == "tracks") {
         // TEST SURFACE (#91). Every custom sequence and the number it was given this boot, for two jobs:
         // - The witness for "does adding a track renumber the others": compare two boots' lines.
-        // - The loud end of the soh.o2r copy trap. No RS track registered almost always means the
-        //   archive next to soh.exe is stale, so that is rc=1, not an empty list that reads as success.
+        // - The loud end of a missing mods/rs-music.o2r. No RS track registered almost always means
+        //   nothing was packed for this build, so that is rc=1, not an empty list that reads as success.
         int32_t count = 0;
         int32_t rs = 0;
         const size_t slots = SequenceSlots();
@@ -397,7 +397,7 @@ int32_t MusicConsole_Run(const std::vector<std::string>& args, std::vector<std::
         }
         Addf(lines, "tracks count=%d rs=%d slots=%u", count, rs, (uint32_t)slots);
         if (rs == 0) {
-            Addf(lines, "tracks result=error error=no_rs_tracks hint=soh.o2r_next_to_soh.exe_is_stale_or_missing");
+            Addf(lines, "tracks result=error error=no_rs_tracks hint=mods/rs-music.o2r_is_missing");
             return 1;
         }
         return 0;
