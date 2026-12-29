@@ -136,7 +136,7 @@ s32 RsNpcModel_SkinOn(void);
 #define RS_NPC_MTX_ON 1
 #define RS_NPC_MTX_VERIFY 2
 extern s32 gRsNpcMtx;
-s32 RsNpcModel_MtxVerifyOn(void);
+s32 RsNpcModel_MtxVerifyOn(void); // whether the frames now drawn are of a tick that did
 
 // THE CULL (sturdy-bassoon#314 perf): the actor's cull volume is sized from its own model, not vanilla's 350-unit
 // default, so an NPC out of view is not drawn - a line-up of 36 spent ~1.5 ms a frame on NPCs behind the camera. The

@@ -480,8 +480,10 @@ static f32 sMatNow[RS_NPC_MAX_SLOTS * 12];
 static f32 sMatPrev[RS_NPC_MAX_SLOTS * 12];
 static f32 sMatOut[RS_NPC_MAX_SLOTS * 12]; // THE PALETTE: the slots as drawn, the cross-fade applied
 
+static s32 sMtxWritten; // the tick drawn last wrote its matrices for VERIFY: a switch thrown between two of its frames did not
+
 s32 RsNpcModel_MtxVerifyOn(void) {
-    return gRsNpcMtx == RS_NPC_MTX_VERIFY;
+    return sMtxWritten;
 }
 
 // THE LIMBS, with THE CROSS-FADE: the matrices now under the actor's matrix, one a slot, recorded for `mtx`. `write`:
@@ -563,6 +565,7 @@ static void RsNpcModel_DrawLimbs(RsNpcModel* this, PlayState* play) {
         mtx = FrameInterpolation_PaletteRoom(t->slots); // THE UNWRITTEN MATRICES
     }
     write = mtx == NULL || gRsNpcMtx == RS_NPC_MTX_VERIFY;
+    sMtxWritten = gRsNpcMtx == RS_NPC_MTX_VERIFY;
     if (mtx == NULL) {
         mtx = Graph_Alloc(play->state.gfxCtx, t->slots * sizeof(Mtx));
     }
