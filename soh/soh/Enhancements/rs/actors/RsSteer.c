@@ -45,7 +45,23 @@ s32 RsSteer_LinkCanTake(const Player* player) {
     // without an item drawn. heldItemAction is what is in his hand: a drawn sword too, when A is "Put Away" and
     // vanilla's sheathe should win - the next A then takes the controls.
     return (player->stateFlags1 & busy) == 0 && player->unk_6AD == 0 && player->heldActor == NULL &&
-           player->talkActor == NULL && player->heldItemAction == PLAYER_IA_NONE;
+           player->heldItemAction == PLAYER_IA_NONE;
+}
+
+s32 RsSteer_WinsPress(const Player* player, const Actor* vehicle, const Vec3f* controls) {
+    const Actor* talk = player->talkActor; // last tick's offer, the one Player answers this tick
+
+    if (player->actor.flags & ACTOR_FLAG_TALK) {
+        return 0;
+    }
+    if (talk == NULL || player->focusActor == vehicle) {
+        return 1;
+    }
+    if (player->focusActor != NULL || (talk->flags & ACTOR_FLAG_TALK_OFFER_AUTO_ACCEPTED)) {
+        return 0;
+    }
+    // The distance the offer was made at, not talk->xzDistToPlayer: RsInteraction overwrites that one (#185).
+    return Math_Vec3f_DistXZ((Vec3f*)controls, (Vec3f*)&player->actor.world.pos) <= player->talkActorDistance;
 }
 
 void RsSteer_Take(Player* player) {

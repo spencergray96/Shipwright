@@ -27,7 +27,6 @@
 #include "RsInteraction.h"
 #include "RsActorParams.h"
 #include "RsActors.h"
-#include "RsBoat.h"
 #include "global.h"
 #include "soh/Enhancements/rs/dialogue/NpcDialogue.h"
 #include "soh/Enhancements/rs/dialogue/NpcDialogueDef.h"
@@ -119,6 +118,8 @@ static s32 RsInteraction_LinkIsOnTop(RsInteraction* this) {
 }
 
 static void RsInteraction_Wait(RsInteraction* this, PlayState* play) {
+    const Player* player = GET_PLAYER(play);
+
     if (Actor_ProcessTalkRequest(&this->actor, play)) {
         // The same gates the hook resolves when it renders the entry box, in the same frame
         // (Player opened the box earlier this tick), so the two agree on the rule.
@@ -130,9 +131,9 @@ static void RsInteraction_Wait(RsInteraction* this, PlayState* play) {
         this->actionFunc = RsInteraction_Talk;
         return;
     }
-    // A boat's tiller in reach has the A press: the boat takes it before Player updates, so an offer here would open
-    // the check as well. Next to a dock post, a step away from the helm brings the check back.
-    if (RsBoat_TillerInReach(play)) {
+    // Someone else Link is Z-locked on is offering already: a nearer check would take their place, and Player refuses
+    // any talk but the lock's, so A would do nothing (#362).
+    if (player->focusActor != NULL && player->focusActor != &this->actor && player->talkActor == player->focusActor) {
         return;
     }
     if (Actor_OfferTalkExchange(&this->actor, play, this->range, RS_INTERACTION_TALK_Y, EXCH_ITEM_NONE) &&
