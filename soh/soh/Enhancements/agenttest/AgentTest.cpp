@@ -629,7 +629,7 @@
  *                                          RS weapons that are items of their own (sturdy-bassoon#340): one
  *                                          `rs_gear ...` marker a line, as RsGearConsole.h lists
  *   agenttest wield [status]|roll <name> <degrees>|roll list|
- *             stretch <percent>|bend <degrees>|slim <percent>|lean <degrees>|arrow <units>
+ *             stretch <percent>|bend <degrees>|slim <percent>|lean <degrees>|left <units>|arrow <units>
  *                                          how that gear is drawn (sturdy-bassoon#340): one `rs_wield op=...`
  *                                          marker, as RsWield.h lists. status counts the draws
  *   agenttest region get|set <uk|us>|toggle|expand <text...>|overlay [on|off]
@@ -3444,7 +3444,7 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
               "npc list|dump <id>|resolve <id>|actors|badcheck | "
               "region get|set <uk|us>|toggle|expand <text...>|overlay [on|off] | "
               "gear [list]|give <token>|take <token>|equip <token> [cleft|cdown|cright]|unequip <token> | "
-              "wield [status]|roll carried|aimed|drawn|string <degrees>|roll list|stretch <percent>|bend <degrees>|slim <percent>|lean <degrees>|arrow <units> | "
+              "wield [status]|roll carried|aimed|drawn|string <degrees>|roll list|stretch <percent>|bend <degrees>|slim <percent>|lean <degrees>|left <units>|arrow <units> | "
               "worldctx get|set <unset|solo|0xNN>|pick <map>|scenes <map> | "
               "worldmap [status]|storey ground|all|current|below|debug off|whole|link|block <w> <h>|pixel <x> <z> | "
               "rssprite [status]|info <token>|show <token> <x> <y> [<w> [<h>]]|layout|filter bilerp|point|"
@@ -3646,7 +3646,7 @@ void RegisterAgentTest() {
               "npc list|dump <id>|resolve <id>|actors|badcheck | "
               "region get|set <uk|us>|toggle|expand <text...>|overlay [on|off] | "
               "gear [list]|give <token>|take <token>|equip <token> [cleft|cdown|cright]|unequip <token> | "
-              "wield [status]|roll carried|aimed|drawn|string <degrees>|roll list|stretch <percent>|bend <degrees>|slim <percent>|lean <degrees>|arrow <units> | "
+              "wield [status]|roll carried|aimed|drawn|string <degrees>|roll list|stretch <percent>|bend <degrees>|slim <percent>|lean <degrees>|left <units>|arrow <units> | "
               "worldctx get|set <unset|solo|0xNN>|pick <map>|scenes <map> | "
               "worldmap [status]|storey ground|all|current|below|debug off|whole|link|block <w> <h>|pixel <x> <z> | "
               "rssprite [status]|info <token>|show <token> <x> <y> [<w> [<h>]]|layout|filter bilerp|point|"

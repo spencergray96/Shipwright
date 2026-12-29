@@ -50,10 +50,12 @@ const char* const kRollNames[kRolls] = { "carried", "aimed", "drawn", "string" }
 
 // How first person reshapes the item: equip_fit.py's SHAPE, in its order. Percent longer along the grip, and degrees
 // each arm is turned back toward him, percent narrower across, and
-// degrees its top is tipped toward the palm's side.
-enum ShapeName { kStretch, kBend, kSlim, kLean, kShapes };
-const char* const kShapeNames[kShapes] = { "stretch", "bend", "slim", "lean" };
+// degrees its top is tipped toward the palm's side. The last is his, not the item's: how far both arms and all
+// they hold are drawn to his left, in limb units.
+enum ShapeName { kStretch, kBend, kSlim, kLean, kLeft, kShapes };
+const char* const kShapeNames[kShapes] = { "stretch", "bend", "slim", "lean", "left" };
 constexpr float kShapeMost = 45.0f;
+constexpr float kLeftMost = 600.0f;
 
 // How the first-person arm's thumb folds round the item: equip_fit.py's THUMB, in its order.
 struct Thumb {
@@ -103,13 +105,15 @@ struct {
 // takes about half a second to straighten.
 bool sTryingRoll[kRolls] = {};
 float sTriedRoll[kRolls] = {};
-bool sTryingShape[kShapes] = {}; // the same for `wield stretch`, `bend`, `slim` and `lean`
+bool sTryingShape[kShapes] = {}; // the same for `wield stretch`, `bend`, `slim`, `lean` and `left`
 float sTriedShape[kShapes] = {};
 bool sTryingArrow = false; // and for `wield arrow`
 float sTriedArrow = 0.0f;
 constexpr float kArrowMost = 600.0f;
 float sRoll = 0.0f;
 float sLowerRoll = 0.0f;
+Vec3f sGrip = {}; // where the bow's grip was last drawn, in the world
+Vec3f sShifted = {}; // and how far ShiftLeft had moved it, in the world's units
 constexpr float kRollShare = 0.25f;
 constexpr float kRollMost = 12.0f;
 constexpr float kRollLeast = 0.5f;
@@ -281,9 +285,9 @@ void FoldThumb(const Thumb& t, Vtx& v) {
     v.n.n[2] = (s8)CLAMP(lroundf(normal.z), -127, 127);
 }
 
-// Points a copied vertex load at a copy with the thumb folded, and mirrored through the palm for the other hand. The
-// interpreter takes an offset this large for a pointer.
-void FoldThumbOf(PlayState* play, Gfx* load, const Thumb& thumb, bool mirrored) {
+// Points a copied vertex load at a copy with the thumb folded. The interpreter takes an offset this large for a
+// pointer.
+void FoldThumbOf(PlayState* play, Gfx* load, const Thumb& thumb) {
     const int count = (load[0].words.w0 >> 12) & 0xFF;
     const uintptr_t at = load[0].words.w1;
     const Vtx* from = (const Vtx*)at;
@@ -300,10 +304,6 @@ void FoldThumbOf(PlayState* play, Gfx* load, const Thumb& thumb, bool mirrored) 
     for (int i = 0; i < count; i++) {
         folded[i] = from[i];
         FoldThumb(thumb, folded[i]);
-        if (mirrored) {
-            folded[i].v.ob[2] = -folded[i].v.ob[2];
-            folded[i].n.n[2] = (s8)-folded[i].n.n[2];
-        }
     }
     load[0].words.w1 = (uintptr_t)folded;
 }
@@ -320,12 +320,7 @@ struct FirstPersonArm {
 };
 constexpr int kArmMost = 400; // commands; vanilla's longer list is 176
 
-// A mirrored triangle's corners run the other way round: its last two change places, so it still faces out.
-uintptr_t TurnedTriangle(uintptr_t word) {
-    return (word & ~(uintptr_t)0xFFFF) | ((word & 0xFF) << 8) | ((word >> 8) & 0xFF);
-}
-
-Gfx* FirstPersonArmOf(PlayState* play, const Wield& w, bool mirrored = false) {
+Gfx* FirstPersonArmOf(PlayState* play, const Wield& w) {
     static const FirstPersonArm sArms[kAges] = {
         { gLinkAdultRightHandHoldingBowFirstPersonDL, 62, 172 },
         { gLinkChildRightArmStretchedSlingshotDL, 22, 196 },
@@ -342,12 +337,6 @@ Gfx* FirstPersonArmOf(PlayState* play, const Wield& w, bool mirrored = false) {
         const uint8_t op = (uint8_t)(from[i].words.w0 >> 24);
         const int here = op == (uint8_t)G_TRI1 ? 1 : op == (uint8_t)G_TRI2 ? 2 : 0;
         arm[i] = here != 0 && tris < a.weapon ? blank : from[i];
-        if (mirrored && here != 0 && tris >= a.weapon) {
-            arm[i].words.w0 = TurnedTriangle(arm[i].words.w0);
-            if (here == 2) {
-                arm[i].words.w1 = TurnedTriangle(arm[i].words.w1);
-            }
-        }
         tris += here;
         if (op == (uint8_t)G_ENDDL) {
             return tris == a.total ? arm : nullptr;
@@ -358,7 +347,7 @@ Gfx* FirstPersonArmOf(PlayState* play, const Wield& w, bool mirrored = false) {
             i++;
             arm[i] = from[i];
             if (op == (uint8_t)G_VTX_OTR_HASH && w.hasThumb[gSaveContext.linkAge]) {
-                FoldThumbOf(play, &arm[i - 1], w.thumb[gSaveContext.linkAge], mirrored);
+                FoldThumbOf(play, &arm[i - 1], w.thumb[gSaveContext.linkAge]);
             }
         }
     }
@@ -538,17 +527,36 @@ Gfx* HandWithItem(PlayState* play, Gfx* hand, const Wield& w, const Vec3f& moved
     return list;
 }
 
+// Moves an arm, and so all it holds, to his left, before its shoulder is placed. The body and the head stay, and with the
+// head the view. The arrow's true place is put back in SlideArrow, so it flies from where it did.
+void ShiftLeft(const Wield& w, const Player* player) {
+    const float left = ShapeOf(w, kLeft) * player->actor.scale.x;
+    const s16 yaw = player->actor.shape.rot.y;
+    sShifted = { Math_CosS(yaw) * left, 0.0f, -Math_SinS(yaw) * left };
+    MtxF m;
+    Matrix_Get(&m);
+    const auto along = [&](float x, float y, float z) {
+        return (sShifted.x * x + sShifted.y * y + sShifted.z * z) / (x * x + y * y + z * z);
+    };
+    Matrix_Translate(along(m.xx, m.yx, m.zx), along(m.xy, m.yy, m.zy), along(m.xz, m.yz, m.zz), MTXMODE_APPLY);
+}
+
 void DrawLimb(s32 limb, Gfx** dList, Player* player, PlayState* play) {
     const Wield* w = HeldBow(player, play);
     if (w == nullptr) {
         return;
     }
     const bool firstPerson = IsFirstPerson(player);
-    // Vanilla draws the child no left arm here: a slingshot shows none. With a bow it is what brings the arrow. His
-    // third-person one is a few large blocks this close, so it is his right arm's first-person mesh, mirrored.
-    if (firstPerson && LINK_IS_CHILD && limb == PLAYER_LIMB_L_HAND) {
-        *dList = FirstPersonArmOf(play, *w, true);
+    // Vanilla draws the child no left arm here: a slingshot shows none. With a bow it is what brings the arrow. This
+    // is his third-person one: large blocks this close, but closed. His right arm's first-person mesh, mirrored, has a
+    // hole where the slingshot's handle goes, and with only an arrow in it that shows.
+    if (firstPerson && LINK_IS_CHILD && (limb == PLAYER_LIMB_L_FOREARM || limb == PLAYER_LIMB_L_HAND)) {
+        *dList = ResourceMgr_LoadGfxByName(limb == PLAYER_LIMB_L_HAND ? gLinkChildLeftFistNearDL
+                                                                     : gLinkChildLeftForearmNearDL);
         return;
+    }
+    if (firstPerson && (limb == PLAYER_LIMB_L_SHOULDER || limb == PLAYER_LIMB_R_SHOULDER)) {
+        ShiftLeft(*w, player);
     }
     if (limb != PLAYER_LIMB_R_HAND || *dList == nullptr) {
         return;
@@ -584,7 +592,8 @@ struct AsideArrow {
     bool loosed = false;
     Vec3f from = {}; // where it was loosed
     float reach = 0.0f; // and how far it is to what it will meet
-    Vec3f eye = {};     // and from where he saw it go
+    Vec3f grip = {};    // where the bow was then
+    Vec3f moved = {};   // and how far it has gone since
     // Its trail's points on its true line, and how much of the way aside each is drawn.
     struct {
         Vec3f tip, base;
@@ -611,7 +620,7 @@ AsideArrow* AsideOf(const Actor* arrow) {
 constexpr float kArrowAboveTogether = 1.5f;
 constexpr float kArrowAboveDrawn = 2.25f;
 constexpr float kArrowDrawn = 400.0f; // how far behind the wood its origin is by then, in the limb's units
-constexpr float kEyeMost = 5.0f; // how far the near end of its line follows his eye
+constexpr float kFollowMost = 5.0f; // how far the near end of its line follows the bow
 constexpr float kArrowRange = 2700.0f; // as far as an arrow flies: 12 ticks at 225
 
 // How far ahead of a loosed arrow the first floor or wall on its line is.
@@ -626,14 +635,18 @@ float ReachOf(Actor* arrow, PlayState* play) {
     return met ? fmaxf(1.0f, Math_Vec3f_DistXYZ(&from, &hit)) : kArrowRange;
 }
 
-// How far aside the near end of a loosed arrow's line is now. As he relaxes after a shot his head and the bow go a few
-// units sideways, and the line goes with them, or it no longer points back at the bow it came from.
-Vec3f LineAside(const AsideArrow& aside, PlayState* play) {
+// How far aside the near end of a loosed arrow's line is now. As he relaxes after a shot the bow goes a few units
+// sideways, and the line goes with it, or it no longer comes from where the arrow lay. Not once he reaches for the next:
+// his arm swings then.
+Vec3f LineAside(AsideArrow& aside, PlayState* play) {
     Player* player = GET_PLAYER(play);
-    Vec3f moved = { play->view.eye.x - aside.eye.x, play->view.eye.y - aside.eye.y, play->view.eye.z - aside.eye.z };
-    const float size = sqrtf(moved.x * moved.x + moved.y * moved.y + moved.z * moved.z);
-    const float keep = !IsFirstPerson(player) ? 0.0f : size > kEyeMost ? kEyeMost / size : 1.0f;
-    return { aside.by.x + moved.x * keep, aside.by.y + moved.y * keep, aside.by.z + moved.z * keep };
+    if (IsFirstPerson(player) && !(player->stateFlags1 & PLAYER_STATE1_READY_TO_FIRE)) {
+        const Vec3f moved = { sGrip.x - aside.grip.x, sGrip.y - aside.grip.y, sGrip.z - aside.grip.z };
+        const float size = sqrtf(moved.x * moved.x + moved.y * moved.y + moved.z * moved.z);
+        const float keep = size > kFollowMost ? kFollowMost / size : 1.0f;
+        aside.moved = { moved.x * keep, moved.y * keep, moved.z * keep };
+    }
+    return { aside.by.x + aside.moved.x, aside.by.y + aside.moved.y, aside.by.z + aside.moved.z };
 }
 
 // Lays a loosed arrow's whole trail again along the line it is on now. The effect keeps whole units, cut off rather than
@@ -683,7 +696,7 @@ void DrawArrowAside(Actor* actor, PlayState* play) {
     if (actor->parent == nullptr) {
         if (!aside->loosed) {
             aside->loosed = true;
-            aside->eye = play->view.eye;
+            aside->grip = sGrip;
             aside->from = actor->world.pos;
             aside->reach = ReachOf(actor, play);
         }
@@ -772,6 +785,9 @@ float SlideArrow(Player* player, const Wield& w, const Vec3f& limbAt) {
     }
     sDrawn.arrowUp = up;
     sDrawn.arrowMoved = aside;
+    const Vec3f shifted = IsFirstPerson(player) ? sShifted : Vec3f{};
+    arrow->world.pos = { arrow->world.pos.x - shifted.x, arrow->world.pos.y - shifted.y,
+                         arrow->world.pos.z - shifted.z };
     AsideArrow* mine = AsideOf(arrow);
     if (mine == nullptr) {
         mine = &sArrows[sNextArrow];
@@ -785,7 +801,8 @@ float SlideArrow(Player* player, const Wield& w, const Vec3f& limbAt) {
     }
     mine->loosed = false;
     mine->placed = true;
-    mine->by = { m.xx * up + m.xz * aside, m.yx * up + m.yz * aside, m.zx * up + m.zz * aside };
+    mine->by = { shifted.x + m.xx * up + m.xz * aside, shifted.y + m.yx * up + m.yz * aside,
+                 shifted.z + m.zx * up + m.zz * aside };
     sDrawn.arrows += aside > 0.0f;
     return aside;
 }
@@ -799,6 +816,9 @@ static bool DrawString(Player* player, PlayState* play, const Vec3f& vanillaAt) 
     if (w == nullptr) {
         return false;
     }
+    MtxF at;
+    Matrix_Get(&at);
+    sGrip = { at.xw, at.yw, at.zw };
     const float aside = SlideArrow(player, *w, vanillaAt);
     const int age = gSaveContext.linkAge;
     if (!w->hasString[age]) {
@@ -894,11 +914,11 @@ int32_t RsWieldConsole_Run(const std::vector<std::string>& args, std::vector<std
         const auto shape = [&](int name) { return w != nullptr ? ShapeOf(*w, name) : 0.0f; };
         const auto roll = [&](int name) { return w != nullptr ? RollOf(*w, name) : 0.0f; };
         Addf(lines, "op=status result=ok held=%s loaded=%d fists=%d first_person=%d strings=%d arrows=%d "
-             "arrow_at=%.0f,%.0f,%.0f arrow_moved=%.0f arrow_up=%.0f roll=%.0f,%.0f,%.0f,%.0f roll_now=%.0f stretch=%.0f bend=%.0f slim=%.0f lean=%.0f",
+             "arrow_at=%.0f,%.0f,%.0f arrow_moved=%.0f arrow_up=%.0f roll=%.0f,%.0f,%.0f,%.0f roll_now=%.0f stretch=%.0f bend=%.0f slim=%.0f lean=%.0f left=%.0f",
              gear != nullptr ? gear->token : "none", w != nullptr, sDrawn.fists,
              sDrawn.firstPerson, sDrawn.strings, sDrawn.arrows, sDrawn.arrowAt.x, sDrawn.arrowAt.y, sDrawn.arrowAt.z,
              sDrawn.arrowMoved, sDrawn.arrowUp, roll(kCarried), roll(kAimed), roll(kDrawn), roll(kString), sRoll,
-             shape(kStretch), shape(kBend), shape(kSlim), shape(kLean));
+             shape(kStretch), shape(kBend), shape(kSlim), shape(kLean), shape(kLeft));
         return 0;
     }
     if (sub == "roll" && args.size() == 2 && args[1] == "list") {
@@ -927,7 +947,7 @@ int32_t RsWieldConsole_Run(const std::vector<std::string>& args, std::vector<std
     if (shaped != std::end(kShapeNames) && args.size() == 2) {
         float by = 0.0f;
         std::istringstream in(args[1]);
-        if (!(in >> by) || !in.eof() || !(fabsf(by) <= kShapeMost)) {
+        if (!(in >> by) || !in.eof() || !(fabsf(by) <= (sub == "left" ? kLeftMost : kShapeMost))) {
             Addf(lines, "op=%s result=error error=bad_number", sub.c_str());
             return 1;
         }
@@ -949,7 +969,7 @@ int32_t RsWieldConsole_Run(const std::vector<std::string>& args, std::vector<std
         Addf(lines, "op=arrow result=ok by=%s", args[1].c_str());
         return 0;
     }
-    Addf(lines, "op=%s result=error error=usage usage=status|roll_<carried|aimed|drawn|string>_<degrees>|roll_list|stretch_<percent>|bend_<degrees>|slim_<percent>|lean_<degrees>|arrow_<units>",
+    Addf(lines, "op=%s result=error error=usage usage=status|roll_<carried|aimed|drawn|string>_<degrees>|roll_list|stretch_<percent>|bend_<degrees>|slim_<percent>|lean_<degrees>|left_<units>|arrow_<units>",
          sub == "roll" || sub == "arrow" || shaped != std::end(kShapeNames) ? sub.c_str() : "unknown");
     return 1;
 }
@@ -960,8 +980,8 @@ const ConsoleSink::Command wieldCommand(
     "wield", RsWieldConsole_Run,
     "How the RS gear in Link's hand is drawn (sturdy-bassoon#340): status | "
     "roll carried|aimed|drawn|string <degrees> | roll list | stretch <percent> | bend <degrees> | "
-    "slim <percent> | lean <degrees> | arrow <units>. `gear equip` puts it on a button.",
-    { { "status|roll|stretch|bend|slim|lean|arrow", Ship::ArgumentType::TEXT },
+    "slim <percent> | lean <degrees> | left <units> | arrow <units>. `gear equip` puts it on a button.",
+    { { "status|roll|stretch|bend|slim|lean|left|arrow", Ship::ArgumentType::TEXT },
       { "carried|aimed|drawn|string|list", Ship::ArgumentType::TEXT, true },
       { "degrees", Ship::ArgumentType::TEXT, true } });
 
@@ -977,6 +997,7 @@ stretch             first person only, until a restart: percent longer
 bend                first person only, until a restart: degrees each arm is turned back toward him
 slim                first person only, until a restart: percent narrower across
 lean                first person only, until a restart: degrees its top is tipped toward the palm's side
+left                first person only, until a restart: how far both arms and all they hold are to his left
 arrow               until a restart: how far to the side of his fist's middle a nocked arrow lies
 )");
 
