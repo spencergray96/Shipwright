@@ -24,7 +24,7 @@ typedef enum RsGearBehaviour {
 typedef struct RsGearDef {
     int32_t item;       // its item number. IN SAVES, on the C buttons: append only, never renumber or reuse
     const char* token;  // the save's key, the console's word, its held model's (rs_wield_<token>) and its icon's
-    const char* name;   // RS's own name
+    const char* name;   // RS's name, each word capitalised as OoT's item names are
     int32_t behaviour;  // RsGearBehaviour
 } RsGearDef;
 

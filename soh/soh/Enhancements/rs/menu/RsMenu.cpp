@@ -4173,15 +4173,13 @@ static void RegisterRsMenu() {
     RegisterRsHudDefaults();
     ClearStepperRamp(STEPPER_SLIDE_OPEN);
     ClearStepperRamp(STEPPER_SLIDE_CLOSE);
-    // The Quest Journal is the ring's first page and the three ported vanilla pages follow it, and
+    // The Quest Journal is the ring's first page, and the three ported vanilla pages and Gear follow it;
     // all of them are registered from HERE rather than from ShipInits of their own: ShipInit functions
     // in different translation units run in no promised order, and the ring's order is what L/R walks.
     RsMenuQuestPage_Register();
     RsMenuVanillaPages_Register();
-    // #303: the World Map, fifth, after Quest Status - appended, so every earlier page keeps its index.
+    // #303: the World Map, last, after Quest Status.
     RsMenuMapPage_Register();
-    // #340: Gear, sixth and appended for the same reason. The ring wraps, so it is one page left of the Journal.
-    RsMenuGearPage_Register();
     // So `menu cursor` answers before the menu has ever been opened. The graph reads no PlayState,
     // so it is safe this early.
     RebuildCursorGraph();

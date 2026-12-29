@@ -79,7 +79,7 @@ struct RsMenuPortInfo {
     uint32_t trackDraws = 0;
 };
 
-// Registers the three pages at the end of the ring, in vanilla's order after the Quest Journal.
+// Registers the three pages, in vanilla's order after the Quest Journal, with the Gear page after Items.
 // Idempotent - ShipInit functions re-run on every config and preset load.
 void RsMenuVanillaPages_Register();
 // All three and the Gear page (GearPage.cpp), whether or not one is the visible page: the slot lists are pure functions of the save.

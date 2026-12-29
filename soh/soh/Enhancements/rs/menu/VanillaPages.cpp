@@ -55,6 +55,8 @@ struct RsVanillaPort {
 };
 static const RsVanillaPort kPorts[] = {
     { RsMenuItemsPage_Register, RsMenuItemsPage_Describe },
+    // #340: ours, not a port, beside Items because it is the same grid (the owner, 2026-12-29).
+    { RsMenuGearPage_Register, RsMenuGearPage_Describe },
     { RsMenuEquipmentPage_Register, RsMenuEquipmentPage_Describe },
     { RsMenuQuestStatusPage_Register, RsMenuQuestStatusPage_Describe },
 };
@@ -75,8 +77,6 @@ std::vector<RsMenuPortInfo> RsMenuVanillaPages_Describe() {
         out.emplace_back();
         port.describe(&out.back());
     }
-    out.emplace_back();
-    RsMenuGearPage_Describe(&out.back());
     return out;
 }
 

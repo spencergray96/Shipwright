@@ -24,7 +24,7 @@ namespace {
 
 // THE GEAR LIST. Append only: `item` is in saves.
 const RsGearDef kGear[] = {
-    { ITEM_GEAR_FIRST + 0, "magic_shortbow", "Magic shortbow", RS_GEAR_BOW },
+    { ITEM_GEAR_FIRST + 0, "magic_shortbow", "Magic Shortbow", RS_GEAR_BOW },
 };
 constexpr int32_t kCount = ARRAY_COUNT(kGear);
 static_assert(ITEM_GEAR_FIRST + kCount - 1 <= ITEM_GEAR_LAST, "widen ITEM_GEAR_LAST, gItemIcons and its extern");

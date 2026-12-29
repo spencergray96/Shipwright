@@ -136,9 +136,6 @@ static void GearPageHud(int32_t pageIndex, uint8_t status[9], void* userData) {
 }
 
 int32_t RsMenuGearPage_Register() {
-    if (sPageIndex >= 0) {
-        return sPageIndex;
-    }
     RsMenuPage page;
     page.id = "gear";
     page.title = "Gear";

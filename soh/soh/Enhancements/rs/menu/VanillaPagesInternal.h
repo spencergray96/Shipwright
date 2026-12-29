@@ -104,7 +104,7 @@ void RsVanilla_DescribeTracks(const RsVanillaTracks& tracks, int32_t (*slotOf)(i
 int32_t RsMenuItemsPage_Register();
 int32_t RsMenuEquipmentPage_Register();
 int32_t RsMenuQuestStatusPage_Register();
-int32_t RsMenuGearPage_Register(); // ours, not a port, and last in the ring; idempotent
+int32_t RsMenuGearPage_Register(); // ours, not a port
 void RsMenuGearPage_Describe(RsMenuPortInfo* info);
 void RsMenuItemsPage_Describe(RsMenuPortInfo* info);
 void RsMenuEquipmentPage_Describe(RsMenuPortInfo* info);
