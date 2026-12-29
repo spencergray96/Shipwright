@@ -12,8 +12,8 @@ extern "C" {
 // THE SETTLED FLOOR CHECK (sturdy-bassoon#344). An actor standing still pays for a floor raycast and a wall check
 // every tick (Actor_UpdateBgCheckInfo, 9-25 us on the reference machine) only to land on the floor it already stands
 // on. RsSettle_MoveAndCheck takes the place of an update's Actor_MoveXZGravity + Actor_UpdateBgCheckInfo pair and runs
-// neither while the actor is settled. The two go together: the move adds gravity every tick and only the check takes
-// it back out.
+// neither while the actor is settled (RsSettle_FullCheck otherwise). The two go together: the move adds gravity every
+// tick and only the check takes it back out.
 //
 // SETTLED: RS_SETTLE_CHECKS full checks in a row left every byte of the Actor as they found it, with the actor on the
 // scene's own floor, touching no dynapoly wall and pushed by nothing. So a skipped tick writes nothing the full one
@@ -69,6 +69,18 @@ typedef struct RsSettleStats {
 // Between ticks: during one, skips and full are only as far as it has got.
 void RsSettle_GetStats(PlayState* play, RsSettleStats* out);
 void RsSettle_ResetStats(void);
+
+// THE FULL CHECK: the pair itself, for an actor that may stand on something that moves (sturdy-bassoon#363). On a scene
+// floor it is exactly the pair. On a boat, a balloon's basket or any dynapoly floor that carries what stands on it, it
+// carries the actor before gravity rather than inside the check. The engine's own order loses the carry for an actor
+// whose wall check is this low (5): gravity has taken it under the deck by then, so the check runs a line from its feet
+// of last tick, meets the deck where they were, and puts it back there (BgCheck_CheckWallImpl). It slid astern as the
+// boat sailed. Link's wall check is higher, so he never met it.
+// Standing still and pushed by nothing, it then skips the wall check too: a quay the boat came alongside, within the
+// check's radius (40 for an NPC), pushed it across the deck. It lands with one, so it still never starts in a wall.
+// On a boat it then stands on the hull as drawn (RsBoat_ExactFloorY), as Link does, and its circle shadow with it.
+void RsSettle_FullCheck(PlayState* play, Actor* actor, f32 wallCheckHeight, f32 wallCheckRadius, f32 ceilingCheckHeight,
+                        s32 flags);
 
 void RsSettle_MoveAndCheck(RsSettle* settle, PlayState* play, Actor* actor, f32 wallCheckHeight, f32 wallCheckRadius,
                            f32 ceilingCheckHeight, s32 flags);

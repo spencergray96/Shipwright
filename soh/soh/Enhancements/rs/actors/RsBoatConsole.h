@@ -144,6 +144,12 @@
 //                   `points=` is a hull that fits. The first thing to read when a boat stops where it should not
 //   still [on|off]  every boat level at its float height, no bob or rock (#262; a test aid, not saved).
 //                   `op=still result=ok still=on|off`
+//   footing [reset [<actor>]]
+//                   how far a rider has moved against the hull as drawn while standing on a boat, since `reset`:
+//                   Link, or the first live copy of an actor (an ActorDB name). `op=footing result=ok smoothrock=
+//                   actor=<id, 0 Link> ticks=<n> x_range= y_range= z_range= table_y_range= floor_y_range= at=<x/y/z>`,
+//                   lengths in thousandths of a unit, `floor_y` the height its circle shadow is drawn at. ticks=0: it
+//                   has not stood on a boat since, or there is none. `error=unknown_actor`.
 //   shade [reset|dump]
 //                   the light on the last drawn hull, frame by frame (#360; a test aid). `reset` starts recording, up to
 //                   4096 drawn frames, each tick's last one left out. `op=shade result=ok frames=<n> ticks=<n>

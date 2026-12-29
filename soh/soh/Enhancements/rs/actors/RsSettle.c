@@ -6,6 +6,7 @@
 #include <string.h> // memcpy, memcmp, memset
 
 #include "RsSettle.h"
+#include "RsBoat.h" // RsBoat_ExactFloorY
 #include "global.h"
 
 // How many quiet checks make an actor settled. One is too few: bgCheckFlags carries flags that last a tick, and an
@@ -93,6 +94,30 @@ static RsSettleWake RsSettle_Wake(const RsSettle* settle, const Actor* actor, u3
     return RS_SETTLE_WAKE_COUNT;
 }
 
+void RsSettle_FullCheck(PlayState* play, Actor* actor, f32 wallCheckHeight, f32 wallCheckRadius, f32 ceilingCheckHeight,
+                        s32 flags) {
+    if ((actor->bgCheckFlags & BGCHECKFLAG_GROUND) && actor->floorBgId != BGCHECK_SCENE &&
+        func_800433A4(&play->colCtx, actor->floorBgId, actor)) {
+        // Carried. The check measures this tick's move from here, and must not carry it again: it does so by
+        // floorBgId, which it then sets afresh.
+        actor->prevPos = actor->world.pos;
+        actor->floorBgId = BGCHECK_SCENE;
+        if (actor->speedXZ == 0.0f && !RsSettle_Pushed(actor)) {
+            flags &= ~1; // no wall check
+            actor->bgCheckFlags &= ~BGCHECKFLAG_WALL;
+        }
+    }
+    Actor_MoveXZGravity(actor);
+    Actor_UpdateBgCheckInfo(play, actor, wallCheckHeight, wallCheckRadius, ceilingCheckHeight, flags);
+    // Standing on it: grounded also covers up to 11 over a floor that is dropping away.
+    if ((actor->bgCheckFlags & BGCHECKFLAG_GROUND) && actor->floorBgId != BGCHECK_SCENE &&
+        actor->world.pos.y == actor->floorHeight) {
+        actor->floorHeight = RsBoat_ExactFloorY(play, actor->floorPoly, actor->floorBgId, actor->world.pos.x,
+                                                actor->world.pos.z, actor->floorHeight);
+        actor->world.pos.y = actor->floorHeight;
+    }
+}
+
 void RsSettle_MoveAndCheck(RsSettle* settle, PlayState* play, Actor* actor, f32 wallCheckHeight, f32 wallCheckRadius,
                            f32 ceilingCheckHeight, s32 flags) {
     const u32 tick = play->gameplayFrames; // counts only ticks that update actors, so a pause is not a gap
@@ -119,8 +144,7 @@ void RsSettle_MoveAndCheck(RsSettle* settle, PlayState* play, Actor* actor, f32 
     // The whole Actor, padding and all, so that no field the pair writes can be missed. memcpy rather than `=`, which
     // need not copy the padding between fields.
     memcpy(&before, actor, sizeof(before));
-    Actor_MoveXZGravity(actor);
-    Actor_UpdateBgCheckInfo(play, actor, wallCheckHeight, wallCheckRadius, ceilingCheckHeight, flags);
+    RsSettle_FullCheck(play, actor, wallCheckHeight, wallCheckRadius, ceilingCheckHeight, flags);
     changed = memcmp(&before, actor, sizeof(before)) != 0;
 
     if (skip && changed) {
