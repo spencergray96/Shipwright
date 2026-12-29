@@ -329,6 +329,11 @@
  *   rs_animprop <line>                   one line of RsAnimPropConsole_Run output per marker, from
  *                                        `agenttest animprop ...` - `copy idx=...` or `op=...`, never
  *                                        `event=...`
+ *   rs_cropfield event=spawn field= state= tiles= blocks= x= y= z=
+ *   rs_cropfield event=cut field= by=<blade|round|console> count= tiles=<t,..> left= rolls= drops= items=<item00 id,..|->
+ *                                        wheat Link can cut (sturdy-bassoon#320): each field once it spawns, and
+ *                                        each cut, with what dropped. Gameplay markers
+ *   rs_cropfield <line>                  one line of RsCropFieldConsole_Run output per marker, never `event=...`
  *   rs_boat event=<spawn|helm_on|helm_off|blocked> x= y= z= yaw= speed= helm= blocked= surface=
  *                                        the sailing prototype's boat (sturdy-bassoon#256): spawned, the helm
  *                                        taken or let go, a move refused at the shore or a wall. Gameplay
@@ -886,6 +891,7 @@
 #include "soh/Enhancements/rs/actors/RsFireConsole.h"
 #include "soh/Enhancements/rs/ambience/RsAmbience.h"
 #include "soh/Enhancements/rs/actors/RsAnimPropConsole.h"
+#include "soh/Enhancements/rs/actors/RsCropFieldConsole.h"
 #include "soh/Enhancements/lights/LightsConsole.h"
 #include "soh/Enhancements/graph/GraphConsole.h"
 #include "soh/Enhancements/rs/maps/WorldConsole.h"
@@ -4016,6 +4022,10 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
         // The session sink: `pick` holds for this session only, never saved (#204 C4b).
         return ConsoleSink::RunToMarkers(RsAnimPropConsole_RunSession, sub, "rs_animprop ", output, WriteMarker);
     }
+    if (args.size() >= 3 && args[1] == "cropfield") {
+        const std::vector<std::string> sub(args.begin() + 2, args.end());
+        return ConsoleSink::RunToMarkers(RsCropFieldConsole_Run, sub, "rs_cropfield ", output, WriteMarker);
+    }
     // >= 2: a bare `agenttest lights` is `status` (#233).
     if (args.size() >= 2 && args[1] == "lights") {
         const std::vector<std::string> sub(args.begin() + 2, args.end());
@@ -4119,6 +4129,7 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
               "rsambience [status]|on|off|max [<n>|default]|radius|gain <emitter|all> [<v>|default] | "
               "animprop status|list|pose <k|rest|clock>|reset|pick <tick|frame|default>|trace [<idx> <frames>]|"
               "selftest [plant]|plant [off|unheld] | "
+              "cropfield status|list|near [<n>]|cut <idx> <tile|all>|reset|stub <sway|still|none>|drops <n>|height <n>|blocks <on|off> | "
               "lights [status]|sunfirst [on|off|default]|pool [<n>|default]|shadow|shadowsmooth|shadowrate|"
               "shadowpulse|shadowinterp | "
               "graph [status]|reset|cap <opa|xlu|overlay> [<words>|default]|failsafe [on|off] | "
@@ -4279,6 +4290,7 @@ trial =trial             the trial command's options
 rsfire =rsfire           the rsfire command's options
 rsambience =rsambience   the rsambience command's options
 animprop =animprop       the animprop command's options
+cropfield =cropfield     the cropfield command's options
 lights =lights           the lights command's options
 graph =graph             the graph command's options
 menu =menu               the menu command's options
@@ -4354,6 +4366,7 @@ void RegisterAgentTest() {
               "rsambience [status]|on|off|max [<n>|default]|radius|gain <emitter|all> [<v>|default] | "
               "animprop status|list|pose <k|rest|clock>|reset|pick <tick|frame|default>|trace [<idx> <frames>]|"
               "selftest [plant]|plant [off|unheld] | "
+              "cropfield status|list|near [<n>]|cut <idx> <tile|all>|reset|stub <sway|still|none>|drops <n>|height <n>|blocks <on|off> | "
               "lights [status]|sunfirst [on|off|default]|pool [<n>|default]|shadow|shadowsmooth|shadowrate|"
               "shadowpulse|shadowinterp | "
               "graph [status]|reset|cap <opa|xlu|overlay> [<words>|default]|failsafe [on|off] | "

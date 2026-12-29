@@ -6,6 +6,7 @@
 #include "RsInteraction.h"
 #include "RsFire.h"
 #include "RsAnimProp.h"
+#include "RsCropField.h"
 #include "RsBoat.h"
 #include "RsBalloon.h"
 #include "RsItemPickup.h"
@@ -71,6 +72,11 @@ void RsAnimProp_Init(Actor* thisx, PlayState* play);
 void RsAnimProp_Destroy(Actor* thisx, PlayState* play);
 void RsAnimProp_Update(Actor* thisx, PlayState* play);
 void RsAnimProp_Draw(Actor* thisx, PlayState* play);
+
+void RsCropField_Init(Actor* thisx, PlayState* play);
+void RsCropField_Destroy(Actor* thisx, PlayState* play);
+void RsCropField_Update(Actor* thisx, PlayState* play);
+void RsCropField_Draw(Actor* thisx, PlayState* play);
 
 void RsBoat_Init(Actor* thisx, PlayState* play);
 void RsBoat_Destroy(Actor* thisx, PlayState* play);
@@ -932,6 +938,23 @@ void RegisterRsActors() {
             nullptr,
         };
         ActorDB::Instance->AddEntry(animProp);
+
+        // Wheat Link can cut (#320, a prototype): one a field. The flipbook prop's flags, for its reasons.
+        ActorDBInit cropField = {
+            "Rs_CropField",
+            "RS crop field (wheat Link can cut)",
+            ACTOR_RS_CROPFIELD,
+            ACTORCAT_PROP,
+            (u32)(ACTOR_FLAG_IGNORE_POINTLIGHTS),
+            OBJECT_GAMEPLAY_KEEP,
+            sizeof(RsCropField),
+            (ActorFunc)RsCropField_Init,
+            (ActorFunc)RsCropField_Destroy,
+            (ActorFunc)RsCropField_Update,
+            (ActorFunc)RsCropField_Draw,
+            nullptr,
+        };
+        ActorDB::Instance->AddEntry(cropField);
 
         // The sailing prototype (sturdy-bassoon#256): a moving platform Link stands on and steers (RsBoat.h).
         // ACTORCAT_BG so it updates before Player, which is what lets it take the stick away from Link on the tick
