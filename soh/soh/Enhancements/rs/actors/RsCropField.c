@@ -170,6 +170,11 @@ void RsCropField_Cut(RsCropField* this, PlayState* play, const s16* tiles, s32 c
             Item_DropCollectibleRandom(play, NULL, &pos, 0);
             for (a = play->actorCtx.actorLists[ACTORCAT_MISC].head; a != NULL && a != head; a = a->next) {
                 dropped++;
+                if (a->id == ACTOR_EN_ITEM00) {
+                    // All an item's collider is for is the boomerang, which turns for home with the first it touches:
+                    // here the one it has just cut loose, a tile or two into the field.
+                    ((EnItem00*)a)->collider.info.bumper.dmgFlags = 0;
+                }
                 if (a->id == ACTOR_EN_ITEM00 && dropsAt < (s32)sizeof(drops) - 8) {
                     dropsAt += snprintf(drops + dropsAt, sizeof(drops) - (size_t)dropsAt, "%s%d", dropsAt ? "," : "",
                                         (int)(a->params & 0xFF));
