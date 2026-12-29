@@ -28,6 +28,8 @@
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
 
+#include "soh/Enhancements/rs/equipment/RsGear.h"
+
 extern "C" {
 #include <z64.h>
 #include "functions.h"
@@ -73,10 +75,15 @@ std::vector<RsMenuPortInfo> RsMenuVanillaPages_Describe() {
         out.emplace_back();
         port.describe(&out.back());
     }
+    out.emplace_back();
+    RsMenuGearPage_Describe(&out.back());
     return out;
 }
 
 std::string RsVanilla_ItemToken(int32_t item) {
+    if (const RsGearDef* gear = RsGear_Def(item)) {
+        return gear->token;
+    }
     if (item == ITEM_NONE) {
         return "ITEM_NONE";
     }

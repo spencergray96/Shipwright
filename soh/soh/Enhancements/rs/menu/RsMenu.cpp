@@ -2531,6 +2531,12 @@ static Gfx* LoadTexture(Gfx* p, const void* texture, RsMenuTexFormat format, int
             gDPLoadTextureBlock_4b(p++, tex, G_IM_FMT_IA, texW, texH, 0, G_TX_NOMIRROR | G_TX_CLAMP,
                                    G_TX_NOMIRROR | G_TX_CLAMP, G_TX_NOMASK, G_TX_NOMASK, G_TX_NOLOD, G_TX_NOLOD);
             break;
+        case RS_MENU_TEX_RS_ITEM:
+            // A tile, not a block: LoadBlock stops at 4096 texels (RsItemPickup.c).
+            gDPLoadTextureTile(p++, tex, G_IM_FMT_RGBA, G_IM_SIZ_16b, texW, texH, 0, 0, texW - 1, texH - 1, 0,
+                               G_TX_NOMIRROR | G_TX_CLAMP, G_TX_NOMIRROR | G_TX_CLAMP, G_TX_NOMASK, G_TX_NOMASK,
+                               G_TX_NOLOD, G_TX_NOLOD);
+            break;
         default:
             gDPLoadTextureBlock(p++, tex, G_IM_FMT_RGBA, G_IM_SIZ_32b, texW, texH, 0, G_TX_NOMIRROR | G_TX_CLAMP,
                                 G_TX_NOMIRROR | G_TX_CLAMP, G_TX_NOMASK, G_TX_NOMASK, G_TX_NOLOD, G_TX_NOLOD);
@@ -4174,6 +4180,8 @@ static void RegisterRsMenu() {
     RsMenuVanillaPages_Register();
     // #303: the World Map, fifth, after Quest Status - appended, so every earlier page keeps its index.
     RsMenuMapPage_Register();
+    // #340: Gear, sixth and appended for the same reason. The ring wraps, so it is one page left of the Journal.
+    RsMenuGearPage_Register();
     // So `menu cursor` answers before the menu has ever been opened. The graph reads no PlayState,
     // so it is safe this early.
     RebuildCursorGraph();

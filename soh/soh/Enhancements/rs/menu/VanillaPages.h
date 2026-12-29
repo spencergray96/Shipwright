@@ -82,7 +82,7 @@ struct RsMenuPortInfo {
 // Registers the three pages at the end of the ring, in vanilla's order after the Quest Journal.
 // Idempotent - ShipInit functions re-run on every config and preset load.
 void RsMenuVanillaPages_Register();
-// All three, whether or not one is the visible page: the slot lists are pure functions of the save.
+// All three and the Gear page (GearPage.cpp), whether or not one is the visible page: the slot lists are pure functions of the save.
 std::vector<RsMenuPortInfo> RsMenuVanillaPages_Describe();
 
 // Kaleido's own cursor, read live (never written) - the vanilla half of the differential test.

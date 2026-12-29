@@ -56,6 +56,9 @@ const RsGearDef* RsGear_HeldBy(Player* player);
 // Whether Link owns a gear bow, so arrows are of use to him whatever his age.
 int32_t RsGear_UsesArrows(void);
 
+// Its icon's archive path (RS_ITEM_ICON_W x RS_ITEM_ICON_H, RGBA16, loaded as a tile), or NULL when it is no gear or its
+// icon is not packed.
+const char* RsGear_IconPath(int32_t item);
 // Draws a button's icon at x, y, `width` square, in the HUD's overlay list, with the colour and alpha already set. 0 when
 // it is no gear or its icon is not packed (mods/rs-items.o2r): the caller draws gItemIcons' stand-in.
 int32_t RsGear_DrawIcon(PlayState* play, int32_t item, int32_t x, int32_t y, int32_t width);

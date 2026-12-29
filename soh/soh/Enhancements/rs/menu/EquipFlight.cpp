@@ -39,6 +39,8 @@
 #include "soh/cvar_prefixes.h"
 #include "soh/Enhancements/cosmetics/cosmeticsTypes.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
+#include "soh/Enhancements/rs/equipment/RsGear.h"
+#include "soh/Enhancements/rs/items/RsItems.h"
 #include "soh/frame_interpolation.h"
 
 extern "C" {
@@ -339,12 +341,15 @@ static void Land(PlayState* play, int32_t target, u16 item, u16 slot) {
     // If the slot is on another button already, that button takes the target's old item: a swap.
     // Kaleido's own loop, including its commented-out `break` - it assumes one pre-existing equip.
     const uint16_t targetButton = (uint16_t)(target + 1);
+    const bool gear = RsGear_Def(item) != nullptr;
     for (uint16_t other = 0; other < ARRAY_COUNT(gSaveContext.equips.cButtonSlots); other++) {
         const uint16_t otherButton = (uint16_t)(other + 1);
         if (other == target) {
             continue;
         }
-        if (slot == gSaveContext.equips.cButtonSlots[other]) {
+        // Gear is in no slot, so it is known by its number.
+        if (gear ? gSaveContext.equips.buttonItems[otherButton] == item
+                 : slot == gSaveContext.equips.cButtonSlots[other]) {
             if (gSaveContext.equips.buttonItems[targetButton] != ITEM_NONE) {
                 gSaveContext.equips.buttonItems[otherButton] = gSaveContext.equips.buttonItems[targetButton];
                 gSaveContext.equips.cButtonSlots[other] = gSaveContext.equips.cButtonSlots[target];
@@ -665,13 +670,18 @@ static const void* const sFlightNode = &sFlightNodeKey;
 static void DrawEquipFlight(PlayState* play) {
     const EquipFlight& f = sFlight;
     const FlightQuad q = FlightQuadOf(sFlight);
+    // Gear's icon is RS's, 36 x 32: as wide as the quad, and centred down it.
+    const char* gearIcon = f.item < kArrowEffectBase ? RsGear_IconPath(f.item) : nullptr;
+    const float height = gearIcon != nullptr ? q.side * RS_ITEM_ICON_H / RS_ITEM_ICON_W : q.side;
+    const s16 texW = gearIcon != nullptr ? RS_ITEM_ICON_W : 32;
+    const s16 texH = gearIcon != nullptr ? RS_ITEM_ICON_H : 32;
     Vtx* vtx = (Vtx*)Graph_Alloc(play->state.gfxCtx, 4 * sizeof(Vtx));
     // The unit square, y DOWN from its top-left corner - the shape vanilla's x0/x1, y0/y1 described.
     // Constant every frame, which is the point: everything that moves is now in the matrix.
     const s16 xs[4] = { 0, 1, 0, 1 };
     const s16 ys[4] = { 0, 0, -1, -1 };
-    const s16 ss[4] = { 0, 32 << 5, 0, 32 << 5 };
-    const s16 ts[4] = { 0, 0, 32 << 5, 32 << 5 };
+    const s16 ss[4] = { 0, (s16)(texW << 5), 0, (s16)(texW << 5) };
+    const s16 ts[4] = { 0, 0, (s16)(texH << 5), (s16)(texH << 5) };
     for (int32_t i = 0; i < 4; i++) {
         vtx[i].v.ob[0] = xs[i];
         vtx[i].v.ob[1] = ys[i];
@@ -687,8 +697,8 @@ static void DrawEquipFlight(PlayState* play) {
     Gfx_SetupDL_42Overlay(play->state.gfxCtx);
     gDPSetCombineMode(OVERLAY_DISP++, G_CC_MODULATERGBA_PRIM, G_CC_MODULATERGBA_PRIM);
     Matrix_Push();
-    Matrix_Translate(q.left, q.top, 0.0f, MTXMODE_NEW);
-    Matrix_Scale(q.side, q.side, 1.0f, MTXMODE_APPLY);
+    Matrix_Translate(q.left, q.top - (q.side - height) / 2.0f, 0.0f, MTXMODE_NEW);
+    Matrix_Scale(q.side, height, 1.0f, MTXMODE_APPLY);
     gSPMatrix(OVERLAY_DISP++, Matrix_NewMtx(play->state.gfxCtx, (char*)__FILE__, __LINE__),
               G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
     Matrix_Pop();
@@ -704,9 +714,15 @@ static void DrawEquipFlight(PlayState* play) {
     } else if (f.item < kArrowEffectBase) {
         gDPSetPrimColor(OVERLAY_DISP++, 0, 0, 255, 255, 255, f.alpha);
         gSPVertex(OVERLAY_DISP++, (uintptr_t)vtx, 4, 0);
-        gDPLoadTextureBlock(OVERLAY_DISP++, gItemIcons[f.item], G_IM_FMT_RGBA, G_IM_SIZ_32b, 32, 32, 0,
-                            G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMASK, G_TX_NOMASK,
-                            G_TX_NOLOD, G_TX_NOLOD);
+        if (gearIcon != nullptr) {
+            gDPLoadTextureTile(OVERLAY_DISP++, (u8*)gearIcon, G_IM_FMT_RGBA, G_IM_SIZ_16b, texW, texH, 0, 0, texW - 1,
+                               texH - 1, 0, G_TX_NOMIRROR | G_TX_CLAMP, G_TX_NOMIRROR | G_TX_CLAMP, G_TX_NOMASK,
+                               G_TX_NOMASK, G_TX_NOLOD, G_TX_NOLOD);
+        } else {
+            gDPLoadTextureBlock(OVERLAY_DISP++, gItemIcons[f.item], G_IM_FMT_RGBA, G_IM_SIZ_32b, 32, 32, 0,
+                                G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMASK, G_TX_NOMASK,
+                                G_TX_NOLOD, G_TX_NOLOD);
+        }
     } else {
         const int32_t index = f.item - kArrowEffectBase;
         gDPSetPrimColor(OVERLAY_DISP++, 0, 0, kArrowEffectR[index], kArrowEffectG[index], kArrowEffectB[index],

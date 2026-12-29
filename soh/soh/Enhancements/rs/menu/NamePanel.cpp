@@ -114,7 +114,7 @@ static bool SubStateShowsPrompt(int32_t sub) {
 
 // --- the named item and its timer: KaleidoScope_UpdateNamePanel (:2437-2523) -------------------------------------
 
-constexpr RsMenuNameInfo kNamesNothing = { -1, false, false, 0, RS_MENU_PROMPT_NONE, nullptr };
+constexpr RsMenuNameInfo kNamesNothing = { -1, false, false, 0, RS_MENU_PROMPT_NONE, nullptr, nullptr };
 static RsMenuNameInfo sInfo = kNamesNothing;
 static int32_t sNamed = -1;        // namedItem; -1 is PAUSE_ITEM_NONE
 static int32_t sTimer = 0;         // nameDisplayTimer
@@ -134,6 +134,10 @@ static std::set<std::string> sCustomPaths;
 static void LookUpName(int32_t item) {
     sLookups++;
     sCustom = false;
+    sTex = nullptr;
+    if (sInfo.nameText != nullptr) {
+        return; // drawn as text: vanilla's table has no such item
+    }
     sTex = KaleidoScope_ItemNameTexture((u16)item);
     if (gPlayState == nullptr) {
         return;
@@ -354,8 +358,19 @@ void RsNamePanel_Draw(const RsNamePanelFrame& f) {
 
     // The name (:2165-2187): settled, something named, the timer in its first WREG(89) ticks, and a sub-state
     // that shows names.
-    if (f.settled && sNamed >= 0 && sTimer < WREG(89) && SubStateShowsName(sub) && !onHand && sTex != nullptr) {
+    if (f.settled && sNamed >= 0 && sTimer < WREG(89) && SubStateShowsName(sub) && !onHand &&
+        (sTex != nullptr || sInfo.nameText != nullptr)) {
         const u8 v = sInfo.grey ? 70 : 255;
+        if (sInfo.nameText != nullptr) {
+            const float full = RsMenu_TextWidth(sInfo.nameText, kPanelTextScale);
+            const float scale = full > kNameW ? kPanelTextScale * kNameW / full : kPanelTextScale;
+            const float w = RsMenu_TextWidth(sInfo.nameText, scale);
+            const int16_t y = (int16_t)(textY + (kTextH - FONT_CHAR_TEX_WIDTH * scale) / 2.0f);
+            RsMenu_DrawPanelText(sInfo.nameText, (int16_t)(cx - w / 2.0f), y, scale, v, v, v, 255);
+            sState.text = "name";
+            sState.glyphs = sInfo.nameText;
+            return;
+        }
         RsMenu_DrawPanelTexture(sTex, RS_MENU_TEX_IA4, kNameW, kTextH, 0, kNameW, (int16_t)(cx + kNameX), textY, v, v,
                                 v, 255);
         sState.text = "name";

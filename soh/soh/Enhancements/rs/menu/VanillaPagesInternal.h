@@ -24,7 +24,7 @@ struct RsVanillaMap {
     }
 };
 
-// The enum token for an ITEM_ id (`ITEM_HOOKSHOT`), from SoH's own ImGui item table; `id_<n>` for
+// The enum token for an ITEM_ id (`ITEM_HOOKSHOT`), from SoH's own ImGui item table; a piece of gear's own token; `id_<n>` for
 // anything it does not carry. Never contains a space, so it is safe mid-line in a key=value marker.
 std::string RsVanilla_ItemToken(int32_t item);
 
@@ -104,6 +104,8 @@ void RsVanilla_DescribeTracks(const RsVanillaTracks& tracks, int32_t (*slotOf)(i
 int32_t RsMenuItemsPage_Register();
 int32_t RsMenuEquipmentPage_Register();
 int32_t RsMenuQuestStatusPage_Register();
+int32_t RsMenuGearPage_Register(); // ours, not a port, and last in the ring; idempotent
+void RsMenuGearPage_Describe(RsMenuPortInfo* info);
 void RsMenuItemsPage_Describe(RsMenuPortInfo* info);
 void RsMenuEquipmentPage_Describe(RsMenuPortInfo* info);
 void RsMenuQuestStatusPage_Describe(RsMenuPortInfo* info);

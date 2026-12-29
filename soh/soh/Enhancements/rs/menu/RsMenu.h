@@ -66,6 +66,7 @@ enum RsMenuTexFormat {
     RS_MENU_TEX_IA8,        // song note, heart pieces, equipped outline, ammo digits
     RS_MENU_TEX_I8,         // the counter digits (digitTextures)
     RS_MENU_TEX_IA4,        // #132: an item's name (iconNameTextures, 128 x 16)
+    RS_MENU_TEX_RS_ITEM,    // #340: an RS item icon from mods/rs-items.o2r (RS_ITEM_ICON_W x RS_ITEM_ICON_H, RGBA16)
 };
 void RsMenu_DrawIcon(const void* texture, RsMenuTexFormat format, int16_t texW, int16_t texH, int16_t x, int16_t y,
                      int16_t w, int16_t h, uint8_t r, uint8_t g, uint8_t b, uint8_t a, bool grey);
@@ -203,6 +204,8 @@ enum RsMenuStickModel {
 //   prompt     - which of vanilla's button prompts this node gets when the name is not showing.
 //   promptText - RS_MENU_PROMPT_A_TEXT's words, drawn as text after vanilla's A symbol: a prompt vanilla has no
 //                texture for (the Quest Journal's "to select quest"). Must outlive the draw - a literal.
+//   nameText   - `item`'s name as text, for one vanilla has no name texture for (gear). Null for the texture. The
+//                same lifetime.
 enum RsMenuNamePrompt {
     RS_MENU_PROMPT_NONE = 0,
     RS_MENU_PROMPT_C_EQUIP,       // the C symbols and "to Equip" (Select Item)
@@ -218,6 +221,7 @@ struct RsMenuNameInfo {
     int32_t subState;
     RsMenuNamePrompt prompt;
     const char* promptText;
+    const char* nameText;
 };
 typedef void (*RsMenuPageNameFn)(int32_t pageIndex, const RsMenuCursorNode* node, RsMenuNameInfo* info,
                                  void* userData);

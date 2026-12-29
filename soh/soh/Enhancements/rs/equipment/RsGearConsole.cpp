@@ -19,7 +19,8 @@ using ConsoleSink::Addf;
 
 namespace {
 
-const char* const kButtons[] = { "b", "cleft", "cdown", "cright" };
+const char* const kButtons[] = { "b", "cleft", "cdown", "cright", "dup", "ddown", "dleft", "dright" };
+constexpr int32_t kEquipTo = 4; // `equip` takes the C buttons; the D-pad is the Gear page's, with SoH's DpadEquips
 
 const char* ButtonOf(int32_t item) {
     for (int32_t b = 1; b < (int32_t)std::size(kButtons); b++) {
@@ -77,8 +78,8 @@ int32_t RsGearConsole_Run(const std::vector<std::string>& args, std::vector<std:
             return Refuse(lines, sub, "no_play");
         }
         const std::string where = args.size() == 3 ? args[2] : "cleft";
-        const auto button = std::find(std::begin(kButtons) + 1, std::end(kButtons), where);
-        if (button == std::end(kButtons)) {
+        const auto button = std::find(std::begin(kButtons) + 1, std::begin(kButtons) + kEquipTo, where);
+        if (button == std::begin(kButtons) + kEquipTo) {
             return Refuse(lines, sub, "bad_button");
         }
         RsGear_Give(def->item);

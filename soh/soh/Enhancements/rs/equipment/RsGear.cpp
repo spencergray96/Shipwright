@@ -219,9 +219,14 @@ extern "C" int32_t RsGear_UsesArrows(void) {
     return 0;
 }
 
-extern "C" int32_t RsGear_DrawIcon(PlayState* play, int32_t item, int32_t x, int32_t y, int32_t width) {
+extern "C" const char* RsGear_IconPath(int32_t item) {
     const int32_t i = IndexOf(item);
-    if (i < 0 || !sIconFound[i]) {
+    return i >= 0 && sIconFound[i] ? sIcons[i].path : nullptr;
+}
+
+extern "C" int32_t RsGear_DrawIcon(PlayState* play, int32_t item, int32_t x, int32_t y, int32_t width) {
+    const char* icon = RsGear_IconPath(item);
+    if (icon == nullptr) {
         return 0;
     }
     // RS's sprite is 36 x 32: as wide as the button's icon, and centred down it.
@@ -229,7 +234,7 @@ extern "C" int32_t RsGear_DrawIcon(PlayState* play, int32_t item, int32_t x, int
     const int32_t top = y + (width - height) / 2;
     OPEN_DISPS(play->state.gfxCtx);
     // A tile, not a block: LoadBlock stops at 4096 texels (RsItemPickup.c).
-    gDPLoadTextureTile(OVERLAY_DISP++, (u8*)sIcons[i].path, G_IM_FMT_RGBA, G_IM_SIZ_16b, RS_ITEM_ICON_W, RS_ITEM_ICON_H,
+    gDPLoadTextureTile(OVERLAY_DISP++, (u8*)icon, G_IM_FMT_RGBA, G_IM_SIZ_16b, RS_ITEM_ICON_W, RS_ITEM_ICON_H,
                        0, 0, RS_ITEM_ICON_W - 1, RS_ITEM_ICON_H - 1, 0, G_TX_NOMIRROR | G_TX_CLAMP,
                        G_TX_NOMIRROR | G_TX_CLAMP, G_TX_NOMASK, G_TX_NOMASK, G_TX_NOLOD, G_TX_NOLOD);
     gSPWideTextureRectangle(OVERLAY_DISP++, x << 2, top << 2, (x + width) << 2, (top + height) << 2, G_TX_RENDERTILE, 0,

@@ -22,7 +22,8 @@
 //
 // PAGE NUMBERS ON THIS COMMAND ARE 1-BASED, and every line that reports a page prints its number beside
 // its `id=`/`title=`. Since stage 8 the ring is 1 `quest_journal` "Quest Journal", 2 `items` "Items",
-// 3 `equipment` "Equipment", 4 `quest_status` "Quest Status" - so `menu page 3` is the Equipment page.
+// 3 `equipment` "Equipment", 4 `quest_status` "Quest Status", 5 `world_map`, 6 `gear` "Gear" -
+// so `menu page 3` is the Equipment page.
 // (Internally the ring is 0-based; that index is never printed.)
 //
 // `args[0]` is the subcommand:
