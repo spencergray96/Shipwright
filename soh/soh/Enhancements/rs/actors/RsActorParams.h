@@ -114,6 +114,14 @@ RS_STATIC_ASSERT(RS_ANIMPROP_PARAMS_GET_COPY(RS_ANIMPROP_PARAMS(0x7FFF)) == 0x7F
                      (uint16_t)RS_ANIMPROP_PARAMS(0x7FFF) == 0x7FFF,
                  "the top copy index survives a round trip, and bit 15 stays zero");
 
+// --- crop field (sturdy-bassoon#320) --------------------------------------------------------------
+//
+// The field's number in its list's `.crops` table: the whole word, for the flipbook's reasons above. Every row is
+// written by the grid tool's export (src/shared/crops.ts).
+
+#define RS_CROPFIELD_PARAMS(field) ((int16_t)((field) & 0x7FFF))
+#define RS_CROPFIELD_PARAMS_GET_FIELD(params) ((int32_t)((uint16_t)(params) & 0x7FFF))
+
 // --- quest item --------------------------------------------------------------------------------
 //
 // A quest item is fully described by the (quest, step) pair it sets - there is deliberately no

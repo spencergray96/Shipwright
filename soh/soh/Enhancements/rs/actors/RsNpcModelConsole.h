@@ -44,12 +44,25 @@
 //   blendtest       `op=blendtest result=ok on=0|1 t=<t>`: the pose-blend test (frame_interpolation.h)
 //   blendtest <seconds> <t>|off
 //                   holds every limb NPC between two poses <seconds> apart, every frame at blend t. The same line
+//   mtx             `op=mtx result=ok mtx=on|off|verify bodies= slots= unwritten= arena= room= derived= missing= verified=
+//                   bad=`: whether limb matrices are left out of the display-list arena (RsNpcModel.h, THE UNWRITTEN
+//                   MATRICES). bodies, slots: the limb NPCs the last tick drew on the palette route, and their matrices;
+//                   unwritten, arena: how many of the bodies had none written, and had them in the arena; room: the
+//                   matrices a tick may leave out. Then counted since the last mtx command that set something: derived,
+//                   the matrices the interpreter worked out (0 while every NPC is skinned); missing, loads that found no
+//                   pose, which draw nothing; under verify, how many it compared with a written one, and bad, how many
+//                   of those differed in any bit. MISSING AND BAD MUST STAY 0. Works with no scene
+//   mtx on|off|verify
+//                   sets it. The same line
+//   mtx room <slots>|default
+//                   a smaller room, to test what happens past it: the bodies that do not fit use the arena. The same line
 //
 // Refusals, each with rc 1:
 //   op=status result=error error=no_scene    no play state (title screen, file select); play's too
 //   op=blend result=error error=bad_value    a word other than on, off or default
 //   op=fade result=error error=bad_value     not a number from 0 to 5, nor default
 //   op=palette result=error error=bad_value  a word other than on or off
+//   op=mtx result=error error=bad_value      another word, or a room that is not a number from 1
 //   op=blendtest result=error error=bad_value  seconds not in (0, 10] or t not in [0, 1]
 //   op=play result=error error=bad_index     no NPC <idx>
 //   op=play result=error error=no_sequence   that NPC (or, for all, every one) has no sequence <name>

@@ -31,7 +31,6 @@
 // One side's tuning. Angles in degrees.
 struct RsLinkHandPose {
     float rot[3];    // the hand about the grip point, applied z, then y, then x
-    float offset[2]; // the grip point's nudge, in game units (x right, y down)
     float wrist[3];  // the forearm relative to the hand, applied z, then y, then x
     float elbow;     // the upper arm relative to the forearm, about the forearm's z
     float vturn;     // an extra turn about the screen's z, ramped in by the level gesture (the journal pose)
@@ -41,9 +40,7 @@ struct RsLinkHandPose {
 
 struct RsLinkHandsStatus {
     const char* set;       // the hand set drawn: adult, child, boxes (the #111 placeholder), or none
-    const char* grip;      // fist or open
     std::string variant;   // the arm pieces drawn, '+'-joined in table order (kokiri_tunic+silver_gauntlets), or none
-    bool upper;            // whether the upper arm is drawn
     float scale;           // model units to game units, for the set drawn
     int32_t dlists[2];     // display lists drawn last frame, per side
     int32_t verts[2];      // vertices those lists load, per side (what the extents are measured over)
@@ -51,13 +48,8 @@ struct RsLinkHandsStatus {
     int32_t slots;         // the skeleton's matrix slots (limbs with a display list), 0 if it did not load
     int32_t limbSlot[2][3]; // the matrix slot of each side's upper arm, forearm and hand
     int32_t loads;         // times the skeleton was fetched for a new age
-    RsLinkHandPose pose[2];
     float light[3];        // the light's direction, in the menu's view space (x right, y up, z toward you)
     int32_t ambient;
-    bool occlude;          // the scroll hides what of each hand is behind it (`menu hand occlude`)
-    float paper;           // the scroll's depth relative to the grip, game units (+ toward you hides more)
-    float reach;           // the upper arm's length, times its own (`menu hand reach`)
-    bool trim;             // the sleeve trims applied (`menu hand trim`)
     int32_t trimmed[2];    // vertices the trims moved on each side's lists this frame
     int32_t keyTick;       // the level gesture's tick the key tables were read at last frame (`menu hand keys`)
     bool keyUp;            // ...and its direction: the up table, or the down one (also at rest)

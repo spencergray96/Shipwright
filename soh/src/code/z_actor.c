@@ -171,6 +171,10 @@ void ActorShadow_Draw(Actor* actor, Lights* lights, PlayState* play, Gfx* dlist,
 }
 
 void ActorShadow_DrawCircle(Actor* actor, Lights* lights, PlayState* play) {
+    // SOH [sturdy-bassoon#363] A boat or a balloon has drawn it already, cast onto its own deck.
+    if (RsVehicleShadow_DrewFor(play, actor)) {
+        return;
+    }
     ActorShadow_Draw(actor, lights, play, gCircleShadowDL, NULL);
 }
 

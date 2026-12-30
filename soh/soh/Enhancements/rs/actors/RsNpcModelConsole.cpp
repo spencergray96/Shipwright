@@ -5,6 +5,7 @@
 #include <cstring>
 #include <string>
 
+#include <fast/MtxPalette.h>
 #include <fast/StaticMeshCache.h>
 
 #include <ship/debug/Console.h>
@@ -27,7 +28,7 @@ namespace {
 using ConsoleSink::Addf;
 
 #define RS_NPC_GRAMMAR                                                                                  \
-    "status | blend [on|off|default] | fade [<seconds>|default] | play <idx|all> <name> | palette [on|off] | "     "skin [off|all|on|<text>] | blendtest [<seconds> <t>|off]"
+    "status | blend [on|off|default] | fade [<seconds>|default] | play <idx|all> <name> | palette [on|off] | "     "skin [off|all|on|<text>] | blendtest [<seconds> <t>|off] | mtx [on|off|verify|room <slots>|room default]"
 
 const char* kUsage = "op=usage result=error usage=\"rsnpc " RS_NPC_GRAMMAR "\"";
 
@@ -131,6 +132,48 @@ int32_t Palette(const std::vector<std::string>& args, std::vector<std::string>& 
         return 1;
     }
     Addf(lines, "op=palette result=ok palette=%s", gRsNpcPalette ? "on" : "off");
+    return 0;
+}
+
+const char* MtxName() {
+    return gRsNpcMtx == RS_NPC_MTX_OFF ? "off" : gRsNpcMtx == RS_NPC_MTX_ON ? "on" : "verify";
+}
+
+// THE UNWRITTEN MATRICES (RsNpcModel.h, sturdy-bassoon#342). Setting anything zeroes the interpreter's counts.
+int32_t MtxCommand(const std::vector<std::string>& args, std::vector<std::string>& lines) {
+    if (args.size() == 3 && args[1] == "room") {
+        char* end = nullptr;
+        const long slots = args[2] == "default" ? 0 : strtol(args[2].c_str(), &end, 10);
+        if (end != nullptr && (end == args[2].c_str() || *end != '\0' || slots < 1)) {
+            Addf(lines, "op=mtx result=error error=bad_value");
+            return 1;
+        }
+        FrameInterpolation_SetPaletteRoom((uint32_t)slots);
+        Fast::gMtxRunStats = {};
+    } else if (args.size() == 2) {
+        if (args[1] == "on") {
+            gRsNpcMtx = RS_NPC_MTX_ON;
+        } else if (args[1] == "off") {
+            gRsNpcMtx = RS_NPC_MTX_OFF;
+        } else if (args[1] == "verify") {
+            gRsNpcMtx = RS_NPC_MTX_VERIFY;
+        } else {
+            Addf(lines, "op=mtx result=error error=bad_value");
+            return 1;
+        }
+        Fast::gMtxRunStats = {};
+    } else if (args.size() != 1) {
+        lines.push_back(kUsage);
+        return 1;
+    }
+    FrameInterpolationPaletteStats p;
+    FrameInterpolation_GetPaletteStats(&p);
+    const Fast::MtxRunStats& s = Fast::gMtxRunStats;
+    Addf(lines,
+         "op=mtx result=ok mtx=%s bodies=%u slots=%u unwritten=%u arena=%u room=%u derived=%llu missing=%llu "
+         "verified=%llu bad=%llu",
+         MtxName(), p.runs, p.slots, p.unwritten, p.runs - p.unwritten, p.room, (unsigned long long)s.derived,
+         (unsigned long long)s.missing, (unsigned long long)s.verified, (unsigned long long)s.bad);
     return 0;
 }
 
@@ -238,6 +281,9 @@ int32_t RsNpcModelConsole_Run(const std::vector<std::string>& args, std::vector<
     if (args[0] == "skin") {
         return SkinCommand(args, lines);
     }
+    if (args[0] == "mtx") {
+        return MtxCommand(args, lines);
+    }
     if (args[0] == "blendtest") {
         return BlendTest(args, lines);
     }
@@ -254,11 +300,13 @@ const ConsoleSink::Command rsNpcCommand(
     "blend overrides every limb NPC's (on: all blend, off: none does, default: each its own); fade sets the "
     "cross-fade between sequences; play starts one; palette picks how limb matrices reach frame interpolation "
     "(on: one item an NPC, off: one recorded matrix a slot); skin picks which limb lists are baked once and skinned "
-    "in the vertex stage (#335: all, the default; off; or the lists whose path holds <text>; needs palette on). Not "
+    "in the vertex stage (#335: all, the default; off; or the lists whose path holds <text>; needs palette on); mtx says "
+    "whether limb matrices are left out of the display-list arena (#342: on, the default; off writes them there; "
+    "verify checks each one worked out; room shrinks how many a tick may leave out). Not "
     "saved: a look, not a setting.",
-    { { "status|blend|fade|play|palette|skin|blendtest", Ship::ArgumentType::TEXT },
-      { "on|off|default|<seconds>|<idx|all>|<text>", Ship::ArgumentType::TEXT, true },
-      { "name|t", Ship::ArgumentType::TEXT, true } });
+    { { "status|blend|fade|play|palette|skin|blendtest|mtx", Ship::ArgumentType::TEXT },
+      { "on|off|default|verify|room|<seconds>|<idx|all>|<text>", Ship::ArgumentType::TEXT, true },
+      { "name|t|slots", Ship::ArgumentType::TEXT, true } });
 
 // The dev console's hint tree for the command (sturdy-bassoon#292).
 const ConsoleSink::Hints rsNpcHints("rsnpc", R"(
@@ -284,6 +332,13 @@ skin                    which limb NPCs are skinned on the GPU (#335; not saved)
 blendtest               the pose-blend test: on or off, and its blend (#335)
   <seconds> <t>         the poses that far apart, drawn at blend t (0..1)
   off                   back to normal
+mtx                     limb matrices left out of the arena, and its counts (#342; not saved)
+  on                    not written: worked out from the pose when one is read (default)
+  off                   every one written to the arena, the old way
+  verify                also written aside, and compared when one is read: bad= must stay 0
+  room                  how many matrices a tick may leave out, the rest go to the arena
+    <slots>             a smaller room, for a test
+    default             its own size
 )");
 
 } // namespace

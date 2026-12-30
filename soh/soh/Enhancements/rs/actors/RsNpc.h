@@ -2,6 +2,8 @@
 #define SOH_RS_NPC_ACTOR_H
 
 #include "z64actor.h"
+#include "RsSettle.h"
+#include "RsStandDown.h"
 
 struct RsNpc;
 
@@ -46,7 +48,10 @@ typedef struct RsNpc {
     /* */ int32_t ruleIndex; // the rule currently speaking; recomputed every idle frame
     /* */ const struct RsDialogueOption* giving; // the GIVE_ITEM or BUY_ITEM being handed over, or NULL
     /* */ int32_t openWait; // ticks left for a talk's first box to open (RS_TALK_OPEN_WAIT); 0 once it has
-    /* */ int32_t hasModel; // 1 while its RS model (RsNpcDef.rsModel) stands: the signpost is not drawn
+    /* */ Actor* model;     // its RS model (RsNpcDef.rsModel), NULL none or gone: the model's Destroy clears this
+    /* */ int32_t hasModel; // 1 while that model stands: the signpost is not drawn
+    /* */ RsSettle settle;  // its floor check, skipped while it stands still (RsSettle.h)
+    /* */ RsStandDown standDown; // what it leaves out while Link is far away (RsStandDown.h)
 } RsNpc;
 
 // An RS human's head centre over its feet, OoT units (#314): the Man's and the Cook's rest pose put the shoulders at 53,

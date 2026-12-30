@@ -8,6 +8,12 @@
 // (RsVehicleDeck_FromArchive) or, for a vehicle drawn from code, from its triangles (RsVehicleDeck_FromTris). The
 // settings are one set for every vehicle; `boat shadow` reads and switches them. The CVars keep their first names
 // (RsBoatDeckShadow...), from when the boats had it alone.
+//
+// EVERYONE ELSE ABOARD (sturdy-bassoon#363): an actor standing on a vehicle whose shadow is vanilla's circle
+// (ActorShadow_DrawCircle: an Rs_Npc, a pickup) gets the draped one too, at its own circle's size, whether or not Link
+// is aboard. The circle tilts by the collision's normal, which is worked out from whole-unit corners, so on a rocking
+// hull it snapped between tilts. The circle draws as before anywhere else, and wherever the vehicle did not draw
+// (RsVehicleShadow_DrewFor): the vehicle or the rider out of view, no deck archive, another `boat shadow` mode.
 
 #include "z64.h"
 
@@ -138,7 +144,7 @@ f32 RsVehicleDeck_ArchiveReach(const char* listPath);
 // A boat's mooring clears it, so a part fitted on the side (a cannon, a hook) does not reach into the bank.
 f32 RsVehicleDeck_ArchiveHalfWidth(const char* listPath);
 
-// A vehicle Link's shadow is drawn on, as its own Draw hands it over (last, after the vehicle: its own render state).
+// A vehicle shadows are drawn on, as its own Draw hands it over (last, after the vehicle: its own render state).
 typedef struct RsVehicleShadowSource {
     Actor* vehicle; // its matrix is Actor_Draw's (world.pos plus yOffset, shape.rot, scale 1)
     s32 bgId;       // its collision
@@ -150,8 +156,26 @@ typedef struct RsVehicleShadowSource {
 } RsVehicleShadowSource;
 #define RS_VEHICLE_SHADOW_KIND_BASKET (-1)
 
-// Link's shadow on this vehicle in RS_VEHICLE_SHADOW_DRAPED, when he is over it.
+// The shadows on this vehicle in RS_VEHICLE_SHADOW_DRAPED: Link's, when he is over it, and every other rider's.
 void RsVehicleShadow_Draw(PlayState* play, const RsVehicleShadowSource* src);
+
+// Riders but Link who can have a draped shadow at once, over every vehicle. Past it a rider keeps the circle.
+#define RS_VEHICLE_SHADOW_RIDERS 16
+// 1 when a vehicle has drawn this actor's shadow this tick, so its own circle must not draw. Vehicles draw first
+// (ACTORCAT_BG).
+s32 RsVehicleShadow_DrewFor(PlayState* play, const Actor* actor);
+
+// The riders' shadows over the last tick a vehicle drew, for `boat shadow`.
+typedef struct RsVehicleShadowRiderStats {
+    u32 frame; // state.frames then
+    s32 drawn;
+    s32 refused; // past RS_VEHICLE_SHADOW_RIDERS
+    s32 tris;
+    s32 us; // CPU time spent on them, looking for riders included
+    f32 radius; // the last one's, and its feet over the drawn deck
+    f32 feetOver;
+} RsVehicleShadowRiderStats;
+extern RsVehicleShadowRiderStats gRsVehicleShadowRiders;
 
 #ifdef __cplusplus
 }

@@ -17,7 +17,8 @@
 // for the skiff and the sloop).
 //
 // THE HELM. While Link stands on deck the stick moves Link, so steering is a toggle: A within
-// RS_BOAT_HELM_RANGE of the tiller (the post at the stern) takes the helm. PLAYER_STATE1_INPUT_DISABLED
+// RS_BOAT_HELM_RANGE of the tiller (the post at the stern) takes the helm,
+// unless a talker is nearer (RsSteer_WinsPress). PLAYER_STATE1_INPUT_DISABLED
 // then freezes Link's own input (RemoteBombchu's trick) and the boat reads the pad instead: the stick pushed
 // forward drives, by how far it is pushed (#262), pulled back reverses, and its left-right turns, so a diagonal
 // does both; B lets go. A does nothing at the helm, and its label is blank. The boat is ACTORCAT_BG, which
@@ -408,8 +409,8 @@ s32 RsBoat_SetHelm(RsBoat* boat, PlayState* play, s32 on);
 s32 RsBoat_LinkOnDeck(const RsBoat* boat, const Player* player);
 
 // 1 when A would take some boat's helm right now: Link on its deck, free to (RsSteer_LinkCanTake), and
-// within reach of its tiller (RS_BOAT_HELM_RANGE), or anywhere on its deck while locked on to it. Player
-// reads it for the A button's label.
+// within reach of its tiller (RS_BOAT_HELM_RANGE), or anywhere on its deck while locked on to it, with no
+// talker winning the press (RsSteer_WinsPress). Player reads it for the A button's label.
 s32 RsBoat_TillerInReach(PlayState* play);
 
 // 1 while Link holds some boat's helm. Player reads it to blank the A button's label: A does nothing there.
@@ -488,17 +489,20 @@ extern s32 gRsBoatSmoothFloat;
 // 2026-12-24). Link's body and feet follow it (RsBoat_ExactFloorY); the collision itself keeps the table.
 extern s32 gRsBoatSmoothRock;
 
-// `boat footing`: Link's place in the space of the hull as drawn, each tick he stands on a boat, lowest and highest.
+// `boat footing`: a rider's place (Link's, or the first live copy of `actorId`) in the space of the hull as drawn, each
+// tick he stands on a boat, lowest and highest.
 typedef enum RsBoatFootingAxis {
     RS_BOAT_FOOTING_X,
     RS_BOAT_FOOTING_Y,
     RS_BOAT_FOOTING_Z,
     RS_BOAT_FOOTING_TABLE_Y, // the height the engine's sine table would have stood him at
+    RS_BOAT_FOOTING_FLOOR_Y, // his floorHeight, which the circle shadow is drawn at
     RS_BOAT_FOOTING_AXES,
 } RsBoatFootingAxis;
 
 typedef struct RsBoatFooting {
     s32 on; // from the first `boat footing reset`
+    s16 actorId; // ACTOR_PLAYER, the default, for Link
     s32 ticks;
     f32 lo[RS_BOAT_FOOTING_AXES];
     f32 hi[RS_BOAT_FOOTING_AXES];

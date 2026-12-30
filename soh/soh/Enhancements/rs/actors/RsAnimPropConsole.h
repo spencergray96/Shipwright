@@ -18,7 +18,7 @@
 //                   copies: live Rs_AnimProp; ok/bad: found their lists or not; awake: inside the cull volume;
 //                   drawn: the last frame drew it, culled = copies - drawn; changes and draws: pose changes and
 //                   ticks drawn, summed over the copies since spawn or `reset`, so two reads a known clock apart
-//                   give pose changes a second; lists: the lists ArchiveProps holds for copies; baked..rejected:
+//                   give pose changes a second; lists: the lists ArchiveProps holds for copies (and crop fields, #320); baked..rejected:
 //                   the live copies' lists by the bake's state; instance: sizeof(RsAnimProp), copy_bytes:
 //                   sizeof(ArchivePropsAnimCopy), the two per-copy structs; tex_evict: texture-cache evictions
 //                   counted on frames a copy drew, streak: consecutive such frames with the camera still, and

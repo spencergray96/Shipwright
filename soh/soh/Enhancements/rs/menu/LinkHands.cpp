@@ -274,11 +274,11 @@ static const RsListVerts& ListVerts(const Gfx* list) {
         if (op == (uint8_t)G_MTX) {
             slot = (int8_t)SlotOf(g->words.w1);
         } else if (op == (uint8_t)G_VTX_OTR_HASH) {
-            const int32_t n = (int32_t)((g->words.w0 >> 12) & 0xFF);
-            const Vtx* v = HashVerts(g);
-            for (int32_t k = 0; v != nullptr && k < n; k++) {
+            const RsVtxLoad load = ReadVtxLoad(g);
+            for (int32_t k = 0; k < load.count; k++) {
+                const short* p = load.verts[k].v.ob;
                 out.slot.push_back(slot);
-                out.pos.push_back({ v[k].v.ob[0], v[k].v.ob[1], v[k].v.ob[2] });
+                out.pos.push_back({ p[0], p[1], p[2] });
             }
         }
         if (IsWide(op)) {
@@ -293,7 +293,6 @@ static const RsListVerts& ListVerts(const Gfx* list) {
 static RsLinkHandsStatus sStatus = [] {
     RsLinkHandsStatus s{};
     s.set = "none";
-    s.grip = kGripNames[kDefaultGrip];
     s.variant = "none";
     return s;
 }();
@@ -395,7 +394,7 @@ bool RsLinkHands_PushOccluderState(std::vector<Gfx>& dl, bool textured) {
 }
 
 // THE PER-TRIANGLE SPLIT (owner look 2, GREEN). A copy of a hand list, made each frame in frame memory, keeping only
-// the triangles of one pass: BACK keeps those whose centre is behind z 0 (screen space, after the paper knob's step
+// the triangles of one pass: BACK keeps those whose centre is behind z 0 (screen space, after the paper value's step
 // back), FRONT the rest. So the cut runs along the model's own edges - no depth-aliased staircase across a finger - and
 // is picked again from the pose every frame, so no table goes stale when the owner turns a hand. Link's hand lists draw
 // with G_TRI2 only (21 in the adult open hand); a TRI2 whose two halves fall on different sides becomes the one TRI1
@@ -415,9 +414,8 @@ static void ClassifyList(const Gfx* src, const MtxF* own, const SlotMf& mfForSlo
     float sc[64][3] = {};
     int8_t slot = -1;
     int32_t triIndex = 0;
-    auto classOf = [&](uint32_t w) {
-        const int32_t a = (int32_t)((w >> 16) & 0xFF) / 2 & 63, b = (int32_t)((w >> 8) & 0xFF) / 2 & 63,
-                      c = (int32_t)(w & 0xFF) / 2 & 63;
+    auto classOf = [&](uintptr_t w) {
+        const auto [a, b, c] = ReadTri(w);
         RsTriClass r;
         for (int32_t k = 0; k < 3; k++) {
             r.c[k] = (ob[a][k] + ob[b][k] + ob[c][k]) / 3.0f;
@@ -451,27 +449,27 @@ static void ClassifyList(const Gfx* src, const MtxF* own, const SlotMf& mfForSlo
         if (op == (uint8_t)G_MTX) {
             slot = (int8_t)SlotOf(g->words.w1);
         } else if (op == (uint8_t)G_VTX_OTR_HASH) {
-            const int32_t nv = (int32_t)((g->words.w0 >> 12) & 0xFF);
-            const int32_t v0 = (int32_t)((g->words.w0 >> 1) & 0x7F) - nv;
-            const Vtx* v = HashVerts(g);
+            const RsVtxLoad load = ReadVtxLoad(g);
             const MtxF* mf = mfForSlot(slot, own);
-            for (int32_t k = 0; v != nullptr && k < nv; k++) {
-                Vec3f p = { (float)v[k].v.ob[0], (float)v[k].v.ob[1], (float)v[k].v.ob[2] };
+            for (int32_t k = 0; k < load.count; k++) {
+                const short* v = load.verts[k].v.ob;
+                const int32_t at = load.Slot(k);
+                Vec3f p = { (float)v[0], (float)v[1], (float)v[2] };
                 Vec3f d;
                 SkinMatrix_Vec3fMtxFMultXYZ((MtxF*)mf, &p, &d);
-                z[(v0 + k) & 63] = d.z;
-                ob[(v0 + k) & 63][0] = p.x;
-                ob[(v0 + k) & 63][1] = p.y;
-                ob[(v0 + k) & 63][2] = p.z;
-                sc[(v0 + k) & 63][0] = d.x;
-                sc[(v0 + k) & 63][1] = d.y;
-                sc[(v0 + k) & 63][2] = d.z;
+                z[at] = d.z;
+                ob[at][0] = p.x;
+                ob[at][1] = p.y;
+                ob[at][2] = p.z;
+                sc[at][0] = d.x;
+                sc[at][1] = d.y;
+                sc[at][2] = d.z;
             }
         } else if (op == (uint8_t)G_TRI1) {
-            classOf((uint32_t)g->words.w0);
+            classOf(g->words.w0);
         } else if (op == (uint8_t)G_TRI2) {
-            classOf((uint32_t)g->words.w0);
-            classOf((uint32_t)g->words.w1);
+            classOf(g->words.w0);
+            classOf(g->words.w1);
         }
         if (IsWide(op)) {
             g++;
@@ -660,11 +658,11 @@ void RsLinkHands_Draw(PlayState* play, GraphicsContext* gfxCtx, std::vector<Gfx>
     };
 
     Matrix_Push();
-    // The paper knob moves the hand, not the paper: the scroll's depth is z 0 wherever it is drawn, so a hand set
+    // The paper value moves the hand, not the paper: the scroll's depth is z 0 wherever it is drawn, so a hand set
     // back by `paper` puts that much more of itself behind it. Always emitted, 0 or not.
     // The offset and paper for this tick of the level gesture, from the side's key tables.
     float key[4];
-    KeyAt(side, keyUp, keyTick, pose, key);
+    KeyAt(side, keyUp, keyTick, key);
     // ANCHOR MODE (look 9): a per-tick offset is in the hand's turned frame, so a step in it kinks the grip's
     // path on screen. Here the grip is pinned to a point in ITS ROLL'S frame, moved from a flat anchor to an upright
     // one on the turn's own eased curve; the hand's turn is still the swivel. Both points come from the key table's two
@@ -674,9 +672,9 @@ void RsLinkHands_Draw(PlayState* play, GraphicsContext* gfxCtx, std::vector<Gfx>
         float endKey[4];
         float derivedFlat[2];
         float derivedUp[2];
-        KeyAt(side, false, 0, pose, endKey);
+        KeyAt(side, false, 0, endKey);
         RollPointForOffset(endKey, frame.slideFlat, 0.0f, derivedFlat);
-        KeyAt(side, false, kKeyTicks - 1, pose, endKey);
+        KeyAt(side, false, kKeyTicks - 1, endKey);
         RollPointForOffset(endKey, frame.slideUpright, frame.swivelUpright, derivedUp);
         float flat[2];
         float up[2];
@@ -801,10 +799,7 @@ void RsLinkHands_Draw(PlayState* play, GraphicsContext* gfxCtx, std::vector<Gfx>
     Matrix_Pop();
 
     sStatus.set = hs.id;
-    sStatus.grip = kGripNames[grip];
-    sStatus.upper = Upper();
     sStatus.scale = scale;
-    sStatus.pose[side] = pose;
     sStatus.keyTick = keyTick;
     sStatus.keyUp = keyUp;
     for (int32_t i = 0; i < 4; i++) {
@@ -816,10 +811,6 @@ void RsLinkHands_Draw(PlayState* play, GraphicsContext* gfxCtx, std::vector<Gfx>
     sStatus.limbSlot[side][2] = slotHand;
     sStatus.loads = sSkelLoads;
     ReadLight(sStatus.light, &sStatus.ambient);
-    sStatus.occlude = Occlude();
-    sStatus.paper = paper;
-    sStatus.reach = reach;
-    sStatus.trim = PatchOn("trim");
     sStatus.trimmed[side] = 0;
     if (!loaded || slotHand < 0 || slotFore < 0 || slotUpper < 0) {
         sStatus.dlists[side] = 0;

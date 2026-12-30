@@ -12,6 +12,7 @@
 #include "RsActorParams.h"
 #include "RsActors.h"
 #include "RsItemArt.h"
+#include "RsSettle.h"
 #include "global.h"
 #include "objects/gameplay_keep/gameplay_keep.h"
 #include "soh/Enhancements/rs/quest/Quest.h"
@@ -387,8 +388,7 @@ void RsQuestItem_Update(Actor* thisx, PlayState* play) {
 
     // Gravity and floor checks run even while dormant, so an item that wakes is already resting on
     // the ground rather than dropping into place in front of the player.
-    Actor_MoveXZGravity(thisx);
-    Actor_UpdateBgCheckInfo(play, thisx, 5.0f, 20.0f, 0.0f, 0x1D);
+    RsSettle_FullCheck(play, thisx, 5.0f, 20.0f, 0.0f, 0x1D);
 
     if (this->actionFunc == RsQuestItem_Wait && this->awake == 1) {
         Collider_UpdateCylinder(thisx, &this->collider);

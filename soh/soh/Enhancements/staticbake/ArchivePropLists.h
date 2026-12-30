@@ -81,6 +81,11 @@
 // tick. ReleaseHeld unregisters every flip BEFORE it drops the lists they name, so the registry never holds a
 // freed pointer, and a command built before a release finds no handle and draws nothing.
 
+// CROP FIELDS (sturdy-bassoon#320): wheat Link can cut is drawn by an Rs_CropField, one a field, from `<path>.crops`
+// (generate_props.py, CROPS): `field <n> <check> <height>`, then a `tile <block> <id> <x> <y> <z>` line for each of
+// its tiles. Every tile and every block of tiles has three lists, `<dir>/copies/<id>/crop` and
+// `<dir>/crops/<n>_<block>`, each alone, with `.stub` and with `.still`. Held and released as the copies above are.
+
 // The two passes a room submits archive prop lists in: its opaque pass, and its translucent pass.
 #define ARCHIVE_PROPS_PASS_OPA 0
 #define ARCHIVE_PROPS_PASS_XLU 1
@@ -121,6 +126,30 @@ typedef enum ArchivePropsAnimMiss {
     ARCHIVE_PROPS_ANIM_NO_POSE,  // a pose's opaque list is missing or not a display list
 } ArchivePropsAnimMiss;
 
+// A crop field (CROP FIELDS above), its tiles in block order.
+typedef struct ArchivePropsCropLists {
+    Gfx* standing;
+    Gfx* stub;  // cut: the bottom of the stalks, still swaying a little
+    Gfx* still; // the same, with no sway
+} ArchivePropsCropLists;
+typedef struct ArchivePropsCropTile {
+    Vec3f pos;
+    ArchivePropsCropLists lists;
+} ArchivePropsCropTile;
+typedef struct ArchivePropsCropBlock {
+    s32 first; // its tiles are tiles[first .. first + count)
+    s32 count;
+    ArchivePropsCropLists lists;
+} ArchivePropsCropBlock;
+typedef struct ArchivePropsCropField {
+    s32 tileCount;
+    s32 blockCount;
+    f32 height; // a standing tile's
+    f32 radius; // from the middle of the field to the far edge of its farthest tile
+    const ArchivePropsCropTile* tiles;
+    const ArchivePropsCropBlock* blocks;
+} ArchivePropsCropField;
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -139,6 +168,11 @@ Gfx* const* ArchiveProps_RoomLists(PlayState* play, s32 roomNum, s32 pass, s32* 
 // saying why. Resolves on the first ask; later asks are a lookup.
 const ArchivePropsAnimCopy* ArchiveProps_AnimCopy(PlayState* play, s32 roomNum, s32 list, s32 copy, s32 check,
                                                   s32* miss);
+// From an Rs_CropField: field `field` of the room's declared list `list`, as ArchiveProps_AnimCopy gives a copy, with
+// its misses, but for NO_POSE: a list the archive lacks drops the whole table (NO_TABLE, and a log line). A field of
+// more than `maxTiles` is NO_LINE.
+const ArchivePropsCropField* ArchiveProps_CropField(PlayState* play, s32 roomNum, s32 list, s32 field, s32 check,
+                                                    s32 maxTiles, s32* miss);
 // Bumped whenever held lists are released (a new bake group, `staticbake reset`): a copy fetched under an
 // older generation is gone - freed - and its holder must fetch it again before reading it, drawn or not.
 u32 ArchiveProps_Generation(void);
@@ -170,6 +204,11 @@ namespace ArchiveProps {
 // many were offered (an empty or missing list is not). A list held from an earlier visit in the bake
 // group is offered again under the same key, which the bake reads as already held.
 uint32_t OfferRoom(s32 sceneNum, s32 roomNum);
+
+// Registers the textures `<path>.scroll` and `.scroll1` name, for a list an actor draws and holds itself
+// (RsBoatModel.cpp; an RS NPC's scrolling texture, sturdy-bassoon#352). Call it before the list is offered to
+// the bake or drawn. Idempotent; returns how many lines registered, 0 for a list with no scroll file.
+uint32_t RegisterListScrolls(const char* path);
 
 // The bake group was reset: drop every held list. They are resolved again when a room offers them.
 void ReleaseHeld();
