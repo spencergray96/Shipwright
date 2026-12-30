@@ -30,6 +30,10 @@ const RsGearDef kGear[] = {
 constexpr int32_t kCount = ARRAY_COUNT(kGear);
 static_assert(ITEM_GEAR_FIRST + kCount - 1 <= ITEM_GEAR_LAST, "widen ITEM_GEAR_LAST, gItemIcons and its extern");
 
+// A STAND-IN until sturdy-bassoon#366 settles how Link gets the Magic Shortbow (a chest, a shop, a quest): every save
+// has it from when it is loaded, on no button. To end it, delete this and its line in the OnLoadGame hook.
+constexpr int32_t kOnEverySave = ITEM_GEAR_FIRST + 0;
+
 bool sOwned[kCount] = {};
 
 // The icon's archive path, in an aligned row: the renderer takes an odd address for raw pixels (RsItemArt.h).
@@ -100,7 +104,12 @@ void RegisterGear() {
     SaveManager::Instance->AddInitFunction(InitFile);
     SaveManager::Instance->AddSaveFunction("rsGear", 1, SaveGear, true, SECTION_PARENT_NONE);
     SaveManager::Instance->AddLoadFunction("rsGear", 1, LoadGearV1);
-    GameInteractor::Instance->RegisterGameHook<GameInteractor::OnLoadGame>([](int32_t) { ClearButtons(-1); });
+    GameInteractor::Instance->RegisterGameHook<GameInteractor::OnLoadGame>([](int32_t) {
+        if (!RsGear_Owned(kOnEverySave)) {
+            RsGear_Give(kOnEverySave);
+        }
+        ClearButtons(-1);
+    });
     for (int32_t i = 0; i < kCount; i++) {
         std::snprintf(sIcons[i].path, sizeof(sIcons[i].path), "__OTR__rs/items/%s", kGear[i].token);
         sIconFound[i] =

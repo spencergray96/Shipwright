@@ -16,6 +16,16 @@
 //                            on that C button (C-left by default) of the age he is now, given first if it is not his.
 //                            What was there comes off; the Items page puts it back
 //   unequip <token>          off every button at both ages, still his
+//   icon                     `op=icon result=ok watch=on|off files=<n> watch_reloads=<n>`: the live item icons
+//                            (rs/items/RsItemIconsLive.h, #366), for ANY item with an RS icon, not only gear
+//   icon reload [token]      loads the live files now, all or one token's: a line each,
+//                            `icon token=<token> variant=inventory|ground result=ok`, or `result=error error=not_packed`
+//                            (mods/rs-items.o2r has no such icon), `unreadable`, `bad_size` or `bad_texture`; then
+//                            `op=icon_reload result=ok reloaded=<n> failed=<n>`. rc=1 when any failed, or with
+//                            `error=no_live_file` when there is none
+//   icon watch on|off        `op=icon_watch result=ok watch=on files=<n>`. On, a file written from then on is loaded within
+//                            a second, paused or not, and leaves the marker
+//                            `rs_gear event=icon_reload token=<token> variant=<v> result=ok`. Off at every start
 // rc=1 with `error=unknown_gear`, `error=bad_button`, `error=no_play` (equip, with no save loaded) or `error=usage`.
 int32_t RsGearConsole_Run(const std::vector<std::string>& args, std::vector<std::string>& lines);
 
