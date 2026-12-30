@@ -38,6 +38,7 @@
 #include <stdlib.h>
 #include <assert.h>
 #include "soh/Enhancements/rs/equipment/RsGear.h"
+#include "overlays/actors/ovl_En_Boom/z_en_boom.h"
 
 // Some player animations are played at this reduced speed, for reasons yet unclear.
 // This is called "adjusted" for now.
@@ -3260,7 +3261,9 @@ s32 func_808359FC(Player* this, PlayState* play) {
         s32 yaw = (this->focusActor != NULL) ? this->actor.shape.rot.y + 14000 : this->actor.shape.rot.y;
         EnBoom* boomerang =
             (EnBoom*)Actor_Spawn(&play->actorCtx, play, ACTOR_EN_BOOM, posX, this->actor.world.pos.y + 30.0f, posZ,
-                                 this->actor.focus.rot.x, yaw, 0, 0);
+                                 this->actor.focus.rot.x, yaw, 0,
+                                 // SOH [Fork] sturdy-bassoon#320: which one it is, settled as it leaves his hand
+                                 RsGear_HoldsBoomerang(this) ? EN_BOOM_GEAR : EN_BOOM_VANILLA);
 
         this->boomerangActor = &boomerang->actor;
 
@@ -3519,6 +3522,10 @@ void Player_UseItem(PlayState* play, Player* this, s32 item) {
                 }
             } else {
                 // Handle using the held item already in hand
+                if (itemAction == PLAYER_IA_BOOMERANG) {
+                    // SOH [Fork] sturdy-bassoon#320: one boomerang can follow the other here (RsGear_HoldsBoomerang)
+                    this->heldItemId = item;
+                }
                 sUseHeldItem = sHeldItemButtonIsHeldDown = true;
             }
         }

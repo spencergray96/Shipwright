@@ -129,6 +129,20 @@ s32 EnBoom_CarryState(PlayState* play, Actor* item) {
     return EN_BOOM_CARRY_FREE;
 }
 
+s32 EnBoom_GearIsOut(PlayState* play) {
+    Actor* a;
+
+    if (!(GET_PLAYER(play)->stateFlags1 & PLAYER_STATE1_BOOMERANG_THROWN)) {
+        return false;
+    }
+    for (a = play->actorCtx.actorLists[ACTORCAT_MISC].head; a != NULL; a = a->next) {
+        if (a->id == ACTOR_EN_BOOM && a->params == EN_BOOM_GEAR && a->update != NULL) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // The cylinder an item is touched by, or NULL for an actor that is no item, or one not to be fetched: collected already,
 // or a key item placed for a quest. Brought up to date here: an item no camera has reached has never updated, and its
 // cylinder would still stand at the scene's origin.
@@ -254,14 +268,15 @@ void EnBoom_Fly(EnBoom* this, PlayState* play) {
     Actor_MoveXZGravity(&this->actor);
     Actor_PlaySfx_Flagged(&this->actor, NA_SE_IT_BOOMERANG_FLY - SFX_FLAG);
 
-    // If the boomerang collides with a Skulltula token, set grabbed pointer to pick it up
-    // SOH [Fork] sturdy-bassoon#320: an EnItem00 is no longer something it collides with (EnBoom_FetchItems).
+    // If the boomerang collides with EnItem00 or a Skulltula token, set grabbed pointer to pick it up
     collided = this->collider.base.atFlags & AT_HIT;
     collided = !!(collided);
     if (collided) {
-        if (this->collider.base.at->id == ACTOR_EN_SI) {
+        if (((this->collider.base.at->id == ACTOR_EN_ITEM00) || (this->collider.base.at->id == ACTOR_EN_SI))) {
             this->grabbed = this->collider.base.at;
-            this->collider.base.at->flags |= ACTOR_FLAG_HOOKSHOT_ATTACHED;
+            if (this->collider.base.at->id == ACTOR_EN_SI) {
+                this->collider.base.at->flags |= ACTOR_FLAG_HOOKSHOT_ATTACHED;
+            }
         }
     }
 
@@ -277,10 +292,18 @@ void EnBoom_Fly(EnBoom* this, PlayState* play) {
             if (target != NULL) {
                 Math_Vec3f_Copy(&target->world.pos, &player->actor.world.pos);
 
-                // It's a Skulltula Token: just set flags so Link collides with it to collect it.
-                target->flags &= ~ACTOR_FLAG_HOOKSHOT_ATTACHED;
+                // If the grabbed actor is EnItem00 (HP/Key etc) set gravity and flags so it falls in front of Link.
+                // Otherwise if it's a Skulltula Token, just set flags so he collides with it to collect it.
+                if (target->id == ACTOR_EN_ITEM00) {
+                    target->gravity = -0.9f;
+                    target->bgCheckFlags &= ~0x03;
+                } else {
+                    target->flags &= ~ACTOR_FLAG_HOOKSHOT_ATTACHED;
+                }
             }
-            EnBoom_FetchItems(this, play, true);
+            if (this->actor.params == EN_BOOM_GEAR) { // SOH [Fork] sturdy-bassoon#320
+                EnBoom_FetchItems(this, play, true);
+            }
             // Set player flags and kill the boomerang beacause Link caught it.
             player->stateFlags1 &= ~PLAYER_STATE1_BOOMERANG_THROWN;
             player->boomerangQuickRecall = false;
@@ -322,7 +345,7 @@ void EnBoom_Fly(EnBoom* this, PlayState* play) {
         }
     }
 
-    if (this->actor.update != NULL) {
+    if (this->actor.params == EN_BOOM_GEAR && this->actor.update != NULL) { // SOH [Fork] sturdy-bassoon#320
         EnBoom_FetchItems(this, play, false);
     }
 

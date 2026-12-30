@@ -32,13 +32,12 @@ const char* ButtonOf(int32_t item) {
 }
 
 int32_t List(std::vector<std::string>& lines) {
-    const RsGearDef* held = gPlayState != nullptr && GET_PLAYER(gPlayState) != nullptr
-                                ? RsGear_HeldBy(GET_PLAYER(gPlayState))
-                                : nullptr;
+    Player* player = gPlayState != nullptr ? GET_PLAYER(gPlayState) : nullptr;
+    const RsGearDef* held = player != nullptr ? RsGear_HeldBy(player) : nullptr;
     for (int32_t i = 0; i < RsGear_Count(); i++) {
         const RsGearDef* def = RsGear_At(i);
         Addf(lines, "item token=%s id=%d owned=%d button=%s held=%d", def->token, def->item, RsGear_Owned(def->item),
-             ButtonOf(def->item), def == held);
+             ButtonOf(def->item), def == held || (def->behaviour == RS_GEAR_BOOMERANG && player != nullptr && RsGear_HoldsBoomerang(player)));
     }
     Addf(lines, "op=list result=ok items=%d arrows=%d quiver=%d", RsGear_Count(), AMMO(ITEM_BOW),
          CUR_CAPACITY(UPG_QUIVER));
@@ -107,12 +106,19 @@ equip               onto a C button at the age he is now, given first if need be
     cleft           C-left, the default
     cdown           C-down
     cright          C-right
+  gear_boomerang    brings back every item it touches
+    cleft           C-left, the default
+    cdown           C-down
+    cright          C-right
 unequip             off every button, still his
   magic_shortbow    the RS magic shortbow
+  gear_boomerang    the mod's boomerang
 give                his to keep
   magic_shortbow    the RS magic shortbow, with a quiver if he has none
+  gear_boomerang    the mod's boomerang
 take                no longer his
   magic_shortbow    the RS magic shortbow
+  gear_boomerang    the mod's boomerang
 )");
 
 } // namespace

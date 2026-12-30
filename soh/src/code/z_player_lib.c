@@ -9,6 +9,7 @@
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
 #include "soh/Enhancements/randomizer/draw.h"
+#include "soh/Enhancements/rs/equipment/RsGear.h"
 #include "soh/ResourceManagerHelpers.h"
 #include "soh/Enhancements/rs/actors/RsBoat.h"
 
@@ -1389,6 +1390,11 @@ s32 Player_OverrideLimbDrawGameplayDefault(PlayState* play, s32 limbIndex, Gfx**
                        (this->stateFlags1 & PLAYER_STATE1_BOOMERANG_THROWN)) {
                 dLists = &gPlayerLeftHandOpenDLs[gSaveContext.linkAge];
                 sLeftHandType = PLAYER_MODELTYPE_LH_OPEN;
+            } else if (LINK_IS_ADULT && (sLeftHandType == PLAYER_MODELTYPE_LH_BOOMERANG) &&
+                       RsGear_HoldsBoomerang(this)) {
+                // SOH [Fork] sturdy-bassoon#320: vanilla's has no model in the adult's hand, and the gear one is his too.
+                // Asked as he is drawn: going from one boomerang to the other changes no model group.
+                dLists = &gPlayerLeftHandBoomerangDLs[1];
             } else if ((this->leftHandType == PLAYER_MODELTYPE_LH_OPEN) && (this->actor.speedXZ > 2.0f) &&
                        !(this->stateFlags1 & PLAYER_STATE1_IN_WATER)) {
                 dLists = &gPlayerLeftHandClosedDLs[gSaveContext.linkAge];

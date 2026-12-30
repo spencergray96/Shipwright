@@ -200,7 +200,7 @@ void* gItemIcons[] = {
     // Start custom items
     gRocsFeatherTex,
     // ITEM_GEAR_FIRST to ITEM_GEAR_LAST: the stand-in where RsGear_DrawIcon has no icon
-    gItemIconBowTex, gItemIconBowTex, gItemIconBowTex, gItemIconBowTex,
+    gItemIconBowTex, gItemIconBoomerangTex, gItemIconBowTex, gItemIconBowTex,
     gItemIconBowTex, gItemIconBowTex, gItemIconBowTex, gItemIconBowTex,
     gItemIconBowTex, gItemIconBowTex, gItemIconBowTex, gItemIconBowTex,
     gItemIconBowTex, gItemIconBowTex, gItemIconBowTex, gItemIconBowTex,

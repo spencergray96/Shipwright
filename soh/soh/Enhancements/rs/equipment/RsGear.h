@@ -19,7 +19,8 @@
 
 // What a gear item is, to Player.
 typedef enum RsGearBehaviour {
-    RS_GEAR_BOW, // aims, nocks and looses as the vanilla bow does, plain arrows only
+    RS_GEAR_BOW,       // aims, nocks and looses as the vanilla bow does, plain arrows only
+    RS_GEAR_BOOMERANG, // thrown as the vanilla boomerang is, then flies its own way (z_en_boom.h, EN_BOOM_GEAR)
 } RsGearBehaviour;
 
 typedef struct RsGearDef {
@@ -52,7 +53,9 @@ int32_t RsGear_Equip(int32_t item, int32_t button);
 // The PLAYER_IA_ that Player holds it as; PLAYER_IA_NONE when it is no gear.
 int32_t RsGear_ItemAction(int32_t item);
 int32_t RsGear_IsBow(int32_t item);
-// The gear in this player's hand, or NULL.
+// Whether the boomerang in his hand is gear. Both kinds are held as PLAYER_IA_BOOMERANG, so the action cannot say.
+int32_t RsGear_HoldsBoomerang(Player* player);
+// The gear bow in this player's hand, or NULL.
 const RsGearDef* RsGear_HeldBy(Player* player);
 // Whether Link owns a gear bow, so arrows are of use to him whatever his age.
 int32_t RsGear_UsesArrows(void);
