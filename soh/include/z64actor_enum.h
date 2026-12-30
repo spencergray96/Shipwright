@@ -39,6 +39,7 @@ enum ActorIDExtra {
     /* 0x01E2 */ ACTOR_RS_TRIAL,       // Enhancements/rs/trials/RsTrial.cpp - a Barracuda Trial's manager (#289 crude cut); params unused
     /* 0x01E3 */ ACTOR_RS_DUNGEON_DOOR, // Enhancements/rs/dungeons/DungeonDoor.c - params = (locked, switch flag)
     /* 0x01E4 */ ACTOR_RS_DUNGEON_KEY,  // Enhancements/rs/dungeons/DungeonKey.c - params = collectible flag
+    /* 0x01E5 */ ACTOR_RS_CROPFIELD,   // Enhancements/rs/actors/RsCropField.c - a field of wheat to cut (#320 prototype); params = field
     // #endregion
     ACTOR_ID_EXTRA_MAX
 };

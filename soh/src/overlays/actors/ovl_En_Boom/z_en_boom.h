@@ -20,4 +20,23 @@ typedef struct EnBoom {
     /* 0x01F8 */ EnBoomActionFunc actionFunc;
 } EnBoom; // size = 0x01FC
 
+// #region SOH [Fork] What the boomerang fetches (sturdy-bassoon#320): every item it touches rides along, instead of the
+// first turning it back, and all of them are given to Link as he catches it. An item says who has it with its own
+// `child`: the boomerang, then Link. No list, and no pointer followed.
+typedef enum EnBoomCarry {
+    EN_BOOM_CARRY_FREE,
+    EN_BOOM_CARRY_HELD,  // on the boomerang: it puts the item where it is, and the item does nothing else
+    EN_BOOM_CARRY_GIVEN, // Link's: the item stays on him until its own pickup code has given it
+} EnBoomCarry;
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+// Asked by an item at the head of its update. An item whose boomerang went without being caught is free again.
+s32 EnBoom_CarryState(PlayState* play, Actor* item);
+#ifdef __cplusplus
+}
+#endif
+// #endregion
+
 #endif
