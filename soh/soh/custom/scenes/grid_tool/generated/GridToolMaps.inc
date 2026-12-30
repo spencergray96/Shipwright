@@ -4,4 +4,6 @@
 #include "../world_export_173/world_export_173_maps.inc" // world world_export_173 name world_export_173
 #include "../world_export_west_173_synthetic/world_export_west_173_synthetic_maps.inc" // project e1730000-0000-4000-8000-0000000000e1 name world_export_west_173_synthetic
 #include "../f5_cellar_173/f5_cellar_173_maps.inc" // project f1730000-0000-4000-8000-0000000000f5 name f5_cellar_173
+#include "../varrock_sewers/varrock_sewers_maps.inc" // project 5e3e2500-0000-4000-8000-0000000d0001 name varrock_sewers
+#include "../test_dungeon/test_dungeon_maps.inc" // project 5e3e2500-0000-4000-8000-0000000d0002 name test_dungeon
 // END GRID TOOL EXPORTS

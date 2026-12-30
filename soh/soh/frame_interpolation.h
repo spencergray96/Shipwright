@@ -22,11 +22,27 @@ const Fast::MtxPalette* FrameInterpolation_Palettes(size_t* count);
 // SOH [sturdy-bassoon#335] The tick's own palettes, for its last rendered frame, which draws the tick's matrices: each
 // at t = 1 under the matrix it was built under, sorted by dest. Ask only once the tick has stopped recording (a
 // palette recorded after the first ask would move the floats under it); valid until the next tick records. A skinned NPC
-// (libultraship StaticMeshCache.h) draws from them there; nothing else reads them.
+// (libultraship StaticMeshCache.h) draws from them there, and any matrix nobody wrote (FrameInterpolation_PaletteRoom)
+// is worked out from them.
 const Fast::MtxPalette* FrameInterpolation_TickPalettes(size_t* count);
 // Which set of poses a frame's palettes read, for the interpreter's mMtxPaletteSetId: one for the tick's interpolated
 // frames, another for its last frame (tickFrame), new every tick.
 uint64_t FrameInterpolation_PaletteSetId(bool tickFrame);
+// Whether the tick's palettes are there for its last frame's skinned NPCs: not at 20 fps, where nothing is recorded
+// and every NPC is interpreted.
+bool FrameInterpolation_TickRecorded(void);
+
+// SOH [sturdy-bassoon#342] The addresses FrameInterpolation_PaletteRoom hands out, for the interpreter's mMtxRuns.
+void FrameInterpolation_PaletteRoomRange(uintptr_t* begin, uintptr_t* end);
+struct FrameInterpolationPaletteStats {
+    uint32_t runs;      // palettes recorded by the last tick
+    uint32_t slots;     // their matrices
+    uint32_t unwritten; // of the runs, those with room of PaletteRoom's: nothing was written for them
+    uint32_t room;      // the matrices PaletteRoom can hand out in one tick
+};
+void FrameInterpolation_GetPaletteStats(FrameInterpolationPaletteStats* out);
+// A smaller room, to test what happens past it; 0 its own size. Session only.
+void FrameInterpolation_SetPaletteRoom(uint32_t slots);
 
 // #region SOH [sturdy-bassoon#254] The shadow probe, for `lights shadowinterp`. Between two 20 Hz ticks
 // the interpolated frames replace each matrix with a lerp of the two ticks' recordings; for each matrix
@@ -51,6 +67,35 @@ struct FrameInterpolationProbeTick {
 // Oldest first, at most `max`; returns the count.
 int FrameInterpolation_GetProbeRecord(FrameInterpolationProbeTick* out, int max);
 void FrameInterpolation_ClearProbeRecord(void);
+// #endregion
+
+// #region SOH [sturdy-bassoon#347] How a tick's recording is held (`agenttest firec`). Every launch holds it in flat
+// arrays that are reused from tick to tick, and works out once a tick which old op each new one pairs with. The other
+// two are for tests, and last for the session.
+enum FrameInterpolationRecordMode {
+    FRAME_INTERPOLATION_RECORD_TREE, // a tree of maps, built anew every tick: the control
+    FRAME_INTERPOLATION_RECORD_FLAT, // the arrays, the default
+    FRAME_INTERPOLATION_RECORD_BOTH, // draws from the arrays and compares every interpolated frame with the tree's
+};
+// From the next tick, whose own frames then draw as recorded, not blended. Also zeroes the counts below.
+void FrameInterpolation_SetRecordMode(FrameInterpolationRecordMode mode);
+
+struct FrameInterpolationRecordStats {
+    FrameInterpolationRecordMode mode; // as asked for: in force from the tick after
+    uint32_t ops;      // recorded by the last tick, opened children not counted
+    uint32_t children; // opened by it
+    size_t bytes;      // the arrays' memory: they keep the size of the largest tick so far
+    // The rest count from the last SetRecordMode. The pairing ones are the arrays', once a tick that drew an in-between
+    // frame and had a tick before it to pair with: 0 while the tree draws.
+    uint64_t childrenNew;  // children the tick before did not have: drawn as recorded, not blended
+    uint64_t childrenGone; // children only the tick before had
+    uint64_t opsUnpaired;  // ops of a paired child with nothing to pair with there: skipped
+    uint64_t verifyFrames; // interpolated frames compared
+    uint64_t verifyBad;    // of them, those that differed in any bit; must stay 0
+    uint64_t verifyMatrices;
+    uint64_t verifyPalettes;
+};
+void FrameInterpolation_GetRecordStats(FrameInterpolationRecordStats* out);
 // #endregion
 
 extern "C" {
@@ -96,6 +141,12 @@ void FrameInterpolation_RecordMatrixMtxFToMtx(MtxF* src, Mtx* dest);
 void FrameInterpolation_RecordMatrixToMtx(Mtx* dest, char* file, s32 line);
 
 void FrameInterpolation_RecordPalette(Mtx* dest, const f32* local, s32 slots); // sturdy-bassoon#331
+
+// sturdy-bassoon#342: addresses for a palette's `slots` matrices, good for this tick, in place of room in the display
+// list arena. Nothing has to be written there: record the palette with it as `dest`, and a matrix the display list
+// loads from it is worked out from the recorded poses, at any frame rate. The caller MUST record it, or the load finds
+// nothing. NULL when the tick has handed out all it has: allocate and write the matrices as usual.
+Mtx* FrameInterpolation_PaletteRoom(s32 slots);
 
 // sturdy-bassoon#335: THE POSE-BLEND TEST (`rsnpc blendtest`), so a pixel A/B can see the frames between two poses
 // hold still. With a shift (seconds, > 0), every limb NPC draws its sequence that much later on odd ticks, so two

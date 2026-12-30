@@ -8,6 +8,7 @@
 #include <stdio.h> // snprintf, for the agent-loop markers
 
 #include "RsItemPickup.h"
+#include "overlays/actors/ovl_En_Boom/z_en_boom.h"
 #include "RsActors.h"
 #include "global.h"
 #include "soh/Enhancements/rs/dialogue/NpcDialogueDef.h"
@@ -316,14 +317,31 @@ static void RsItemPickup_Float(RsItemPickup* this, PlayState* play) {
 void RsItemPickup_Update(Actor* thisx, PlayState* play) {
     RsItemPickup* this = (RsItemPickup*)thisx;
 
+    // A parent is Player, who has just taken a key item: Wait has yet to grant it. A float follows Link and never asks.
+    // The boomerang has it, or has just given it to Link (sturdy-bassoon#320): then the distance to him is none.
+    if (this->actionFunc == RsItemPickup_Wait && !this->key) {
+        const s32 carried = EnBoom_CarryState(play, thisx);
+        if (carried == EN_BOOM_CARRY_HELD) {
+            return;
+        }
+        if (carried == EN_BOOM_CARRY_GIVEN) {
+            thisx->world.pos = GET_PLAYER(play)->actor.world.pos;
+            thisx->xzDistToPlayer = thisx->yDistToPlayer = 0.0f;
+            RsItemPickup_Wait(this, play);
+            return;
+        }
+    }
+    if (this->actionFunc == RsItemPickup_Wait &&
+        RsStandDown_Check(&this->standDown, &this->settle, play, thisx, thisx->parent == NULL)) {
+        return;
+    }
     this->actionFunc(this, play);
     if (this->actionFunc == RsItemPickup_Float || this->actor.update == NULL) {
         return;
     }
-    Actor_MoveXZGravity(thisx);
-    Actor_UpdateBgCheckInfo(play, thisx, 5.0f, 20.0f, 0.0f, 0x1D);
+    RsSettle_MoveAndCheck(&this->settle, play, thisx, 5.0f, 20.0f, 0.0f, 0x1D);
     Collider_UpdateCylinder(thisx, &this->collider);
-    CollisionCheck_SetOC(play, &play->colChkCtx, &this->collider.base);
+    RsStandDown_SetOC(&this->standDown, play, &this->collider.base);
 }
 
 // --- drawing ----------------------------------------------------------------------------------------------------

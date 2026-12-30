@@ -3,6 +3,7 @@
 #include "RigidBake.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -19,6 +20,10 @@
 #include "soh/Enhancements/console/ConsoleSink.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/ShipInit.hpp"
+
+extern "C" {
+#include "variables.h"
+}
 
 using ConsoleSink::Addf;
 
@@ -77,6 +82,7 @@ struct Freeing {
 };
 
 bool sOn = true;
+bool sSmoothShade = true;
 uint64_t sFrame = 0;
 std::map<const Gfx*, ListState> sLists;
 // The lists a table slot may call (RigidBake_Hold): a sail's picture material (#339). The bake owns them.
@@ -168,8 +174,19 @@ const char* StateName(Fast::StaticBakeEntryState s) {
     }
 }
 
+// The sun and moon as Environment_Update aims them by the clock (z_kankyo.c, light1Dir and light2Dir), before the cast
+// to whole numbers and without the engine's sine table. A scene lit from fixed settings has other directions, and the
+// bake leaves a light that matches neither as it is.
+void SetFineLights() {
+    const float a = (float)(uint16_t)(gSaveContext.dayTime - 0x8000) * (float)(M_PI / 32768.0);
+    const float sun[3] = { -sinf(a) * 120.0f, cosf(a) * 120.0f, cosf(a) * 20.0f };
+    const float dirs[2][3] = { { sun[0], sun[1], sun[2] }, { -sun[0], -sun[1], -sun[2] } };
+    Fast::StaticBakeSetFineLights(dirs, 2);
+}
+
 void OnFrameRigidBake() {
     sFrame++;
+    SetFineLights();
     for (auto it = sFreeing.begin(); it != sFreeing.end();) {
         if (--it->framesLeft > 0) {
             ++it;
@@ -203,6 +220,14 @@ extern "C" s32 RigidBake_IsOn(void) {
 
 extern "C" void RigidBake_SetOn(s32 on) {
     sOn = on != 0;
+}
+
+extern "C" s32 RigidBake_SmoothShadeOn(void) {
+    return sSmoothShade ? 1 : 0;
+}
+
+extern "C" void RigidBake_SetSmoothShade(s32 on) {
+    sSmoothShade = on != 0;
 }
 
 extern "C" Gfx* RigidBake_List(Gfx* list, u32 length, const char* name, const char* detail, u8 segment,
@@ -245,6 +270,7 @@ extern "C" Gfx* RigidBake_List(Gfx* list, u32 length, const char* name, const ch
     }
     // Every draw: a scene change resets the bake's registry, and registering a key it holds is a lookup.
     Fast::StaticBakeRegister(b.list.data());
+    Fast::StaticBakeSetSmoothShade(b.list.data(), sSmoothShade);
     return b.list.data();
 }
 

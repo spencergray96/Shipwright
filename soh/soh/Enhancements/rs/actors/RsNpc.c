@@ -42,6 +42,7 @@
 #include <stdio.h> // snprintf, for the agent-loop markers
 
 #include "RsNpc.h"
+#include "RsNpcModel.h"
 #include "RsActorParams.h"
 #include "RsActors.h"
 #include "RsQuestItem.h"
@@ -49,6 +50,7 @@
 #include "global.h"
 #include "objects/gameplay_keep/gameplay_keep.h"
 #include "soh/ActorDB.h"
+#include "soh/ResourceManagerHelpers.h" // gLinkLookupVerify
 #include "soh/Enhancements/rs/dialogue/NpcDialogue.h"
 #include "soh/Enhancements/rs/dialogue/NpcDialogueDef.h"
 #include "soh/Enhancements/rs/interactions/Interaction.h"
@@ -168,16 +170,21 @@ void RsNpc_Init(Actor* thisx, PlayState* play) {
     {
         const RsNpcDef* def = RsNpc_GetDef(this->npcId);
         if (def != NULL && def->rsModel > 0) {
-            Actor_SpawnAsChild(&play->actorCtx, thisx, play, (s16)ActorDB_RetrieveId("Rs_NpcModel"), thisx->world.pos.x,
-                               thisx->world.pos.y, thisx->world.pos.z, 0, thisx->shape.rot.y, 1, (s16)def->rsModel);
+            this->model = Actor_SpawnAsChild(&play->actorCtx, thisx, play, (s16)ActorDB_RetrieveId("Rs_NpcModel"),
+                                             thisx->world.pos.x, thisx->world.pos.y, thisx->world.pos.z, 0,
+                                             thisx->shape.rot.y, 1, (s16)def->rsModel);
+            if (this->model != NULL) {
+                ((RsNpcModel*)this->model)->heldBy = &this->model;
+            }
         }
     }
 
     this->actionFunc = RsNpc_Wait;
 }
 
-// Its model, found afresh each time rather than kept: Actor_Delete does not clear a parent's pointer to a deleted child.
-static Actor* RsNpc_Model(RsNpc* this, PlayState* play) {
+// Its model by searching every prop in the scene, which is what the held pointer saves. For `tickup model 0` and for
+// verify.
+static Actor* RsNpc_FindModel(RsNpc* this, PlayState* play) {
     const s16 id = (s16)ActorDB_RetrieveId("Rs_NpcModel");
     Actor* actor = play->actorCtx.actorLists[ACTORCAT_PROP].head;
 
@@ -187,6 +194,26 @@ static Actor* RsNpc_Model(RsNpc* this, PlayState* play) {
         }
     }
     return NULL;
+}
+
+// Its model, or NULL when it has none. The two actors point at each other: this->model here, and in the model, heldBy,
+// the address of that field. Whichever is destroyed first clears the other's before its memory is freed, so neither is
+// left pointing at a freed actor or at a new one in its place. (The engine's own parent and child pointers are not
+// cleared.) That rests on both Destroys running: a ShouldActorDestroy hook that refused one of these two would leave a
+// pointer to freed memory. A killed model is freed when the actor loop next reaches it, and has no `update` until then.
+static Actor* RsNpc_Model(RsNpc* this, PlayState* play) {
+    Actor* model = this->model != NULL && this->model->update != NULL ? this->model : NULL;
+
+    if (!gRsNpcHoldModel) {
+        return RsNpc_FindModel(this, play);
+    }
+    gRsNpcHeldStats.modelHits++;
+    if (gLinkLookupVerify) {
+        Actor* found = RsNpc_FindModel(this, play);
+        gRsNpcHeldStats.modelStale += found != model;
+        return found;
+    }
+    return model;
 }
 
 // The z-target point over the feet (RsNpcDef.focusHeight).
@@ -203,11 +230,12 @@ void RsNpc_Destroy(Actor* thisx, PlayState* play) {
     RsNpc* this = (RsNpc*)thisx;
 
     RsSpeaker_ActorGone(play, thisx); /* never leave Player or the camera on a freed speaker (#281) */
-    {
-        Actor* model = RsNpc_Model(this, play); /* THE MODEL goes with it */
-        if (model != NULL) {
-            Actor_Kill(model);
+    if (this->model != NULL) { /* THE MODEL goes with it, unless it is already on its way */
+        ((RsNpcModel*)this->model)->heldBy = NULL;
+        if (this->model->update != NULL) {
+            Actor_Kill(this->model);
         }
+        this->model = NULL;
     }
     Collider_DestroyCylinder(play, &this->collider);
 }
@@ -604,11 +632,16 @@ static void RsNpc_Resume(RsNpc* this, PlayState* play) {
 
 void RsNpc_Update(Actor* thisx, PlayState* play) {
     RsNpc* this = (RsNpc*)thisx;
+    // Not in a conversation, nor owing one: Player sets the flag when he takes the talk offer, and Wait has yet to
+    // answer it. Link can be far away by then, if something teleported him on that tick.
+    const s32 idle = this->actionFunc == RsNpc_Wait && !(thisx->flags & ACTOR_FLAG_TALK);
 
+    if (RsStandDown_Check(&this->standDown, &this->settle, play, thisx, idle)) {
+        return;
+    }
     this->actionFunc(this, play);
 
-    Actor_MoveXZGravity(thisx);
-    Actor_UpdateBgCheckInfo(play, thisx, 5.0f, 40.0f, 0.0f, 0x1D);
+    RsSettle_MoveAndCheck(&this->settle, play, thisx, 5.0f, 40.0f, 0.0f, 0x1D);
 
     Actor_SetFocus(thisx, RsNpc_FocusHeight(this));
     {
@@ -620,7 +653,7 @@ void RsNpc_Update(Actor* thisx, PlayState* play) {
         }
     }
     Collider_UpdateCylinder(thisx, &this->collider);
-    CollisionCheck_SetOC(play, &play->colChkCtx, &this->collider.base);
+    RsStandDown_SetOC(&this->standDown, play, &this->collider.base);
 }
 
 void RsNpc_Draw(Actor* thisx, PlayState* play) {

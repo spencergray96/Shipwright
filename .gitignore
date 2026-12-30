@@ -474,3 +474,9 @@ soh/properties.h
 # reserved SCENE_LOCAL_FIXTURE_n slots. GridToolSceneRegistry.cpp includes the manifests only if present.
 soh/soh/custom/scenes/grid_tool/local-*/
 soh/soh/custom/scenes/grid_tool/generated/LocalFixture*.inc
+
+# RS music is rendered on each machine into mods/rs-music.o2r (sturdy-bassoon#358). The importer writes here only with
+# its development switch for wiki recordings on, and those are never committed.
+/soh/assets/custom/custom/music/rs/
+/soh/assets/custom/custom/fonts/rs/
+/soh/assets/custom/custom/samples/rs/

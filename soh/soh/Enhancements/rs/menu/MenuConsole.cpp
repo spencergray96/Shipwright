@@ -1218,7 +1218,8 @@ int32_t Song(std::vector<std::string>& lines) {
 // A second line, `op=equips section=player`, is Link in the world (#123): the live Player's sword item,
 // shield, tunic and boots, the model group and hand/sheath types Player_SetModelGroup derived from them,
 // the save's age, and `syncs=` - how many times the scroll's close has handed the save to the Player.
-// The save line changing while this one does not is exactly the #123 bug.
+// The save line changing while this one does not is exactly the #123 bug. `held=` (a PLAYER_IA_), `first_person=` and
+// `nocked=` (an ARROW_ type, -1 for none) are the bow's readout (#353).
 int32_t Equips(std::vector<std::string>& lines) {
     const RsMenuEquipState e = RsMenu_EquipState();
     Addf(lines,
@@ -1229,9 +1230,10 @@ int32_t Equips(std::vector<std::string>& lines) {
          e.swordless ? 1 : 0, e.inf29, e.swordHealth, e.bgsFlag, e.dpadEquips ? 1 : 0, e.equipsDone);
     Addf(lines,
          "op=equips section=player valid=%d sword=%d shield=%d tunic=%d boots=%d model_group=%d anim_type=%d "
-         "left_hand=%d right_hand=%d sheath=%d age=%d syncs=%d",
+         "left_hand=%d right_hand=%d sheath=%d age=%d syncs=%d held=%d first_person=%d nocked=%d",
          e.player ? 1 : 0, e.playerSword, e.playerShield, e.playerTunic, e.playerBoots, e.modelGroup,
-         e.modelAnimType, e.leftHandType, e.rightHandType, e.sheathType, e.linkAge, e.playerSyncs);
+         e.modelAnimType, e.leftHandType, e.rightHandType, e.sheathType, e.linkAge, e.playerSyncs,
+         e.heldAction, e.firstPerson, e.nockedArrow);
     return 0;
 }
 
@@ -1302,9 +1304,9 @@ const char* kUsage = "usage: menu open | close [now] | page <n> | primary [custo
                      "pan <dx> <dy>|paneasing default|off|<speed> <ramp_ms> <coast_ms>|trace on|off|dump [path]] | "
                      "focus [in|out|loop|hold <in|out> <tick>|stop] | "
                      "hand [set link|boxes|grip fist|open|upper on|off|twosided on|off|sleevecap <depth>|off|default|mesh <l|r> <upper|fore|hand>|scale adult|child <s>|"
-                     "rot|wrist <l|r|both> <x> <y> <z>|offset <l|r|both> <dx> <dy>|elbow|vturn <l|r|both> <deg>|"
-                     "light <x> <y> <z> [ambient]|occlude on|off|cut tris|pixel|mixed|paper <z>|reach [l|r|both] <k>|turnbend <l|r|both> <deg>|key <l|r|both> <tick> <dx> <dy> [down|up]|keypaper <l|r|both> <tick> <z> [down|up]|"
-                     "keyroll <l|r|both> <tick> <r> [down|up]|nudge <l|r|both> <tick> <dx> <dy> [down|up]|keys|roll <r>|thumb front|split|fingers back|split|skip <n>|tris <l|r> [full]|tri <l|r> <i> front|back|fingers|auto|default [from to]|parts region|tris|overlaypaper <z>|platedepth on|off|platecuff <u>|gem fixed|lit|web on|off|age adult|child|save|strength none|bracelet|silver|golden|save|cutalpha <a>|scrollfilter point|bilinear|rollinset <u>|"
+                     "rot|wrist <l|r|both> <x> <y> <z>|elbow|vturn <l|r|both> <deg>|"
+                     "light <x> <y> <z> [ambient]|occlude on|off|cut tris|pixel|mixed|reach [l|r|both] <k>|turnbend <l|r|both> <deg>|key <l|r|both> <tick> <dx> <dy> [down|up]|keypaper <l|r|both> <tick> <z> [down|up]|"
+                     "keyroll <l|r|both> <tick> <r> [down|up]|nudge <l|r|both> <tick> <dx> <dy> [down|up]|keys|roll <r>|thumb front|split|fingers back|split|skip <n>|tris <l|r> [full]|tri <l|r> <i> front|back|fingers|auto|default [from to]|parts region|tris|overlaypaper <z>|platedepth on|off|platecuff <u>|patch <web|trim|sleevecap|gem> on|off|gem fixed|lit|web on|off|age adult|child|save|strength none|bracelet|silver|golden|save|cutalpha <a>|scrollfilter point|bilinear|rollinset <u>|"
                      "mode <l|r|both> anchor|keys|anchor <l|r|both> flat|upright <along> <in>|curve <k>|rigid on|off|derive|"
                      "knuckle <l|r|both> auto|front|back|overlap <u>|girth <k>|forereach [l|r|both] <k>|heel <y>|off|armback <u>|"
                      "trim on|off|reset] | dump";
@@ -1420,7 +1422,7 @@ const ConsoleSink::Command menuCommand(
     "walls image|lines|zoomed|wallwidth <tiles>|floor <px>|snap on|off|default|arrow vanilla|custom|zoom in|out|"
     "pan <dx> <dy>|paneasing default|off|<speed> <ramp_ms> <coast_ms>|trace on|off|dump [path]] | "
     "focus [in|out|loop|hold <in|out> <tick>|stop] | "
-    "hand [set|grip|upper|scale|rot|wrist|offset|elbow|vturn|light|occlude|cut|paper|reach|turnbend|key|keypaper|keyroll|nudge|keys|roll|thumb|fingers|skip|tris|tri|mesh|sleevecap|parts|overlaypaper|platedepth|platecuff|gem|web|age|strength|cutalpha|scrollfilter|rollinset|mode|anchor|knuckle|overlap|girth|forereach|heel|armback|trim|reset] | dump. "
+    "hand [set|grip|upper|scale|rot|wrist|elbow|vturn|light|occlude|cut|reach|turnbend|key|keypaper|keyroll|nudge|keys|roll|thumb|fingers|skip|tris|tri|mesh|sleevecap|parts|overlaypaper|platedepth|platecuff|patch|gem|web|age|strength|cutalpha|scrollfilter|rollinset|mode|anchor|knuckle|overlap|girth|forereach|heel|armback|trim|reset] | dump. "
     "The scroll opens on START when primary is custom (N64 L is the minimap's) "
     "and hard-freezes the world; primary decides which menu START opens, and is a subcommand because "
     "there is no console `set`. sweep rolls the scroll one page the way a shoulder press does, and "
@@ -1594,7 +1596,6 @@ hand                          the scroll's hands, Link's own arms (#299; saved)
     child <s>                 child Link's (default 0.09)
   rot <l|r|both> <x> <y> <z>  the hand's angles about its grip, degrees
   wrist <l|r|both> <x> <y> <z>  the forearm's angles at the wrist, degrees
-  offset <l|r|both> <dx> <dy> the grip point where no key entry is set (default l 0 25, r -6 25)
   elbow <l|r|both> <deg>      bend the upper arm at the elbow
   vturn <l|r|both> <deg>      an extra turn in the journal's upright pose
   turnbend <l|r|both> <deg>   a wrist bend mid-turn (default l 0, r 0); 0 is off
@@ -1656,7 +1657,7 @@ hand                          the scroll's hands, Link's own arms (#299; saved)
     upright <along> <in>      the upright scroll's grip
     curve <k>                 shape the path, the turn's blend to the power k (default 1)
     rigid on|off              turn with the roll exactly instead of the swivel
-    derive                    back to the points derived from the key table's ends
+    derive                    back to the points derived from the key table's ends (young Link's flat: his own default)
   knuckle <l|r|both>          the brown face between the index finger and the palm
     auto                      cut like the rest
     front                     always in front, with the thumb
@@ -1676,7 +1677,6 @@ hand                          the scroll's hands, Link's own arms (#299; saved)
     mixed                     whole triangles in front of the rolls, the rest per pixel (default)
     tris                      along its triangles, at the flat plane
     pixel                     per pixel, by depth
-  paper <z>                   the scroll's depth against the grip where no key entry is set (default 8)
   trim                        the sleeve's flared vertex pulled in
     on                        trimmed (default)
     off                       the game's own sleeve

@@ -233,6 +233,9 @@ struct RsMenuEquipState {
     int32_t modelGroup, modelAnimType, leftHandType, rightHandType, sheathType;
     int32_t linkAge; // gSaveContext.linkAge: 0 adult, 1 child
     int32_t playerSyncs; // times the scroll's close has run Player_SetEquipmentData this session
+    // What is in his hands (#353), -1 with no Player. `heldAction` is heldItemAction, a PLAYER_IA_; `firstPerson` is
+    // PLAYER_STATE1_FIRST_PERSON; `nockedArrow` is the held arrow's ARROW_ type, -1 with none on the string.
+    int32_t heldAction, firstPerson, nockedArrow;
 };
 RsMenuEquipState RsMenu_EquipState();
 

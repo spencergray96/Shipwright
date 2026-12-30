@@ -43,7 +43,16 @@
  *        colchk_ac=<peak>/<max> colchk_oc=<peak>/<max> colchk_rej=<at>/<ac>/<oc>
  *        dynapoly=<peak>/<max> dynapoly_rej=<n> fog=<near>/<far> wfog=<start>/<end>|off cap=<n>
  *        scene=0x<hex> frame=<n> ... frame_max_ms=<f> frame_late=<n> frame_gaps=<n> fi_ms=<f>
- *                                        (frame_*: the longest gap between two rendered frames over
+ *        tickf_ms=<f> ... tick3_ms=<f> rb_nr=<n> rb_late=0|1 tickup=<dddddd> tu_fill=<n> tu_sweep=<n> tu_hookpass=<n>
+ *        settle=<0-2> settle_skip=<n> settle_full=<n> standdown=0|1 sd_stood=<n> sd_offlist=<n>
+ *        firec=<0-2> fr_ops=<n> fr_ch=<n>
+ *        npcmtx=<0-2> npc_bodies=<n>
+ *                                        (the frame account, appended: the tick-carrying frame against
+ *                                        the rest, the ImGui layer, EndFrame, the limiter, Present, the
+ *                                        depth readback, GPU time, then the late readback's not-ready
+ *                                        count and switch; one line each in EmitPerf and in
+ *                                        AGENT_TEST_LOOP.md's perf field table)
+ *                                        (frame_*: the longest gap between two frame attempts over
  *                                        the interval, and how many of frame_gaps ran past 1.2x the
  *                                        cap's frame - AgentTest_NoteFrameEnd, sturdy-bassoon#253;
  *                                        fi_ms: mean wall time a rendered frame spent in
@@ -216,7 +225,8 @@
  *   staticbake <line>                    one line of StaticBakeConsole_Run output per marker, from
  *                                        `agenttest staticbake [status|on|off|rebake|reset|link <a> <b>|
  *                                        sort on|off|props|scroll ...|clock ...|texclear|wind ...|xlu on|off|
- *                                        wobble ...]`: `op=<sub> result=ok active=<0|1> setting=<0|1>
+ *                                        wobble ...|rigid [on|off]|shade [on|off]]`:
+ *                                        `op=<sub> result=ok active=<0|1> setting=<0|1>
  *                                        registered=<n> baked=<n> rejected=<n> supported=<0|1> sort=<0|1>
  *                                        group=<0x..|none> scenes=<n> links=<n> scrolls=<n> wind_amp=<f>
  *                                        props_xlu=<0|1> wobble_strength=<f>` (group, scenes, links: the bake
@@ -321,6 +331,15 @@
  *   rs_animprop <line>                   one line of RsAnimPropConsole_Run output per marker, from
  *                                        `agenttest animprop ...` - `copy idx=...` or `op=...`, never
  *                                        `event=...`
+ *   rs_cropfield event=spawn field= state= tiles= blocks= x= y= z=
+ *   rs_cropfield event=cut field= by=<blade|round|both|boomerang|console> count= tiles=<t,..> left= rolls= drops= items=<item00 id,..|->
+ *                                        wheat Link can cut (sturdy-bassoon#320): each field once it spawns, and
+ *                                        each cut, with what dropped. Gameplay markers
+ *   rs_boomerang event=fetch item=<params, low byte> x= z=
+ *   rs_boomerang event=home items=<n>
+ *                                        an item the boomerang picked up on its way, and how many it gave Link as
+ *                                        he caught it (sturdy-bassoon#320). Gameplay markers
+ *   rs_cropfield <line>                  one line of RsCropFieldConsole_Run output per marker, never `event=...`
  *   rs_boat event=<spawn|helm_on|helm_off|blocked> x= y= z= yaw= speed= helm= blocked= surface=
  *                                        the sailing prototype's boat (sturdy-bassoon#256): spawned, the helm
  *                                        taken or let go, a move refused at the shore or a wall. Gameplay
@@ -590,6 +609,61 @@
  *                                          returns rc=1 when n=0. Ends an encounter the loop cannot fight
  *                                          (sturdy-bassoon#90 P5): Destroy runs on the next Actor_UpdateAll,
  *                                          as after a death, so a mini-boss's music release fires
+ *   agenttest lateread [on|off|status|trace <ticks>]
+ *                                          the late depth readback (Fast::gLateDepthReadback; on by default
+ *                                          in every launch): the sun's lens flare and the glow lights read
+ *                                          depth a tick late instead of waiting for the GPU. off/on switch
+ *                                          it for this session only, for an A/B; DX11 only, the other
+ *                                          backends always read synchronously. Emits "lateread on|off";
+ *                                          trace: one "lateread trace" line a tick
+ *   agenttest tickup [on|off|status]|[memo|cosm|hooks|dlist|npc|model|verify <0|1>]...
+ *                                          the six per-tick jobs skipped while nothing has changed (on by
+ *                                          default in every launch): Link's by-name lookups, the cosmetics
+ *                                          sweep, the queued-hook cleanup, every other display list drawn by
+ *                                          name, an RS NPC's archive lookups, a quest-giver's search for its
+ *                                          model. Session only. verify 1 looks every remembered answer up
+ *                                          afresh and counts the ones that differ. Emits "tickup memo= cosm=
+ *                                          hooks= verify= hits= fills= clears= stale= entries= buckets=
+ *                                          sweeps= hook_passes= hook_left= dlist= npc= model= npc_hits=
+ *                                          npc_fills= npc_stale= model_hits= model_stale=", counts since
+ *                                          launch (hits= to buckets= are memo's and dlist's together); every
+ *                                          stale= must stay 0
+ *   agenttest settle [status]|off|on [refresh]|verify [refresh]
+ *                                          the settled floor check (RsSettle.h; on by default in every launch):
+ *                                          an Rs_Npc or Rs_ItemPickup standing still skips its move and floor
+ *                                          check, but for one full check every refresh ticks (20). Session
+ *                                          only; off/on/verify zero the counts. verify runs the check anyway
+ *                                          and counts the ones that changed the actor. Emits "settle mode=
+ *                                          refresh= skips= full= wake_moved= wake_pushed= wake_dyna=
+ *                                          wake_resumed= wake_refresh= mismatches=": skips= and full= over the
+ *                                          tick just run, the rest since the last switch; mismatches= must stay 0
+ *   agenttest standdown [status]|off|on [<collider> <update> <band>]
+ *                                          the far-actor stand-down (RsStandDown.h; on by default in every
+ *                                          launch): past <collider> units from Link (1000) an Rs_Npc or
+ *                                          Rs_ItemPickup keeps its collider off the OC list, past <update>
+ *                                          (1200) an idle, still one skips its update, and a gate opens again
+ *                                          <band> units (100) nearer than it closed. Session only; off/on zero
+ *                                          the counts, and a bare on restores the distances. `settle off` and
+ *                                          `verify` do not reach a stood-down actor: switch this off too. Emits "standdown mode= collider= update= band= updates=
+ *                                          stood= offlist= closes= opens= downs= wake_near= wake_moved=
+ *                                          kept_busy=": the first three counts over the tick just run, the
+ *                                          rest since the last switch
+ *   agenttest firec [status]|off|on|verify
+ *                                          how a tick's matrix operations are recorded for the in-between
+ *                                          frames (frame_interpolation.h): on, the default in every launch,
+ *                                          in flat arrays; off, in a tree of maps, the control; verify, in both,
+ *                                          comparing every in-between frame. From the next tick, session
+ *                                          only; a switch zeroes the counts. Emits "firec mode= ops= children=
+ *                                          kb= new= gone= unpaired= verify_frames= verify_mtx= verify_pal=
+ *                                          bad=": ops= and children= are the last tick's, kb= what the arrays
+ *                                          hold, new= and gone= the children only one of two ticks had; bad=
+ *                                          must stay 0
+ *   agenttest benchcheck <actor>           every live copy of an actor (ActorDB name): emits "benchcheck
+ *                                          actor= n= grounded= on_dyna= ymin= ymax= poshash=", poshash= a hash
+ *                                          of every position's bits, newest copy first
+ *   agenttest benchnudge <actor> <dx> <dy> <dz> [vy]
+ *                                          moves every live copy and adds vy to its upward speed, as a
+ *                                          teleport or a throw; emits "benchnudge n=", rc=1 when n=0
  *   agenttest music [status|where|zones|scenes|bags|firstvisit|players|on|off|dwell <s>|fadeout <s>|
  *                    fadein <s>|baseline|tracks|testplay <track> <placeholder> [fade_in_s]|teststop [s]|
  *                    combat [status|add <actor>|remove <actor>|clear|policy opt_in|vanilla]]
@@ -623,6 +697,7 @@
  *                                          the RS sprite debug draw (sturdy-bassoon#297): one
  *                                          `rs_sprite op=...` marker a line, as RsSpritesConsole.h lists
  *   agenttest minimap [status]|icons|mode north|rotate|radius <tiles>|default|filter bilerp|point|snap on|off
+ *                     |walls image|lines|wallwidth|diagwidth|diagstrength <n>|default|walledge crisp|soft (#364)
  *                                          the round HUD minimap in RS scenes (sturdy-bassoon#306): one
  *                                          `rs_minimap op=...` marker a line, as RsMinimapConsole.h lists
  *   agenttest gear [list]|give <token>|take <token>|equip <token> [cleft|cdown|cright]|unequip <token>
@@ -694,7 +769,8 @@
  *                                          Since #282 where they are and the piers' operations
  *                                          (boats/RsBoatDock.h). Since #284 their HP (boats/RsBoatHealth.h).
  *                                          RsBoatConsole.h documents every line
- *   agenttest rsnpc status|blend [on|off|default]|fade [<s>|default]|play <idx|all> <name>|palette [on|off]
+ *   agenttest rsnpc status|blend [on|off|default]|fade [<s>|default]|play <idx|all> <name>|palette [on|off]|
+ *                    mtx [on|off|verify|room <slots>|room default]
  *                                          RS NPC models (sturdy-bassoon#321, #314): how each moves (blending RS
  *                                          frames or RS's own steps) and an override for all, the cross-fade
  *                                          between sequences, and play starts an attack, a defend or a death.
@@ -785,6 +861,7 @@
 #include <chrono>
 #include <thread>
 #include <ctime>
+#include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -798,6 +875,7 @@
 #include <ship/debug/Console.h>
 #include <ship/window/Window.h>
 #include <fast/PerfCounters.h>
+#include <fast/backends/gfx_rendering_api.h>
 #include <libultraship/bridge/consolevariablebridge.h>
 #include <libultraship/bridge/controllerbridge.h>
 #include "soh/OTRGlobals.h"
@@ -810,6 +888,7 @@
 #include "soh/Enhancements/actortiers/ActorTiers.h"
 #include "soh/Enhancements/roomdist/RoomDist.h"
 #include "soh/Enhancements/console/ConsoleSink.h"
+#include "soh/Enhancements/cosmetics/CosmeticsEditor.h"
 #include "soh/Enhancements/rs/music/MusicConsole.h"
 #include "soh/Enhancements/rs/music/ZoneDirector.h"
 #include "soh/Enhancements/worldstate/WorldFlags.h"
@@ -827,12 +906,15 @@
 #include "soh/Enhancements/rs/actors/RsFireConsole.h"
 #include "soh/Enhancements/rs/ambience/RsAmbience.h"
 #include "soh/Enhancements/rs/actors/RsAnimPropConsole.h"
+#include "soh/Enhancements/rs/actors/RsCropFieldConsole.h"
 #include "soh/Enhancements/lights/LightsConsole.h"
 #include "soh/Enhancements/graph/GraphConsole.h"
 #include "soh/Enhancements/rs/maps/WorldConsole.h"
 #include "soh/Enhancements/rs/maps/WorldMapConsole.h"
 #include "soh/Enhancements/rs/sprites/RsSpritesConsole.h"
 #include "soh/Enhancements/rs/maps/RsMinimapConsole.h"
+#include "soh/Enhancements/rs/dungeons/DungeonMap.h"
+#include "soh/Enhancements/rs/dungeons/Dungeons.h"
 #include "soh/Enhancements/rs/swim/SwimConsole.h"
 #include "soh/Enhancements/rs/stairs/StairConsole.h"
 #include "soh/Enhancements/rs/interactions/InteractionConsole.h"
@@ -876,9 +958,18 @@ void Message_GetOcarinaStaffShown(s32* shown, s32* bufPos);
 // z_kankyo.c, SoH [agenttest] (sturdy-bassoon#164).
 void Environment_GetOutdoorLightPair(u8 config, u16 time, u8* from, u8* to);
 u8 Environment_UsableLightConfig(EnvironmentContext* envCtx, u8 config);
+// z_kankyo.c: the sun's depth for the lens flare and the pixel it is read at ("agenttest lateread trace").
+extern u16 D_8011FB44;
+extern s16 D_8015FD7E;
+extern s16 D_8015FD80;
 }
 // The boat's push count, for the trace's climbing fields (sturdy-bassoon#262).
 #include "soh/Enhancements/rs/actors/RsBoat.h"
+#include "soh/Enhancements/rs/actors/RsSettle.h"
+#include "soh/Enhancements/rs/actors/RsStandDown.h"
+extern "C" {
+#include "soh/Enhancements/rs/actors/RsNpcModel.h"
+}
 
 #ifdef _WIN32
 #include <process.h>
@@ -968,6 +1059,7 @@ int32_t sDeferredAtFramesLeft = 0;
 bool sReady = false;             // true from the first Player update after the latest OnSceneInit
 int32_t sTraceTicksLeft = 0;     // while > 0, emit a trace marker pair (pre/post) around every game tick
 int32_t sOcTraceTicksLeft = 0;   // while > 0, emit an octrace marker after every game tick (sturdy-bassoon#162)
+int32_t sLateReadTraceLeft = 0;  // while > 0, emit a "lateread trace" line after every game tick (sturdy-bassoon#346)
 int32_t sOcStallMs = 0;          // "agenttest ocstall": hold the game thread this long, once (sturdy-bassoon#162)
 int32_t sOcStallAt = 0;          // ... this many ticks into the next song playback
 int32_t sOcPlaybackTicks = -1;   // ticks spent in MSGMODE_DISPLAY_SONG_PLAYED so far, -1 outside it
@@ -991,6 +1083,32 @@ bool sFrameHave = false;
 double sFrameMaxMs = 0.0;
 uint32_t sFrameLate = 0;
 uint32_t sFrameGaps = 0;
+// The same gaps between *rendered* frames only, split by whether the frame is the first rendered one after a game
+// tick: that frame carries the tick, its depth readback and the rest of the tick-side work (tickf_*), and every
+// other rendered frame only draws (restf_*). A dropped attempt is not a frame and only counts in frame_drop.
+// A set of gaps over one perf interval: their sum, the longest and how many.
+struct GapStat {
+    double sumMs = 0.0;
+    double maxMs = 0.0;
+    uint32_t n = 0;
+
+    void Add(double ms) {
+        sumMs += ms;
+        maxMs = std::max(maxMs, ms);
+        n++;
+    }
+    double MeanMs() const {
+        return n > 0 ? sumMs / n : 0.0;
+    }
+};
+std::chrono::steady_clock::time_point sRenderedLast;
+bool sRenderedHave = false;
+bool sTickPending = false; // a tick ran since the last rendered frame
+GapStat sTickf;
+GapStat sRestf;
+uint32_t sFrameDrops = 0;
+std::chrono::steady_clock::time_point sLastPerfEmit; // int_ms: wall time between perf lines
+bool sHavePerfEmit = false;
 
 // Fast3D's render-side counters as of the previous perf marker. They are cumulative, so the
 // interval's own figures are this subtracted from the current read.
@@ -1059,6 +1177,19 @@ std::string SingleLine(std::string text) {
         }
     }
     return text;
+}
+
+// Every live copy of one actor in the scene, newest first within its category. Call only with a scene loaded.
+std::vector<Actor*> LiveCopies(int32_t actorId) {
+    std::vector<Actor*> copies;
+    for (const ActorListEntry& list : gPlayState->actorCtx.actorLists) {
+        for (Actor* actor = list.head; actor != nullptr; actor = actor->next) {
+            if (actor->id == actorId && actor->update != nullptr) {
+                copies.push_back(actor);
+            }
+        }
+    }
+    return copies;
 }
 
 bool InNormalPlay() {
@@ -1176,6 +1307,8 @@ uint32_t sCellMax = 0;        // longest per-cell node count, floor+wall+ceiling
 uint32_t sCellP95 = 0;        // 95th percentile over occupied cells (empty cells cost queries nothing)
 uint32_t sCellsOccupied = 0;
 uint32_t sCellsTotal = 0;
+Vec3f sCellMaxAt = {};   // centre of the worst cell, for `benchspawn` to report
+Vec3f sCellMaxSize = {}; // every cell's size
 
 uint32_t CellListLength(const CollisionContext& colCtx, uint32_t head) {
     uint32_t n = 0;
@@ -1204,10 +1337,19 @@ void RefreshCellStats() {
             continue;
         }
         occupied.push_back(n);
-        maxLen = std::max(maxLen, n);
+        if (n > maxLen) {
+            // The cell index is laid out as BgCheck_GetStaticLookup builds it: x + y*ax + z*ax*ay.
+            const uint32_t ax = static_cast<uint32_t>(colCtx.subdivAmount.x);
+            const uint32_t ay = static_cast<uint32_t>(colCtx.subdivAmount.y);
+            sCellMaxAt.x = colCtx.minBounds.x + ((i % ax) + 0.5f) * colCtx.subdivLength.x;
+            sCellMaxAt.y = colCtx.minBounds.y + (((i / ax) % ay) + 0.5f) * colCtx.subdivLength.y;
+            sCellMaxAt.z = colCtx.minBounds.z + ((i / (ax * ay)) + 0.5f) * colCtx.subdivLength.z;
+            maxLen = n;
+        }
     }
     std::sort(occupied.begin(), occupied.end());
     sCellMax = maxLen;
+    sCellMaxSize = colCtx.subdivLength;
     // Index of the ceil(0.95 * n)-th smallest value, i.e. at least 95% of occupied cells are at
     // or under this length.
     sCellP95 = occupied.empty() ? 0 : occupied[(occupied.size() * 95 + 99) / 100 - 1];
@@ -1240,10 +1382,34 @@ double ResidentMemoryMb() {
     return -1.0;
 }
 
+// The perf marker's text, built by appending one group of fields at a time. Each group is one Add call in
+// EmitPerf, after the groups before it: fields are only ever appended, never inserted, so a parser written
+// against an older line keeps working. Past the buffer the line is cut short rather than overrun.
+struct PerfLine {
+    char buf[4096];
+    int len = 0;
+
+    // printf-style append. The `...` makes this a C variadic function: the extra arguments are reached
+    // through a va_list, which vsnprintf takes in place of snprintf's own trailing arguments.
+    void Add(const char* fmt, ...) {
+        if (len >= static_cast<int>(sizeof(buf)) - 1) {
+            return;
+        }
+        va_list args;
+        va_start(args, fmt);
+        const int n = std::vsnprintf(buf + len, sizeof(buf) - len, fmt, args);
+        va_end(args);
+        if (n > 0) {
+            len = std::min(len + n, static_cast<int>(sizeof(buf)) - 1);
+        }
+    }
+};
+
 // fps/ms are ImGui's rolling render framerate - capped by the FPS setting, so they only show
 // trouble once it is already bad. tick_ms is the game tick's CPU time over this interval (avg and
 // max): the number that moves with actor count and collision density. Add experiment-specific
-// fields here (e.g. BgCheck timers) rather than inventing a second channel.
+// fields here (e.g. BgCheck timers) rather than inventing a second channel: one more line.Add
+// after the last group, and a line for each new field in AGENT_TEST_LOOP.md's field table.
 void EmitPerf() {
     if (ImGui::GetCurrentContext() == nullptr) {
         return;
@@ -1319,6 +1485,42 @@ void EmitPerf() {
     const double subMs = renderFrames > 0 ? (render.interpMs - sLastRenderCounters.interpMs) / renderFrames : 0.0;
     const uint64_t texEvictions = render.texEvictions - sLastRenderCounters.texEvictions;
     const uint64_t texUploads = render.texUploads - sLastRenderCounters.texUploads;
+    // The frame account: where a rendered frame's time goes outside sub_ms and fi_ms. Fast3D's frame-detail
+    // counters (Fast::gPerfFrameDetail, switched on with agent mode) are totals, so each field is this
+    // interval's difference over its own count. Per rendered frame: ui_ms (the ImGui layer) and endf_ms
+    // (the whole of Interpreter::EndFrame: the backend flush, the limiter, Present, the frame-latency wait).
+    // Per present: wait_ms (the limiter's sleep and spin plus the latency wait), latw_ms (the latency wait
+    // alone) and present_ms (the Present call). Per game tick: rb_ms (the depth readback call: a wait for the GPU,
+    // or with the late readback only its issue and collect) and rb_n (readback calls). gpu_ms is per GPU-timed frame
+    // (DX11 only), gpu_skip the frames left untimed.
+    // Two small helpers. A lambda is an inline function; `[&]` lets it read the locals around it (renderFrames,
+    // presents) by reference.
+    const auto perFrame = [&](double now, double was) { return renderFrames > 0 ? (now - was) / renderFrames : 0.0; };
+    const uint64_t presents = render.presents - sLastRenderCounters.presents;
+    const auto perPresent = [&](double now, double was) { return presents > 0 ? (now - was) / presents : 0.0; };
+    const double uiMs = perFrame(render.uiMs, sLastRenderCounters.uiMs);
+    const double endfMs = perFrame(render.endFrameMs, sLastRenderCounters.endFrameMs);
+    const double waitMs = perPresent(render.waitMs, sLastRenderCounters.waitMs);
+    const double latwMs = perPresent(render.latWaitMs, sLastRenderCounters.latWaitMs);
+    const double presentMs = perPresent(render.presentMs, sLastRenderCounters.presentMs);
+    const uint64_t readbacks = render.readbacks - sLastRenderCounters.readbacks;
+    const double rbMs = sTickSamples > 0 ? (render.readbackMs - sLastRenderCounters.readbackMs) / sTickSamples : 0.0;
+    const double rbN = sTickSamples > 0 ? static_cast<double>(readbacks) / sTickSamples : 0.0;
+    const uint64_t rbNotReady = render.readbacksNotReady - sLastRenderCounters.readbacksNotReady;
+    const uint64_t gpuN = render.gpuFrames - sLastRenderCounters.gpuFrames;
+    const uint64_t gpuSkip = render.gpuSkipped - sLastRenderCounters.gpuSkipped;
+    const double gpuMs = gpuN > 0 ? (render.gpuMs - sLastRenderCounters.gpuMs) / gpuN : 0.0;
+    // The two maxima are gauges, not totals: read them, then zero them for the next interval.
+    Fast::gPerfCounters.readbackMaxMs = 0.0;
+    Fast::gPerfCounters.gpuMaxMs = 0.0;
+    // int_ms: the interval's own mean frame time, wall time since the last perf line over the rendered frames in
+    // it. ms= is ImGui's 60-frame snapshot; int_ms is the figure the per-frame means above add up towards.
+    const auto emitNow = std::chrono::steady_clock::now();
+    const double intMs = (sHavePerfEmit && renderFrames > 0)
+                             ? std::chrono::duration<double, std::milli>(emitNow - sLastPerfEmit).count() / renderFrames
+                             : 0.0;
+    sLastPerfEmit = emitNow;
+    sHavePerfEmit = true;
     sLastRenderCounters = render;
     // fi_ms: the mean wall time a rendered frame spent in FrameInterpolation_Interpolate, building its matrix
     // replacements (sturdy-bassoon#330). It runs before Interpreter::Run, so sub_ms does not hold it; the mean is
@@ -1367,30 +1569,89 @@ void EmitPerf() {
         std::snprintf(worldFog, sizeof(worldFog), "%d/%d", worldStart, worldEnd);
     }
 
-    char buf[960];
-    std::snprintf(buf, sizeof(buf),
-                  "perf fps=%.1f ms=%.2f sub_ms=%.2f draws=%llu tris=%llu flushes=%llu draws_baked=%llu "
-                  "tris_baked=%llu tick_ms=%.2f "
-                  "tick_max_ms=%.2f mem_mb=%.0f actors=%u act_near=%u act_mid=%u act_far=%u nodes=%u/%u "
-                  "cell_max=%u cell_p95=%u cells=%u/%u heap_kb=%u/%u colchk_at=%d/%d colchk_ac=%d/%d "
-                  "colchk_oc=%d/%d colchk_rej=%u/%u/%u dynapoly=%d/%d dynapoly_rej=%u fog=%d/%d wfog=%s cap=%u bld=%s "
-                  "scene=%s frame=%u texcache=%llu/%llu tex_evict=%llu tex_upload=%llu tex_used=%llu "
-                  "frame_max_ms=%.2f frame_late=%u frame_gaps=%u fi_ms=%.2f",
-                  fps, ms, subMs, (unsigned long long)render.lastDraws, (unsigned long long)render.lastTris,
-                  (unsigned long long)render.lastFlushes, (unsigned long long)render.lastDrawsBaked,
-                  (unsigned long long)render.lastTrisBaked, tickAvg, sTickMaxMs, ResidentMemoryMb(), ResidentActors(),
-                  tierNear, tierMid, tierFar, nodes.count,
-                  nodes.max, sCellMax, sCellP95, sCellsOccupied, sCellsTotal, heapFree / 1024,
-                  (heapFree + heapAlloc) / 1024, colChk.peakAT, COLLISION_CHECK_AT_MAX, colChk.peakAC,
-                  CollisionCheck_GetACCap(), colChk.peakOC, COLLISION_CHECK_OC_MAX, colChk.rejectedAT,
-                  colChk.rejectedAC, colChk.rejectedOC, dynaPoly.peak, BG_ACTOR_MAX, dynaPoly.rejected,
-                  gPlayState->lightCtx.fogNear, gPlayState->lightCtx.fogFar, worldFog,
-                  OTRGlobals::Instance->GetInterpolationFPS(), buildTier, Hex(gPlayState->sceneNum).c_str(),
-                  gPlayState->state.frames, (unsigned long long)render.texCacheSize,
-                  (unsigned long long)render.texCacheMax, (unsigned long long)texEvictions,
-                  (unsigned long long)texUploads, (unsigned long long)render.lastTexEntriesUsed, sFrameMaxMs,
-                  sFrameLate, sFrameGaps, fiMs);
-    WriteMarker(buf);
+    PerfLine line;
+    line.Add("perf fps=%.1f ms=%.2f sub_ms=%.2f draws=%llu tris=%llu flushes=%llu draws_baked=%llu "
+             "tris_baked=%llu tick_ms=%.2f "
+             "tick_max_ms=%.2f mem_mb=%.0f actors=%u act_near=%u act_mid=%u act_far=%u nodes=%u/%u "
+             "cell_max=%u cell_p95=%u cells=%u/%u heap_kb=%u/%u colchk_at=%d/%d colchk_ac=%d/%d "
+             "colchk_oc=%d/%d colchk_rej=%u/%u/%u dynapoly=%d/%d dynapoly_rej=%u fog=%d/%d wfog=%s cap=%u bld=%s "
+             "scene=%s frame=%u texcache=%llu/%llu tex_evict=%llu tex_upload=%llu tex_used=%llu "
+             "frame_max_ms=%.2f frame_late=%u frame_gaps=%u fi_ms=%.2f",
+             fps, ms, subMs, (unsigned long long)render.lastDraws, (unsigned long long)render.lastTris,
+             (unsigned long long)render.lastFlushes, (unsigned long long)render.lastDrawsBaked,
+             (unsigned long long)render.lastTrisBaked, tickAvg, sTickMaxMs, ResidentMemoryMb(), ResidentActors(),
+             tierNear, tierMid, tierFar, nodes.count,
+             nodes.max, sCellMax, sCellP95, sCellsOccupied, sCellsTotal, heapFree / 1024,
+             (heapFree + heapAlloc) / 1024, colChk.peakAT, COLLISION_CHECK_AT_MAX, colChk.peakAC,
+             CollisionCheck_GetACCap(), colChk.peakOC, COLLISION_CHECK_OC_MAX, colChk.rejectedAT,
+             colChk.rejectedAC, colChk.rejectedOC, dynaPoly.peak, BG_ACTOR_MAX, dynaPoly.rejected,
+             gPlayState->lightCtx.fogNear, gPlayState->lightCtx.fogFar, worldFog,
+             OTRGlobals::Instance->GetInterpolationFPS(), buildTier, Hex(gPlayState->sceneNum).c_str(),
+             gPlayState->state.frames, (unsigned long long)render.texCacheSize,
+             (unsigned long long)render.texCacheMax, (unsigned long long)texEvictions,
+             (unsigned long long)texUploads, (unsigned long long)render.lastTexEntriesUsed, sFrameMaxMs,
+             sFrameLate, sFrameGaps, fiMs);
+    // The frame account (above), the tick-carrying frame against the rest (AgentTest_NoteFrameEnd), and finer
+    // copies of three older fields: sub3_ms and fi3_ms to three places, tick3_ms to four.
+    line.Add(" tickf_ms=%.3f tickf_max_ms=%.2f tickf_n=%u restf_ms=%.3f restf_max_ms=%.2f restf_n=%u frame_drop=%u "
+             "ui_ms=%.3f endf_ms=%.3f wait_ms=%.3f latw_ms=%.3f present_ms=%.3f rb_ms=%.3f rb_max_ms=%.3f rb_n=%.2f "
+             "gpu_ms=%.3f gpu_max_ms=%.3f gpu_n=%llu gpu_skip=%llu sub3_ms=%.3f fi3_ms=%.3f int_ms=%.3f tick3_ms=%.4f",
+             sTickf.MeanMs(), sTickf.maxMs, sTickf.n, sRestf.MeanMs(), sRestf.maxMs, sRestf.n, sFrameDrops, uiMs, endfMs, waitMs, latwMs, presentMs, rbMs, render.readbackMaxMs,
+             rbN, gpuMs, render.gpuMaxMs, (unsigned long long)gpuN, (unsigned long long)gpuSkip, subMs, fiMs, intMs,
+             tickAvg);
+    // The late depth readback (agenttest lateread): rb_late=1 while it is on, and rb_nr= how many of the interval's
+    // readback calls found the previous read still on the GPU and answered from an older one. A tick is 50 ms, so
+    // anything above 0 means the GPU is far behind.
+    line.Add(" rb_nr=%llu rb_late=%d", (unsigned long long)rbNotReady, Fast::gLateDepthReadback ? 1 : 0);
+    // The idle per-tick savings (agenttest tickup): tickup= the memo, cosmetics, hooks, dlist, npc and model switches
+    // as six digits, then over the interval the display-list and custom-model lookups that had to be made, the
+    // cosmetics sweeps and the hook cleanup passes. On and idle, the last three read 0.
+    {
+        static uint64_t sFills = 0;
+        static uint64_t sSweeps = 0;
+        static uint64_t sPasses = 0;
+        line.Add(" tickup=%d%d%d%d%d%d tu_fill=%llu tu_sweep=%llu tu_hookpass=%llu", gLinkLookupMemo ? 1 : 0,
+                 gCosmeticsSkipIdleSweep ? 1 : 0, GameInteractor::skipIdleHookCleanup ? 1 : 0, gDrawLookupMemo ? 1 : 0,
+                 gRsNpcHoldTables, gRsNpcHoldModel,
+                 (unsigned long long)(gLinkLookupStats.fills - sFills),
+                 (unsigned long long)(gCosmeticsSweeps - sSweeps),
+                 (unsigned long long)(GameInteractor::hookCleanupPasses - sPasses));
+        sFills = gLinkLookupStats.fills;
+        sSweeps = gCosmeticsSweeps;
+        sPasses = GameInteractor::hookCleanupPasses;
+    }
+    // The settled floor check (agenttest settle): its mode, 1 on, and the updates of the tick just run that skipped it
+    // and that ran it.
+    {
+        RsSettleStats settle;
+        RsSettle_GetStats(gPlayState, &settle);
+        line.Add(" settle=%d settle_skip=%u settle_full=%u", gRsSettleMode, settle.skips, settle.full);
+    }
+    // The far-actor stand-down (agenttest standdown): 1 on, and of the tick just run the updates that returned at once
+    // and the colliders kept off the OC list.
+    {
+        RsStandDownStats standDown;
+        RsStandDown_GetStats(gPlayState, &standDown);
+        line.Add(" standdown=%d sd_stood=%u sd_offlist=%u", gRsStandDown, standDown.stood, standDown.offList);
+    }
+    // The interpolation recording (agenttest firec): 0 the tree, 1 the flat arrays, 2 both, compared; and
+    // what the last tick recorded.
+    {
+        FrameInterpolationRecordStats record;
+        FrameInterpolation_GetRecordStats(&record);
+        line.Add(" firec=%d fr_ops=%u fr_ch=%u", (int)record.mode, record.ops, record.children);
+    }
+    // Limb NPCs' matrices left out of the arena (agenttest rsnpc mtx): 1 on, 0 off, 2 also checked; and the bodies the
+    // last tick drew.
+    {
+        FrameInterpolationPaletteStats npcs;
+        FrameInterpolation_GetPaletteStats(&npcs);
+        line.Add(" npcmtx=%d npc_bodies=%u", gRsNpcMtx, npcs.runs);
+    }
+    WriteMarker(line.buf);
+    sTickf = {};
+    sRestf = {};
+    sFrameDrops = 0;
     sFrameMaxMs = 0.0;
     sFrameLate = 0;
     sFrameGaps = 0;
@@ -1481,6 +1742,47 @@ void EmitTrace(const char* phase) {
     // when a vehicle's controls are let go.
     std::snprintf(buf + used, sizeof(buf) - used, " hud=%d mma=%d", (int)gSaveContext.hudVisibilityMode,
                   (int)gPlayState->interfaceCtx.minimapAlpha);
+    WriteMarker(buf);
+}
+
+// What the depth readback decided, per tick ("agenttest lateread trace"): the sun's pixel and the depth read there
+// (0xFFFC is open sky, so the flare shows), the flare's strength after this tick's draw (envCtx.unk_88, which eases
+// toward 0 or full by at most 0.05 a ring, ten rings a tick), and each glow light's drawGlow in light-list order.
+// From OnGameFrameUpdate, after the tick's draw: sun_depth= and glows= are what that draw used, read by the end of the
+// previous tick (graph.c's callback). sun_px= and asked= look ahead to this tick's own read, which runs after this
+// line: sun_px= is where this draw put the sun, the pixel it samples, and asked= has a 1 for each glow on screen now,
+// which Lights_GlowCheck samples (an off-screen glow is not asked and reads hidden). Its answer is the next line's
+// glows=.
+void EmitLateReadTrace() {
+    char glows[33];
+    char asked[33];
+    int32_t n = 0;
+    for (LightNode* node = gPlayState->lightCtx.listHead; node != nullptr; node = node->next) {
+        if (node->info->type != LIGHT_POINT_GLOW) {
+            continue;
+        }
+        if (n < 32) {
+            const LightPoint& point = node->info->params.point;
+            // Lights_GlowCheckPrepare's on-screen test, with the same matrices its call this tick will use.
+            Vec3f pos = { static_cast<f32>(point.x), static_cast<f32>(point.y), static_cast<f32>(point.z) };
+            Vec3f proj;
+            f32 w = 0.0f;
+            Actor_ProjectPos(gPlayState, &pos, &proj, &w);
+            const f32 y = proj.y * w * 120 + 120;
+            const u32 shrink = ShrinkWindow_GetCurrentVal();
+            glows[n] = point.drawGlow ? '1' : '0';
+            asked[n] = (proj.z > 1.0f && y >= shrink && y <= SCREEN_HEIGHT - shrink) ? '1' : '0';
+        }
+        n++;
+    }
+    glows[std::min<int32_t>(n, 32)] = '\0';
+    asked[std::min<int32_t>(n, 32)] = '\0';
+    char buf[240];
+    std::snprintf(
+        buf, sizeof(buf),
+        "lateread trace frame=%u late=%d cam_yaw=%d sun_px=%d,%d sun_depth=0x%04X flare=%.2f glows=%s asked=%s",
+        gPlayState->state.frames, Fast::gLateDepthReadback ? 1 : 0, Camera_GetCamDirYaw(GET_ACTIVE_CAM(gPlayState)),
+        D_8015FD7E, D_8015FD80, D_8011FB44, gPlayState->envCtx.unk_88, n > 0 ? glows : "-", n > 0 ? asked : "-");
     WriteMarker(buf);
 }
 
@@ -1584,6 +1886,8 @@ void OnGameFrameUpdateAgentTest() {
         if (!decided) {
             decided = true;
             sAgentMode = AgentModeRequested();
+            // Fast3D's frame-detail timers feed the perf line's frame account; an ordinary session skips them.
+            Fast::gPerfFrameDetail = sAgentMode;
             if (sAgentMode) {
                 WriteMarker("session pid=" + std::to_string(AGENTTEST_GETPID()));
                 BootToPlay(logoState);
@@ -1632,6 +1936,10 @@ void OnGameFrameUpdateAgentTest() {
     if (sOcTraceTicksLeft > 0 && InNormalPlay()) {
         EmitOcTrace();
         sOcTraceTicksLeft--;
+    }
+    if (sLateReadTraceLeft > 0 && InNormalPlay()) {
+        EmitLateReadTrace();
+        sLateReadTraceLeft--;
     }
     // After the octrace line, so the tick the hold lands in reads as it was before the hold.
     if (InNormalPlay()) {
@@ -2136,7 +2444,8 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
          args[1] == "rooms" || args[1] == "camclear" || args[1] == "ray" ||
          args[1] == "time" || args[1] == "trace" || args[1] == "octrace" || args[1] == "ocstall" ||
          args[1] == "fog" || args[1] == "uncull" || args[1] == "env" ||
-         args[1] == "kill" || args[1] == "ocarina" || args[1] == "song") &&
+         args[1] == "kill" || args[1] == "benchspawn" || args[1] == "benchcheck" || args[1] == "benchnudge" ||
+         args[1] == "ocarina" || args[1] == "song") &&
         !InNormalPlay()) {
         if (output) {
             *output += "no scene loaded";
@@ -2204,6 +2513,392 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
             *output += buf;
         }
         return n > 0 ? 0 : 1;
+    }
+    // Fast3D's frame-detail timers (Fast::gPerfFrameDetail): on from the start of an agent session, never in any
+    // other. `off` stops them for the rest of the session or until `on`, so their own cost can be measured in place:
+    // the frame account then reads 0, and the other fields are what a session without the timers would read.
+    if (args.size() >= 2 && args[1] == "framedetail") {
+        if (args.size() >= 3 && (args[2] == "on" || args[2] == "off")) {
+            Fast::gPerfFrameDetail = args[2] == "on";
+        } else if (args.size() >= 3) {
+            if (output) {
+                *output += "framedetail [on|off]";
+            }
+            return 1;
+        }
+        const std::string line = std::string("framedetail ") + (Fast::gPerfFrameDetail ? "on" : "off");
+        WriteMarker(line);
+        if (output) {
+            *output += line;
+        }
+        return 0;
+    }
+    // The late depth readback (Fast::gLateDepthReadback, on by default in every launch): on DX11 the sun's lens flare
+    // and the glow lights take their depth from the read issued a tick earlier instead of waiting for the GPU.
+    // `off` goes back to the synchronous read for the rest of the session, never saved, so the two can be compared.
+    // `trace <ticks>` emits one EmitLateReadTrace line a tick (0 stops it).
+    if (args.size() >= 2 && args[1] == "lateread") {
+        int32_t ticks = 0;
+        if (args.size() >= 3 && (args[2] == "on" || args[2] == "off")) {
+            Fast::gLateDepthReadback = args[2] == "on";
+        } else if (args.size() == 4 && args[2] == "trace" && ParseInt(args[3], &ticks) && ticks >= 0) {
+            sLateReadTraceLeft = ticks;
+        } else if (args.size() >= 3 && args[2] != "status") {
+            if (output) {
+                *output += "lateread [on|off|status|trace <ticks>]";
+            }
+            return 1;
+        }
+        const std::string line = std::string("lateread ") + (Fast::gLateDepthReadback ? "on" : "off");
+        WriteMarker(line);
+        if (output) {
+            *output += line;
+        }
+        return 0;
+    }
+    // Six per-tick jobs that every launch skips while nothing has changed: Player_Draw's by-name lookups, the cosmetics
+    // sweep, the queued-hook cleanup, every other display list drawn by name (gSPDisplayList), an RS NPC's archive
+    // lookups (RsNpcModel.h, THE HELD ANSWERS) and a quest-giver's search for its model (RsNpc.c). `off` makes them run
+    // every tick for the rest of the session, never saved, so the two can be compared. `status` counts since launch;
+    // hook_left= is how many removals still sit in the queues now, which is 0 for anything queued before this tick's
+    // cleanup.
+    if (args.size() >= 2 && args[1] == "tickup") {
+        bool memo = gLinkLookupMemo;
+        bool cosm = gCosmeticsSkipIdleSweep;
+        bool hooks = GameInteractor::skipIdleHookCleanup;
+        bool dlist = gDrawLookupMemo;
+        bool npc = gRsNpcHoldTables != 0;
+        bool model = gRsNpcHoldModel != 0;
+        bool verify = gLinkLookupVerify;
+        bool ok = true;
+        if (args.size() == 3 && (args[2] == "on" || args[2] == "off")) {
+            memo = cosm = hooks = dlist = npc = model = args[2] == "on";
+        } else if (!(args.size() == 3 && args[2] == "status")) {
+            ok = args.size() % 2 == 0;
+            for (size_t i = 2; ok && i < args.size(); i += 2) {
+                bool* target = args[i] == "memo"     ? &memo
+                               : args[i] == "cosm"   ? &cosm
+                               : args[i] == "hooks"  ? &hooks
+                               : args[i] == "dlist"  ? &dlist
+                               : args[i] == "npc"    ? &npc
+                               : args[i] == "model"  ? &model
+                               : args[i] == "verify" ? &verify
+                                                     : nullptr;
+                ok = target != nullptr && (args[i + 1] == "0" || args[i + 1] == "1");
+                if (ok) {
+                    *target = args[i + 1] == "1";
+                }
+            }
+        }
+        if (!ok) {
+            if (output) {
+                *output += "tickup [on|off|status]|[memo|cosm|hooks|dlist|npc|model|verify <0|1>]...";
+            }
+            return 1;
+        }
+        gLinkLookupMemo = memo;
+        gCosmeticsSkipIdleSweep = cosm;
+        GameInteractor::skipIdleHookCleanup = hooks;
+        gDrawLookupMemo = dlist;
+        gRsNpcHoldTables = npc ? 1 : 0;
+        gRsNpcHoldModel = model ? 1 : 0;
+        gLinkLookupVerify = verify;
+        size_t hookLeft = 0;
+        // The hook table is a list of DEFINE_HOOK lines; including it with our own DEFINE_HOOK pastes one line of code
+        // per hook type (an "X macro").
+#define DEFINE_HOOK(name, _)                                                                  \
+    hookLeft += GameInteractor::HooksToUnregister<GameInteractor::name>::hooks.size() +       \
+                GameInteractor::HooksToUnregister<GameInteractor::name>::hooksForID.size() +  \
+                GameInteractor::HooksToUnregister<GameInteractor::name>::hooksForPtr.size() + \
+                GameInteractor::HooksToUnregister<GameInteractor::name>::hooksForFilter.size()
+#include "soh/Enhancements/game-interactor/GameInteractor_HookTable.h"
+#undef DEFINE_HOOK
+        char buf[640];
+        std::snprintf(buf, sizeof(buf),
+                      "tickup memo=%d cosm=%d hooks=%d verify=%d hits=%llu fills=%llu clears=%llu stale=%llu entries=%u "
+                      "buckets=%u sweeps=%llu hook_passes=%llu hook_left=%zu dlist=%d npc=%d model=%d npc_hits=%llu "
+                      "npc_fills=%llu npc_stale=%llu model_hits=%llu model_stale=%llu",
+                      memo, cosm, hooks, verify, (unsigned long long)gLinkLookupStats.hits,
+                      (unsigned long long)gLinkLookupStats.fills, (unsigned long long)gLinkLookupStats.clears,
+                      (unsigned long long)gLinkLookupStats.stale, gLinkLookupStats.entries, gLinkLookupStats.buckets,
+                      (unsigned long long)gCosmeticsSweeps, (unsigned long long)GameInteractor::hookCleanupPasses,
+                      hookLeft, dlist, npc, model, (unsigned long long)gRsNpcHeldStats.tableHits,
+                      (unsigned long long)gRsNpcHeldStats.tableFills, (unsigned long long)gRsNpcHeldStats.tableStale,
+                      (unsigned long long)gRsNpcHeldStats.modelHits, (unsigned long long)gRsNpcHeldStats.modelStale);
+        WriteMarker(buf);
+        if (output) {
+            *output += buf;
+        }
+        return 0;
+    }
+    // The settled floor check (RsSettle.h): an Rs_Npc or Rs_ItemPickup standing still skips its move and floor check,
+    // in every launch. off/on/verify last for the session and zero the counts; `refresh` is the ticks between a settled
+    // actor's full checks, 20 when not given.
+    if (args.size() >= 2 && args[1] == "settle") {
+        const std::string sub = args.size() > 2 ? args[2] : "status";
+        const int32_t mode = sub == "off"      ? RS_SETTLE_OFF
+                             : sub == "on"     ? RS_SETTLE_ON
+                             : sub == "verify" ? RS_SETTLE_VERIFY
+                                               : -1;
+        const bool takesRefresh = mode == RS_SETTLE_ON || mode == RS_SETTLE_VERIFY;
+        int32_t refresh = 0;
+        if ((mode < 0 && sub != "status") || args.size() > (takesRefresh ? 4u : 3u) ||
+            !ParseIntArg(args, 3, 20, &refresh) || refresh < 1) {
+            if (output) {
+                *output += "settle [status]|off|on [refresh]|verify [refresh]";
+            }
+            return 1;
+        }
+        if (mode >= 0) {
+            gRsSettleMode = mode;
+            RsSettle_ResetStats();
+        }
+        if (takesRefresh) {
+            gRsSettleRefresh = refresh;
+        }
+        RsSettleStats stats = {};
+        if (gPlayState != nullptr) {
+            RsSettle_GetStats(gPlayState, &stats);
+        }
+        char buf[240];
+        std::snprintf(buf, sizeof(buf),
+                      "settle mode=%s refresh=%d skips=%u full=%u wake_moved=%u wake_pushed=%u wake_dyna=%u "
+                      "wake_resumed=%u wake_refresh=%u mismatches=%u",
+                      gRsSettleMode == RS_SETTLE_OFF  ? "off"
+                      : gRsSettleMode == RS_SETTLE_ON ? "on"
+                                                      : "verify",
+                      gRsSettleRefresh, stats.skips, stats.full, stats.wakes[RS_SETTLE_WAKE_MOVED],
+                      stats.wakes[RS_SETTLE_WAKE_PUSHED], stats.wakes[RS_SETTLE_WAKE_DYNA],
+                      stats.wakes[RS_SETTLE_WAKE_RESUMED], stats.wakes[RS_SETTLE_WAKE_REFRESH], stats.mismatches);
+        WriteMarker(buf);
+        if (output) {
+            *output += buf;
+        }
+        return 0;
+    }
+    // The far-actor stand-down (RsStandDown.h): an Rs_Npc or Rs_ItemPickup far from Link keeps its collider off the OC
+    // list and, farther still, skips its update, in every launch. off/on last for the session and zero the counts; `on`
+    // without distances goes back to the defaults. Distances under Link's talk range (110) stop him talking to anyone:
+    // for tests only.
+    if (args.size() >= 2 && args[1] == "standdown") {
+        // static: read once, the first time, before anything here has changed them.
+        static const float sDefaults[] = { gRsStandDownColliderDist, gRsStandDownUpdateDist, gRsStandDownBand };
+        const std::string sub = args.size() > 2 ? args[2] : "status";
+        float collider = sDefaults[0];
+        float update = sDefaults[1];
+        float band = sDefaults[2];
+        const bool given = sub == "on" && args.size() == 6;
+        const bool parsed =
+            !given || (ParseFloat(args[3], &collider) && ParseFloat(args[4], &update) && ParseFloat(args[5], &band));
+        if ((sub != "status" && sub != "off" && sub != "on") || (args.size() > 3 && !given) || !parsed ||
+            !(band >= 0.0f && band <= collider && collider <= update)) {
+            if (output) {
+                *output += "standdown [status]|off|on [<collider> <update> <band>], band <= collider <= update";
+            }
+            return 1;
+        }
+        if (sub != "status") {
+            gRsStandDown = sub == "on" ? 1 : 0;
+            RsStandDown_ResetStats();
+        }
+        if (sub == "on") {
+            gRsStandDownColliderDist = collider;
+            gRsStandDownUpdateDist = update;
+            gRsStandDownBand = band;
+        }
+        RsStandDownStats stats = {};
+        if (gPlayState != nullptr) {
+            RsStandDown_GetStats(gPlayState, &stats);
+        }
+        char buf[300];
+        std::snprintf(buf, sizeof(buf),
+                      "standdown mode=%s collider=%.0f update=%.0f band=%.0f updates=%u stood=%u offlist=%u closes=%u "
+                      "opens=%u downs=%u wake_near=%u wake_moved=%u kept_busy=%u",
+                      gRsStandDown ? "on" : "off", gRsStandDownColliderDist, gRsStandDownUpdateDist, gRsStandDownBand,
+                      stats.updates, stats.stood, stats.offList, stats.closes, stats.opens, stats.downs, stats.wakeNear,
+                      stats.wakeMoved, stats.keptBusy);
+        WriteMarker(buf);
+        if (output) {
+            *output += buf;
+        }
+        return 0;
+    }
+    // How a tick's matrix operations are recorded for the in-between frames (frame_interpolation.h).
+    if (args.size() >= 2 && args[1] == "firec") {
+        const std::string sub = args.size() > 2 ? args[2] : "status";
+        static const char* const kModes[] = { "off", "on", "verify" }; // by FrameInterpolationRecordMode
+        const auto mode = std::find(std::begin(kModes), std::end(kModes), sub);
+        if ((sub != "status" && mode == std::end(kModes)) || args.size() > 3) {
+            if (output) {
+                *output += "firec [status]|off|on|verify";
+            }
+            return 1;
+        }
+        if (sub != "status") {
+            FrameInterpolation_SetRecordMode((FrameInterpolationRecordMode)(mode - std::begin(kModes)));
+        }
+        FrameInterpolationRecordStats stats;
+        FrameInterpolation_GetRecordStats(&stats);
+        char buf[300];
+        std::snprintf(buf, sizeof(buf),
+                      "firec mode=%s ops=%u children=%u kb=%zu new=%llu gone=%llu unpaired=%llu verify_frames=%llu "
+                      "verify_mtx=%llu verify_pal=%llu bad=%llu",
+                      kModes[stats.mode], stats.ops, stats.children, stats.bytes / 1024,
+                      (unsigned long long)stats.childrenNew, (unsigned long long)stats.childrenGone,
+                      (unsigned long long)stats.opsUnpaired, (unsigned long long)stats.verifyFrames,
+                      (unsigned long long)stats.verifyMatrices, (unsigned long long)stats.verifyPalettes,
+                      (unsigned long long)stats.verifyBad);
+        WriteMarker(buf);
+        if (output) {
+            *output += buf;
+        }
+        return 0;
+    }
+    // Every live copy of one actor: how many, how many on the ground, how many of those on a dynapoly floor, their
+    // height range, and a hash of every position's bits in list order, newest first. Equal hashes from two runs of one
+    // grid mean every copy stands in exactly the same place.
+    //   benchcheck <actor>
+    if (args.size() >= 2 && args[1] == "benchcheck") {
+        const int32_t actorId = args.size() == 3 ? ActorDB::Instance->RetrieveId(args[2]) : -1;
+        if (actorId < 0) {
+            if (output) {
+                *output += "benchcheck <ActorDB name>";
+            }
+            return 1;
+        }
+        uint32_t n = 0;
+        uint32_t grounded = 0;
+        uint32_t onDyna = 0;
+        float yMin = 0.0f;
+        float yMax = 0.0f;
+        uint64_t hash = 14695981039346656037ULL; // FNV-1a's start value and, below, its multiplier
+        for (const Actor* actor : LiveCopies(actorId)) {
+            const Vec3f& pos = actor->world.pos;
+            if (actor->bgCheckFlags & BGCHECKFLAG_GROUND) {
+                grounded++;
+                onDyna += actor->floorBgId != BGCHECK_SCENE ? 1 : 0;
+            }
+            yMin = n == 0 ? pos.y : std::min(yMin, pos.y);
+            yMax = n == 0 ? pos.y : std::max(yMax, pos.y);
+            n++;
+            uint32_t bits[3];
+            static_assert(sizeof(bits) == sizeof(pos), "a Vec3f is three floats");
+            std::memcpy(bits, &pos, sizeof(bits));
+            for (const uint32_t b : bits) {
+                hash = (hash ^ b) * 1099511628211ULL;
+            }
+        }
+        char buf[240];
+        std::snprintf(buf, sizeof(buf),
+                      "benchcheck actor=%s n=%u grounded=%u on_dyna=%u ymin=%.4f ymax=%.4f poshash=%016llx",
+                      args[2].c_str(), n, grounded, onDyna, yMin, yMax, static_cast<unsigned long long>(hash));
+        WriteMarker(buf);
+        if (output) {
+            *output += buf;
+        }
+        return 0;
+    }
+    // Moves every live copy of one actor by dx dy dz and adds vy to its upward speed: a teleport, or a throw.
+    //   benchnudge <actor> <dx> <dy> <dz> [vy]
+    if (args.size() >= 2 && args[1] == "benchnudge") {
+        const int32_t actorId = args.size() == 6 || args.size() == 7 ? ActorDB::Instance->RetrieveId(args[2]) : -1;
+        Vec3f d;
+        float vy = 0.0f;
+        if (actorId < 0 || !ParseFloat(args[3], &d.x) || !ParseFloat(args[4], &d.y) || !ParseFloat(args[5], &d.z) ||
+            (args.size() == 7 && !ParseFloat(args[6], &vy))) {
+            if (output) {
+                *output += "benchnudge <ActorDB name> <dx> <dy> <dz> [vy]";
+            }
+            return 1;
+        }
+        const std::vector<Actor*> copies = LiveCopies(actorId);
+        for (Actor* actor : copies) {
+            actor->world.pos.x += d.x;
+            actor->world.pos.y += d.y;
+            actor->world.pos.z += d.z;
+            actor->velocity.y += vy;
+        }
+        char buf[64];
+        std::snprintf(buf, sizeof(buf), "benchnudge n=%zu", copies.size());
+        WriteMarker(buf);
+        if (output) {
+            *output += buf;
+        }
+        return copies.empty() ? 1 : 0;
+    }
+    // A grid of world-resident actors BEHIND Link, for measuring what an actor costs a tick:
+    //   benchspawn <actor> <n> [params] [dist] [cols] [spacing] [rotx]
+    // <actor> is an ActorDB name (Rs_Npc, Rs_ItemPickup). Row 0 is `dist` behind Link, `cols` wide at `spacing`;
+    // each further row is `spacing` further back. Each actor spawns 60 units up, so gravity settles it onto the
+    // floor below. `params` and `rotx` go to Actor_Spawn as they are: Rs_Npc reads params as its NpcId (0, the
+    // Cook, spawns his Rs_NpcModel child as a scene placement does); Rs_ItemPickup reads params as the item and
+    // rotx as the count. The marker reports how many spawned (the actor heap can refuse), the heap left, and the
+    // static-collision cell under the grid's middle beside the scene's worst: dense or open ground. rc=1 unless
+    // all n spawned.
+    if (args.size() >= 4 && args[1] == "benchspawn") {
+        const int32_t actorId = ActorDB::Instance->RetrieveId(args[2]);
+        int32_t n = 0;
+        int32_t params = 0;
+        int32_t cols = 10;
+        int32_t rotx = 0;
+        float dist = 600.0f;
+        float spacing = 60.0f;
+        if (actorId < 0 || !ParseInt(args[3], &n) || n < 0 || n > 2000 || !ParseIntArg(args, 4, 0, &params) ||
+            (args.size() > 5 && !ParseFloat(args[5], &dist)) || !ParseIntArg(args, 6, 10, &cols) || cols < 1 ||
+            (args.size() > 7 && !ParseFloat(args[7], &spacing)) || !ParseIntArg(args, 8, 0, &rotx)) {
+            if (output) {
+                *output += "benchspawn <ActorDB name> <n 0-2000> [params] [dist] [cols] [spacing] [rotx]";
+            }
+            return 1;
+        }
+        Player* player = GET_PLAYER(gPlayState);
+        const s16 yaw = player->actor.shape.rot.y;
+        const float fx = Math_SinS(yaw);
+        const float fz = Math_CosS(yaw);
+        const Vec3f base = player->actor.world.pos;
+        int32_t spawned = 0;
+        for (int32_t i = 0; i < n; i++) {
+            const float back = dist + (i / cols) * spacing;
+            const float lateral = ((i % cols) - (cols - 1) * 0.5f) * spacing;
+            const float x = base.x - fx * back + fz * lateral;
+            const float z = base.z - fz * back - fx * lateral;
+            if (Actor_Spawn(&gPlayState->actorCtx, gPlayState, static_cast<s16>(actorId), x, base.y + 60.0f, z,
+                            static_cast<s16>(rotx), yaw, 0, static_cast<s16>(params)) != nullptr) {
+                spawned++;
+            }
+        }
+        u32 heapMaxFree;
+        u32 heapFree;
+        u32 heapAlloc;
+        ZeldaArena_GetSizes(&heapMaxFree, &heapFree, &heapAlloc);
+        if (sCellStatsScene != gPlayState->sceneNum) {
+            RefreshCellStats();
+            sCellStatsScene = gPlayState->sceneNum;
+        }
+        // The static-collision cell under the grid's middle and its poly-list length (a point outside the scene's
+        // collision bounds reads the nearest cell on its edge).
+        const float midBack = dist + ((n > 0 ? (n - 1) / cols : 0) * spacing) * 0.5f;
+        Vec3f mid = { base.x - fx * midBack, base.y + 30.0f, base.z - fz * midBack };
+        Vec3i sector;
+        BgCheck_GetStaticLookupIndicesFromPos(&gPlayState->colCtx, &mid, &sector);
+        const CollisionContext& cc = gPlayState->colCtx;
+        const StaticLookup* midCell =
+            cc.lookupTbl + sector.x + sector.y * cc.subdivAmount.x + sector.z * cc.subdivAmount.x * cc.subdivAmount.y;
+        const uint32_t midLen = CellListLength(cc, midCell->floor.head) + CellListLength(cc, midCell->wall.head) +
+                                CellListLength(cc, midCell->ceiling.head);
+        char buf[400];
+        std::snprintf(buf, sizeof(buf),
+                      "benchspawn actor=%s id=0x%X n=%d spawned=%d params=%d dist=%.0f cols=%d spacing=%.0f yaw=%d "
+                      "heap_free_kb=%u grid_mid=%.0f,%.0f,%.0f grid_mid_cell=%u cell_max=%u "
+                      "cell_max_at=%.0f,%.0f,%.0f cell_size=%.0f,%.0f,%.0f",
+                      args[2].c_str(), static_cast<unsigned>(actorId) & 0xFFFF, n, spawned, params, dist, cols,
+                      spacing, static_cast<int>(yaw), heapFree / 1024, mid.x, mid.y, mid.z, midLen, sCellMax,
+                      sCellMaxAt.x, sCellMaxAt.y, sCellMaxAt.z, sCellMaxSize.x, sCellMaxSize.y, sCellMaxSize.z);
+        WriteMarker(buf);
+        if (output) {
+            *output += buf;
+        }
+        return spawned == n ? 0 : 1;
     }
     if (args.size() >= 2 && args[1] == "state") {
         return EmitState(output);
@@ -3215,10 +3910,22 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
             }
             return 1;
         }
-        SaveManager::Instance->LoadFile(static_cast<int>(fileNum));
+        // `loadsave <n> open` opens it as the file select does (Sram_OpenSave, then the OnLoadGame hooks), so `entrance=` is where the file
+        // would start. The session keeps its own file number either way.
+        int32_t startsAt = -1;
+        if (args.size() >= 4 && args[3] == "open") {
+            const int32_t was = gSaveContext.fileNum;
+            gSaveContext.fileNum = static_cast<int32_t>(fileNum);
+            Sram_OpenSave();
+            GameInteractor_ExecuteOnLoadGame(gSaveContext.fileNum);
+            gSaveContext.fileNum = was;
+            startsAt = gSaveContext.entranceIndex;
+        } else {
+            SaveManager::Instance->LoadFile(static_cast<int>(fileNum));
+        }
         char buf[128];
-        std::snprintf(buf, sizeof(buf), "loaded fileNum=%u slots=%d", fileNum,
-                      static_cast<int>(ARRAY_COUNT(gSaveContext.sceneFlags)));
+        std::snprintf(buf, sizeof(buf), "loaded fileNum=%u slots=%d entrance=0x%X", fileNum,
+                      static_cast<int>(ARRAY_COUNT(gSaveContext.sceneFlags)), startsAt);
         WriteMarker(buf);
         if (output) {
             *output += buf;
@@ -3290,6 +3997,16 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
     if (args.size() >= 2 && args[1] == "minimap") {
         const std::vector<std::string> sub(args.begin() + 2, args.end());
         return ConsoleSink::RunToMarkers(RsMinimapConsole_Run, sub, "rs_minimap ", output, WriteMarker);
+    }
+    // Our dungeons (Dungeons.h): `rs_dungeon op=...`, their keys, items and flags; a bare `agenttest dungeon` is the status.
+    if (args.size() >= 2 && args[1] == "dungeon") {
+        const std::vector<std::string> sub(args.begin() + 2, args.end());
+        return ConsoleSink::RunToMarkers(RsDungeonConsole_Run, sub, "rs_dungeon ", output, WriteMarker);
+    }
+    // The map of the one Link is in: `rs_dungeonmap op=...`; a bare `agenttest dungeonmap` is the status.
+    if (args.size() >= 2 && args[1] == "dungeonmap") {
+        const std::vector<std::string> sub(args.begin() + 2, args.end());
+        return ConsoleSink::RunToMarkers(RsDungeonMapConsole_Run, sub, "rs_dungeonmap ", output, WriteMarker);
     }
     // The world context and the scene picker (sturdy-bassoon#173 F5). The same prefix as the context's
     // own event markers: `rs_worldctx op=...` answers a question, `rs_worldctx event=...` is a change.
@@ -3363,6 +4080,10 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
         // The session sink: `pick` holds for this session only, never saved (#204 C4b).
         return ConsoleSink::RunToMarkers(RsAnimPropConsole_RunSession, sub, "rs_animprop ", output, WriteMarker);
     }
+    if (args.size() >= 3 && args[1] == "cropfield") {
+        const std::vector<std::string> sub(args.begin() + 2, args.end());
+        return ConsoleSink::RunToMarkers(RsCropFieldConsole_Run, sub, "rs_cropfield ", output, WriteMarker);
+    }
     // >= 2: a bare `agenttest lights` is `status` (#233).
     if (args.size() >= 2 && args[1] == "lights") {
         const std::vector<std::string> sub(args.begin() + 2, args.end());
@@ -3435,7 +4156,8 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
               "rooms | time <dawn|day|dusk|night|value> | eventflag <flag> [on|off] | sunssong | display | "
             "trace <ticks> | octrace <ticks> | ocstall <ms> <tick>|off | "
             "cutscene <index>|off | fog <near> <far> [r g b] [max=<m>]|world <start> <end> [r g b] [clip=<c>]|haze <H> <F>|status|off | tiers <near> <mid> <n> [mitb] [drawcull]|off | "
-            "roomdist [hysteresis]|off | uncull | kill <actor> | sceneflag <sceneId> [value] | "
+            "roomdist [hysteresis]|off | uncull | kill <actor> | framedetail [on|off] | lateread [on|off|status|trace <ticks>] | tickup [on|off|status]|[memo|cosm|hooks|dlist|npc|model|verify <0|1>]... | settle [status]|off|on [refresh]|verify [refresh] | standdown [status]|off|on [<collider> <update> <band>] | firec [status]|off|on|verify | "
+              "benchspawn <actor> <n> [params] [dist] [cols] [spacing] [rotx] | benchcheck <actor> | benchnudge <actor> <dx> <dy> <dz> [vy] | sceneflag <sceneId> [value] | "
             "worldflag count|<n> [0|1] | "
             "queststore count|<id> [status mask] | questpred <kind> <a> <b> <negate> | "
               "quest list|dump <id>|start <id>|setstep <id> <n>|clearstep <id> <n>|check <id> <n>|complete <id>|"
@@ -3449,7 +4171,9 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
               "worldmap [status]|storey ground|all|current|below|debug off|whole|link|block <w> <h>|pixel <x> <z> | "
               "rssprite [status]|info <token>|show <token> <x> <y> [<w> [<h>]]|layout|filter bilerp|point|"
               "blend xlu|cutout|panel on|off|clear | "
-              "minimap [status]|mode north|rotate|radius <tiles>|default|filter bilerp|point|snap on|off | "
+              "minimap [status]|icons|mode north|rotate|radius <tiles>|default|filter bilerp|point|snap on|off|"
+              "walls image|lines|wallwidth <n>|default|diagwidth <n>|default|diagstrength <percent>|default|"
+              "walledge crisp|soft | "
               "swim status|on|off|length <s>|default|budget <ticks>|drown|refuge here|clear|points | "
               "stairs list|dump <id>|menu <id> <row>|where|go <id> <row>|status|fade [ticks|default]|"
               "bump [on|off|default|hold <ticks|default>]|actors|badcheck | "
@@ -3457,7 +4181,8 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
               "interaction status|list|describe <id>|badcheck|spawn <id> <n> [dist] [cols] [spacing]|clear | "
               "boat list|spawn [<x> <z> [<yaw>]]|probe <x> <z>|water <x0> <z0> <x1> <z1> <y>|water clear|board [<idx>]|helm on|off [<idx>]|drive <t> <turn> <ticks>|"
               "lakehylia [on|off]|lakelevel [full|drained]|cam [..]|hud [on|off]|cull [on|off]|clear | "
-              "rsnpc status|blend [on|off|default]|fade [<s>|default]|play <idx|all> <name>|palette [on|off] | "
+              "rsnpc status|blend [on|off|default]|fade [<s>|default]|play <idx|all> <name>|palette [on|off]|"
+              "mtx [on|off|verify|room <slots>|room default] | "
               "balloon list|spawn [<x> <z> [<yaw> [<height>]]]|board [<idx>]|controls on|off [<idx>]|"
               "drive <t> <turn> <lift> <ticks>|tune [..]|cam [..]|abandon [..]|field [on|off]|clear | "
               "items list|give <item> [n]|take <item> [n]|set <item> <n>|reset|float <item> [n]|"
@@ -3467,6 +4192,7 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
               "rsambience [status]|on|off|max [<n>|default]|radius|gain <emitter|all> [<v>|default] | "
               "animprop status|list|pose <k|rest|clock>|reset|pick <tick|frame|default>|trace [<idx> <frames>]|"
               "selftest [plant]|plant [off|unheld] | "
+              "cropfield status|list|near [<n>]|cut <idx> <tile|all>|reset|stub <sway|still|none>|drops <n>|height <n>|blocks <on|off> | "
               "lights [status]|sunfirst [on|off|default]|pool [<n>|default]|shadow|shadowsmooth|shadowrate|"
               "shadowpulse|shadowinterp | "
               "graph [status]|reset|cap <opa|xlu|overlay> [<words>|default]|failsafe [on|off] | "
@@ -3477,7 +4203,7 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
               "baseline|tracks|testplay <track> <placeholder> [fade_in_s]|teststop [s]|combat ...] | "
             "keepinput [on|off] | kaleidoinput [on|off] | altassets [on|off] | staticbake [status|on|off|rebake|reset|link <a> <b>|sort on|off|props|"
               "scroll [list|clear|<path> <du> <dv>]|clock [<s>|run]|texclear|"
-              "wind [list|reset|saved|<key> <value>...]|xlu [on|off]] | "
+              "wind [list|reset|saved|<key> <value>...]|xlu [on|off]|rigid [on|off]|shade [on|off]] | "
               "colview [status|climb on|off] | "
               "imgui status|dump [kind]|click [kind:]<label>|clickat <x> <y>|key <name> | "
             "mipmaps [status|archive|on|off|lod <mode>|bias <n>] | save <fileNum> | loadsave <fileNum> | mark <text>";
@@ -3555,6 +4281,42 @@ roomdist                 pick the room by nearest centre
   [hysteresis]           extra distance before a room change
 uncull                   stop camera culling of every live actor
 kill <actor>             remove every live copy of an actor, name or id
+framedetail              the perf line's frame-account timers
+  on                     time the frame's parts (the default)
+  off                    stop timing them, to measure their cost
+lateread                 the late depth readback, for this session
+  on                     flare and glows read depth a tick late (the default)
+  off                    wait for the GPU's answer each tick
+  status                 report which is in force
+  trace <ticks>          sun depth, flare and glows each tick, 0 stops
+tickup                   the six idle per-tick savings, for this session
+  on                     all six (the default)
+  off                    look up, sweep and clean up every tick
+  status                 the switches, and what each has done so far
+  memo <0|1>             remember Link's display-list lookups
+  cosm <0|1>             skip the cosmetics sweep with no rainbow on
+  hooks <0|1>            skip the hook cleanup with nothing queued
+  dlist <0|1>            remember every other display list drawn by name
+  npc <0|1>              hold what each RS NPC's archive has
+  model <0|1>            hold a quest-giver's pointer to its model
+  verify <0|1>           check every remembered lookup against a fresh one
+settle                   actors standing still skip their floor check, this session
+  status                 the mode, the last tick's counts, what woke actors
+  off                    every one checks every tick, but the far ones: standdown off too
+  on [refresh]           skip it (the default), with a check every [refresh] ticks
+  verify [refresh]       check anyway, and count what a skip would have missed
+standdown                far RS actors leave the collider list and stand down, this session
+  status                 the distances, the last tick's counts, what woke actors
+  off                    every actor updates and registers wherever Link is
+  on [collider] [update] [band]   units from Link, all three or none (1000 1200 100)
+firec                    how matrices are recorded for in-between frames, this session
+  status                 the mode, the last tick's size, how it paired
+  off                    a tree of maps, built anew every tick: the control
+  on                     flat arrays, reused (the default)
+  verify                 both, and count in-between frames that differ
+benchspawn <actor> <n> [params] [dist] [cols] [spacing] [rotx]   a grid of n actors behind Link
+benchcheck <actor>       how many stand, on what, and a hash of where
+benchnudge <actor> <dx> <dy> <dz> [vy]   move every copy, thrown upward by vy
 sceneflag <scene> [value]   read or set a scene's chest and switch flags
 worldflag                read or set a project world flag
   count                  how many flags are set
@@ -3581,6 +4343,7 @@ worldctx =worldctx       the worldctx command's options
 worldmap =worldmap       the world map image: size, storey, Link's pixel
 rssprite =rssprite       draw packed RS sprites on screen by token
 minimap =minimap         the round HUD minimap: mode, radius, what it drew
+dungeonmap =dungeonmap   the dungeon map: the area, its style, what it drew
 swim =swim               the swim command's options
 stairs =stairs           the stairs command's options
 warps =warps             the warps command's options
@@ -3593,6 +4356,7 @@ trial =trial             the trial command's options
 rsfire =rsfire           the rsfire command's options
 rsambience =rsambience   the rsambience command's options
 animprop =animprop       the animprop command's options
+cropfield =cropfield     the cropfield command's options
 lights =lights           the lights command's options
 graph =graph             the graph command's options
 menu =menu               the menu command's options
@@ -3637,7 +4401,8 @@ void RegisterAgentTest() {
               "rooms | time <dawn|day|dusk|night|value> | eventflag <flag> [on|off] | sunssong | display | "
               "trace <ticks> | octrace <ticks> | ocstall <ms> <tick>|off | "
               "cutscene <index>|off | fog <near> <far> [r g b] [max=<m>]|world <start> <end> [r g b] [clip=<c>]|haze <H> <F>|status|off | tiers <near> <mid> <n> [mitb] [drawcull]|off | "
-              "roomdist [hysteresis]|off | uncull | kill <actor> | sceneflag <sceneId> [value] | "
+              "roomdist [hysteresis]|off | uncull | kill <actor> | framedetail [on|off] | lateread [on|off|status|trace <ticks>] | tickup [on|off|status]|[memo|cosm|hooks|dlist|npc|model|verify <0|1>]... | settle [status]|off|on [refresh]|verify [refresh] | standdown [status]|off|on [<collider> <update> <band>] | firec [status]|off|on|verify | "
+              "benchspawn <actor> <n> [params] [dist] [cols] [spacing] [rotx] | benchcheck <actor> | benchnudge <actor> <dx> <dy> <dz> [vy] | sceneflag <sceneId> [value] | "
               "worldflag count|<n> [0|1] | "
               "queststore count|<id> [status mask] | questpred <kind> <a> <b> <negate> | "
               "quest list|dump <id>|start <id>|setstep <id> <n>|clearstep <id> <n>|check <id> <n>|complete <id>|"
@@ -3651,7 +4416,9 @@ void RegisterAgentTest() {
               "worldmap [status]|storey ground|all|current|below|debug off|whole|link|block <w> <h>|pixel <x> <z> | "
               "rssprite [status]|info <token>|show <token> <x> <y> [<w> [<h>]]|layout|filter bilerp|point|"
               "blend xlu|cutout|panel on|off|clear | "
-              "minimap [status]|mode north|rotate|radius <tiles>|default|filter bilerp|point|snap on|off | "
+              "minimap [status]|icons|mode north|rotate|radius <tiles>|default|filter bilerp|point|snap on|off|"
+              "walls image|lines|wallwidth <n>|default|diagwidth <n>|default|diagstrength <percent>|default|"
+              "walledge crisp|soft | "
               "swim status|on|off|length <s>|default|budget <ticks>|drown|refuge here|clear|points | "
               "stairs list|dump <id>|menu <id> <row>|where|go <id> <row>|status|fade [ticks|default]|"
               "bump [on|off|default|hold <ticks|default>]|actors|badcheck | "
@@ -3659,7 +4426,8 @@ void RegisterAgentTest() {
               "interaction status|list|describe <id>|badcheck|spawn <id> <n> [dist] [cols] [spacing]|clear | "
               "boat list|spawn [<x> <z> [<yaw>]]|probe <x> <z>|water <x0> <z0> <x1> <z1> <y>|water clear|board [<idx>]|helm on|off [<idx>]|drive <t> <turn> <ticks>|"
               "lakehylia [on|off]|lakelevel [full|drained]|cam [..]|hud [on|off]|cull [on|off]|clear | "
-              "rsnpc status|blend [on|off|default]|fade [<s>|default]|play <idx|all> <name>|palette [on|off] | "
+              "rsnpc status|blend [on|off|default]|fade [<s>|default]|play <idx|all> <name>|palette [on|off]|"
+              "mtx [on|off|verify|room <slots>|room default] | "
               "balloon list|spawn [<x> <z> [<yaw> [<height>]]]|board [<idx>]|controls on|off [<idx>]|"
               "drive <t> <turn> <lift> <ticks>|tune [..]|cam [..]|abandon [..]|field [on|off]|clear | "
               "items list|give <item> [n]|take <item> [n]|set <item> <n>|reset|float <item> [n]|"
@@ -3669,6 +4437,7 @@ void RegisterAgentTest() {
               "rsambience [status]|on|off|max [<n>|default]|radius|gain <emitter|all> [<v>|default] | "
               "animprop status|list|pose <k|rest|clock>|reset|pick <tick|frame|default>|trace [<idx> <frames>]|"
               "selftest [plant]|plant [off|unheld] | "
+              "cropfield status|list|near [<n>]|cut <idx> <tile|all>|reset|stub <sway|still|none>|drops <n>|height <n>|blocks <on|off> | "
               "lights [status]|sunfirst [on|off|default]|pool [<n>|default]|shadow|shadowsmooth|shadowrate|"
               "shadowpulse|shadowinterp | "
               "graph [status]|reset|cap <opa|xlu|overlay> [<words>|default]|failsafe [on|off] | "
@@ -3679,7 +4448,7 @@ void RegisterAgentTest() {
               "fadein <s>|baseline|tracks|testplay <track> <placeholder> [fade_in_s]|teststop [s]|combat ...] | "
               "keepinput [on|off] | kaleidoinput [on|off] | altassets [on|off] | staticbake [status|on|off|rebake|reset|link <a> <b>|sort on|off|props|"
               "scroll [list|clear|<path> <du> <dv>]|clock [<s>|run]|texclear|"
-              "wind [list|reset|saved|<key> <value>...]|xlu [on|off]] | "
+              "wind [list|reset|saved|<key> <value>...]|xlu [on|off]|rigid [on|off]|shade [on|off]] | "
               "colview [status|climb on|off] | "
               "imgui status|dump [kind]|click [kind:]<label>|clickat <x> <y>|key <name> | "
               "mipmaps [status|archive|on|off|lod <mode>|bias <n>] | save <fileNum> | loadsave <fileNum> | mark <text>. "
@@ -3692,8 +4461,12 @@ void RegisterAgentTest() {
 
 static RegisterShipInitFunc initFunc(RegisterAgentTest);
 
-// AgentTest.h, sturdy-bassoon#253: one clock read a rendered frame, for the perf marker's frame_max_ms.
-extern "C" void AgentTest_NoteFrameEnd(void) {
+// AgentTest.h, sturdy-bassoon#253: one clock read a frame attempt, for the perf marker's frame_* and tickf_/restf_
+// fields. Agent mode only: nothing else reads them.
+extern "C" void AgentTest_NoteFrameEnd(int rendered, int firstOfTick) {
+    if (!sAgentMode) {
+        return;
+    }
     const auto now = std::chrono::steady_clock::now();
     if (sFrameHave) {
         const double ms = std::chrono::duration<double, std::milli>(now - sFrameLast).count();
@@ -3704,6 +4477,23 @@ extern "C" void AgentTest_NoteFrameEnd(void) {
     }
     sFrameLast = now;
     sFrameHave = true;
+
+    // tickf/restf. A dropped attempt neither ends a gap nor uses up the tick, so the next rendered frame's gap
+    // spans it and that frame is still the tick's.
+    if (firstOfTick) {
+        sTickPending = true;
+    }
+    if (!rendered) {
+        sFrameDrops++;
+        return;
+    }
+    if (sRenderedHave) {
+        const double ms = std::chrono::duration<double, std::milli>(now - sRenderedLast).count();
+        (sTickPending ? sTickf : sRestf).Add(ms);
+    }
+    sTickPending = false;
+    sRenderedLast = now;
+    sRenderedHave = true;
 }
 
 // The marker channel, opened up to gameplay code (sturdy-bassoon#58 P3). This is what lets an actor

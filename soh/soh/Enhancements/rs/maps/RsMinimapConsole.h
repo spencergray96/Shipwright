@@ -12,7 +12,9 @@
 //       op=status scene=0x<id> handled=1 drawn=<0|1> mode=<north|rotate> radius=<tiles> link_px=<x>,<y>
 //         rot_deg=<deg> blocks=<n> words=<n> arrows=<n> icons=<n> entrance=<0|1> alpha=<minimapAlpha>
 //         minimap_off=<R_MINIMAP_DISABLED> filter=<bilerp|point> snap=<on|off> snap_px=<step> centre=<x>,<y>
-//         storey_mode=<mode> link_storey=<k>
+//         storey_mode=<mode> link_storey=<k> walls=<image|lines> wall_width=<n> diag_width=<n> diag_strength=<%>
+//         wall_edge=<crisp|soft> lines=<n> wall_px=<w> diag_px=<w>
+//       lines: wall lines drawn last frame (0 in image); wall_px, diag_px: the two widths in screen pixels (#364).
 //       snap_px: last frame's north-up scroll step in HUD ortho units (240 / the render height; 0 when nothing
 //       was snapped - rotate mode, or snap off).
 //       drawn is last frame's: the map was visible (not toggled off with L, hidden, paused or faded to 0).
@@ -44,6 +46,12 @@
 //   minimap snap on|off
 //       north-up, the map's scroll on whole screen pixels (not saved; on by default). off is round 2's sub-pixel
 //       scroll, kept for the shimmer A/B. Then the status line.
+//   minimap walls image|lines                 the picture's own pixels, or lines at the screen's resolution (#364)
+//   minimap wallwidth <n>|default             straight walls as lines, hundredths of an RS tile (10-200, default 50)
+//   minimap diagwidth <n>|default             diagonals as lines, the same unit (default 50)
+//   minimap diagstrength <percent>|default    diagonals' opacity (10-100, default 100)
+//   minimap walledge crisp|soft               a line's edge blends over one screen pixel, or over its whole width
+//       all saved, live. Then the status line; a value out of range answers error=bad_<sub>.
 //
 // rc: 0 for every read and every write that took; 1 for an unknown subcommand or a refused argument.
 int32_t RsMinimapConsole_Run(const std::vector<std::string>& args, std::vector<std::string>& lines);

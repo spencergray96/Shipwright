@@ -103,6 +103,15 @@ struct HeldAnimCopy {
 };
 std::map<std::pair<std::string, s32>, HeldAnimCopy> sAnimCopies; // by (declared path, copy)
 std::map<std::string, ArchiveList> sAnimLists;                           // every list a copy holds, by path
+// A held crop field (sturdy-bassoon#320), its arrays kept where the record points as a copy's are.
+struct HeldCropField {
+    ArchivePropsCropField f = {};
+    s32 check = 0;
+    std::vector<ArchivePropsCropTile> tiles;
+    std::vector<ArchivePropsCropBlock> blocks;
+};
+std::map<std::string, std::map<s32, HeldCropField>> sCropFields; // by declared path, then field
+constexpr const char* CROPS_SUFFIX = ".crops";
 u32 sGeneration = 1;
 constexpr const char* ANIM_SUFFIX = ".anim";
 
@@ -226,7 +235,7 @@ Held Resolve(const char* path) {
     auto archives = Ship::Context::GetRawInstance()->GetResourceManager()->GetArchiveManager();
     if (h.lists[ARCHIVE_PROPS_PASS_OPA].state == Resolved::Listed ||
         h.lists[ARCHIVE_PROPS_PASS_XLU].state == Resolved::Listed ||
-        archives->HasFile(std::string(path) + ANIM_SUFFIX)) {
+        archives->HasFile(std::string(path) + ANIM_SUFFIX) || archives->HasFile(std::string(path) + CROPS_SUFFIX)) {
         h.scrolls = RegisterScrolls(path);
     }
     return h;
@@ -316,6 +325,78 @@ Gfx* HoldAnimList(const std::string& path, bool optional, bool* missing) {
         *missing = true;
     }
     return l.state == Resolved::Listed ? l.key : nullptr;
+}
+
+ArchivePropsCropLists HoldCropLists(const std::string& path, bool* missing) {
+    ArchivePropsCropLists l;
+    l.standing = HoldAnimList(path, false, missing);
+    l.stub = HoldAnimList(path + ".stub", false, missing);
+    l.still = HoldAnimList(path + ".still", false, missing);
+    return l;
+}
+
+// `<path>.crops` (ArchivePropLists.h, CROP FIELDS), read once a bake group with every list it names. False, with
+// nothing kept, when a line does not read or a list is missing.
+bool ReadCropFields(const std::string& path, const std::vector<char>& bytes, size_t offset,
+                    std::map<s32, HeldCropField>& out) {
+    struct Line {
+        s32 block;
+        std::string id;
+        Vec3f pos;
+    };
+    std::map<s32, std::vector<Line>> lines;
+    std::istringstream in(std::string(bytes.begin() + (std::ptrdiff_t)std::min(offset, bytes.size()), bytes.end()));
+    std::string line;
+    s32 field = -1;
+    while (std::getline(in, line)) {
+        std::istringstream words(line);
+        std::string what;
+        if (!(words >> what) || what[0] == '#') {
+            continue;
+        }
+        if (what == "field") {
+            s32 check;
+            f32 height;
+            if (!(words >> field >> check >> height)) {
+                return false;
+            }
+            out[field].check = check;
+            out[field].f.height = height;
+            continue;
+        }
+        Line t;
+        if (what != "tile" || field < 0 || !(words >> t.block >> t.id >> t.pos.x >> t.pos.y >> t.pos.z)) {
+            return false;
+        }
+        lines[field].push_back(std::move(t));
+    }
+    const std::string dir = path.substr(0, path.rfind('/'));
+    bool missing = false;
+    for (auto& [n, held] : out) {
+        std::vector<Line>& tiles = lines[n];
+        if (tiles.empty()) {
+            return false;
+        }
+        std::stable_sort(tiles.begin(), tiles.end(), [](const Line& a, const Line& b) { return a.block < b.block; });
+        Vec3f lo = tiles[0].pos, hi = tiles[0].pos;
+        for (const Line& t : tiles) {
+            if (held.blocks.empty() || t.block != tiles[held.tiles.size() - 1].block) {
+                held.blocks.push_back({ (s32)held.tiles.size(), 0,
+                                        HoldCropLists(dir + "/crops/" + std::to_string(n) + "_" + std::to_string(t.block),
+                                                      &missing) });
+            }
+            held.blocks.back().count++;
+            held.tiles.push_back({ t.pos, HoldCropLists(dir + "/copies/" + t.id + "/crop", &missing) });
+            lo = { std::min(lo.x, t.pos.x), t.pos.y, std::min(lo.z, t.pos.z) };
+            hi = { std::max(hi.x, t.pos.x), t.pos.y, std::max(hi.z, t.pos.z) };
+        }
+        held.f.tileCount = (s32)held.tiles.size();
+        held.f.blockCount = (s32)held.blocks.size();
+        held.f.radius = std::hypot(hi.x - lo.x, hi.z - lo.z) / 2.0f + 30.0f;
+        held.f.tiles = held.tiles.data();
+        held.f.blocks = held.blocks.data();
+    }
+    return !missing;
 }
 
 // A held copy's flips (ArchivePropLists.h, FLIP HEADS): one a pass with a list in some pose, on the copy's own
@@ -491,6 +572,55 @@ extern "C" const ArchivePropsAnimCopy* ArchiveProps_AnimCopy(PlayState* play, s3
     return &stored;
 }
 
+extern "C" const ArchivePropsCropField* ArchiveProps_CropField(PlayState* play, s32 roomNum, s32 list, s32 field,
+                                                               s32 check, s32 maxTiles, s32* miss) {
+    *miss = ARCHIVE_PROPS_ANIM_NO_LIST;
+    if (play == nullptr) {
+        return nullptr;
+    }
+    auto declared = sDeclared.find({ play->sceneNum, roomNum });
+    if (declared == sDeclared.end() || list < 0 || list >= (s32)declared->second.size()) {
+        return nullptr;
+    }
+    const std::string path = declared->second[list];
+    if (sHeld.find(path) == sHeld.end()) {
+        sHeld.emplace(path, Resolve(path.c_str()));
+    }
+    auto held = sCropFields.find(path);
+    if (held == sCropFields.end()) {
+        held = sCropFields.emplace(path, std::map<s32, HeldCropField>{}).first;
+        auto archives = Ship::Context::GetRawInstance()->GetResourceManager()->GetArchiveManager();
+        if (archives->HasFile(path + CROPS_SUFFIX)) {
+            std::shared_ptr<Ship::File> file = archives->LoadFile(path + CROPS_SUFFIX);
+            if (file == nullptr || file->Buffer == nullptr ||
+                !ReadCropFields(path, *file->Buffer, file->BufferOffset, held->second)) {
+                SPDLOG_WARN("[staticbake] archive prop list {}: its crop table does not read, or names a list the "
+                            "archive lacks, so none of its fields draw (sturdy-bassoon#320)",
+                            path);
+                held->second.clear();
+            }
+        }
+    }
+    if (held->second.empty()) {
+        *miss = ARCHIVE_PROPS_ANIM_NO_TABLE;
+        return nullptr;
+    }
+    auto found = held->second.find(field);
+    if (found == held->second.end() || found->second.f.tileCount > maxTiles) {
+        *miss = ARCHIVE_PROPS_ANIM_NO_LINE;
+        return nullptr;
+    }
+    if (found->second.check != check) {
+        *miss = ARCHIVE_PROPS_ANIM_CHECK;
+        SPDLOG_WARN("[staticbake] archive prop list {}: crop field {} has check {}, its row {}: the scene and the archive "
+                    "are from two exports, so it draws nothing until the game is built (sturdy-bassoon#320)",
+                    path, field, found->second.check, check);
+        return nullptr;
+    }
+    *miss = ARCHIVE_PROPS_ANIM_OK;
+    return &found->second.f;
+}
+
 extern "C" void ArchiveProps_AnimSetOrigin(const ArchivePropsAnimCopy* copy, double origin) {
     if (copy == nullptr) {
         return;
@@ -530,6 +660,10 @@ extern "C" const char* ArchiveProps_AnimMissName(s32 miss) {
 }
 
 namespace ArchiveProps {
+
+uint32_t RegisterListScrolls(const char* path) {
+    return RegisterScrolls(path);
+}
 
 uint32_t OfferRoom(s32 sceneNum, s32 roomNum) {
     const RoomKey room = { sceneNum, roomNum };
@@ -602,6 +736,7 @@ void ReleaseHeld() {
     sHeld.clear();
     // The actor-drawn copies' too (#204): a live Rs_AnimProp sees the generation move and asks again.
     sAnimCopies.clear();
+    sCropFields.clear();
     sAnimLists.clear();
     sAnimTables.clear();
     sGeneration++;

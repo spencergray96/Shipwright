@@ -53,6 +53,9 @@ std::shared_ptr<Fast::DisplayList> Load(const char* path, bool quiet = false) {
     }
     SPDLOG_INFO("[rs_boat] drawing a boat from {}", path);
     sLengths[(const Gfx*)list->Instructions.data()] = (u32)list->Instructions.size();
+    // Its textures that scroll in RS (Nieve's fire cape, sturdy-bassoon#352), before the caller can offer the list to
+    // the bake: a baked draw keeps the rate it was recorded under. The rates bind to image paths and outlive the list.
+    ArchiveProps::RegisterListScrolls(path);
     return list;
 }
 
@@ -345,6 +348,12 @@ extern "C" const RsNpcLimbs* RsBoat_Limbs(const char* listPath, const char* name
         found = sLimbs.emplace(path, ReadLimbs(path)).first;
     }
     return found->second != nullptr ? &found->second->c : nullptr;
+}
+
+// A std::map never moves what it holds, so the address stays good.
+extern "C" RsNpcTables* RsBoat_NpcTables(const char* listPath) {
+    static std::map<std::string, RsNpcTables> sNpcTables;
+    return &sNpcTables[listPath];
 }
 
 extern "C" const char* RsBoat_AnimRestPath(const char* listPath, s32 copy) {

@@ -33,6 +33,7 @@ namespace {
 
 constexpr float kPi = 3.14159265358979f;
 constexpr int32_t kSides = 64;  // the circle's polygon
+constexpr float kAnchorCell = 128.0f; // the anchor's grid, in image pixels
 constexpr float kFix = 4.0f;    // vertex units an image pixel: sub-pixel circle edges, the whole image in s16
 // Where the circle's bounding box sits by default, in N64 top-left pixels: vanilla's overworld map corner
 // (R_OW_MINIMAP_X/Y's 238/164 start, nudged so a 64 px circle sits inside 248..312 x 164..228).
@@ -379,6 +380,89 @@ void OnBlock(Gfx** gfx,int16_t bx, int16_t by, int16_t bw, int16_t bh, int16_t l
     (*(int32_t*)user)++;
 }
 
+// --- the walls as lines (#364) ----------------------------------------------------------------------------
+// One frame's line drawing: where its vertices are measured from, and the widths, all in IMAGE pixels.
+struct Lines {
+    float ax = 0, ay = 0; // the anchor: vertices are (image px - anchor) * fix
+    float fix = 16.0f;
+    float gridX = 0;      // north-up: a screen pixel in image pixels (0: not snapped)
+    float gridY = 0;
+    bool odd = false;     // the straight walls are an odd number of screen pixels wide
+    float wall = 0, diag = 0;       // half widths
+    float wallRamp = 0, diagRamp = 0; // half the blended edge's width
+    float diagAlpha = 1;
+    float insideSq = 0;   // a point nearer Link than this (squared) is inside the 64-gon
+    int32_t count = 0;
+};
+Lines sLines;
+
+// One convex strip of a line, its alpha falling from 1 to 0 between `inner` and `outer` from the line through (px, py)
+// with unit normal (nx, ny); clipped to the circle.
+void PushStrip(const P& a, const P& b, const P& c, const P& d, float px, float py, float nx, float ny, float inner,
+               float outer, float alpha) {
+    sPoly.assign({ a, b, c, d });
+    bool inside = true;
+    for (const P& q : sPoly) {
+        const float dx = q.x - sFrame.lpx, dy = q.y - sFrame.lpy;
+        inside = inside && dx * dx + dy * dy <= sLines.insideSq;
+    }
+    if (!inside) {
+        ClipConvex(sPoly, sScratch, sCircle, sFrame.lpx, sFrame.lpy);
+    }
+    PushFanWith(*sFrame.dl, sPoly, [&](Vtx* v, const P& q) {
+        const float off = std::fabs((q.x - px) * nx + (q.y - py) * ny);
+        const float t = std::clamp((outer - off) / (outer - inner), 0.0f, 1.0f);
+        v->v.ob[0] = (int16_t)std::lround((q.x - sLines.ax) * sLines.fix);
+        v->v.ob[1] = (int16_t)std::lround(-(q.y - sLines.ay) * sLines.fix);
+        v->v.ob[2] = 0;
+        v->v.flag = 0;
+        v->v.tc[0] = v->v.tc[1] = 0;
+        v->v.cn[0] = v->v.cn[1] = v->v.cn[2] = 255;
+        v->v.cn[3] = (uint8_t)std::lround(255.0f * alpha * t);
+    });
+}
+
+// A wall coordinate moved onto the screen's pixel grid (north-up): a pixel's centre for an odd width, its edge for an
+// even one, so equal walls cover equal pixels. The anchor is on the grid, so it can be measured from.
+float SnapLine(float v, float anchor, float grid) {
+    if (grid <= 0.0f) {
+        return v;
+    }
+    const float r = (v - anchor) / grid;
+    return anchor + (sLines.odd ? std::floor(r) + 0.5f : std::round(r)) * grid;
+}
+
+void OnEdge(float x0, float y0, float x1, float y1, bool meets0, bool meets1, void*) {
+    const bool diagonal = x0 != x1 && y0 != y1;
+    x0 = SnapLine(x0, sLines.ax, sLines.gridX);
+    x1 = SnapLine(x1, sLines.ax, sLines.gridX);
+    y0 = SnapLine(y0, sLines.ay, sLines.gridY);
+    y1 = SnapLine(y1, sLines.ay, sLines.gridY);
+    const float len = std::sqrt((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0));
+    if (len <= 0.0f) {
+        return;
+    }
+    const float half = diagonal ? sLines.diag : sLines.wall;
+    const float ramp = diagonal ? sLines.diagRamp : sLines.wallRamp;
+    const float inner = std::max(half - ramp, 0.0f), outer = half + ramp;
+    const float ux = (x1 - x0) / len, uy = (y1 - y0) / len;
+    const float nx = -uy, ny = ux;
+    // An end that meets another wall reaches into it to close the corner: a straight one by its half width, a
+    // diagonal by tan(22.5 degrees) of it, whose corners then stay inside the straight wall's. A free end stops flat
+    // at its point, so a doorway keeps its whole width.
+    const float reach = diagonal ? half * 0.4142f : half;
+    const P a = { x0 - (meets0 ? ux * reach : 0.0f), y0 - (meets0 ? uy * reach : 0.0f) };
+    const P b = { x1 + (meets1 ? ux * reach : 0.0f), y1 + (meets1 ? uy * reach : 0.0f) };
+    auto at = [&](const P& p, float off) { return P{ p.x + nx * off, p.y + ny * off }; };
+    const float alpha = diagonal ? sLines.diagAlpha : 1.0f;
+    if (inner > 0.0f) {
+        PushStrip(at(a, -inner), at(b, -inner), at(b, inner), at(a, inner), x0, y0, nx, ny, inner, outer, alpha);
+    }
+    PushStrip(at(a, inner), at(b, inner), at(b, outer), at(a, outer), x0, y0, nx, ny, inner, outer, alpha);
+    PushStrip(at(a, -outer), at(b, -outer), at(b, -inner), at(a, -inner), x0, y0, nx, ny, inner, outer, alpha);
+    sLines.count++;
+}
+
 // The circle's centre on screen (centre-origin, y up), following vanilla's minimap cosmetics: the anchor, PosX/Y
 // and the HUD margins, the way Minimap_Draw places its overworld map.
 void Centre(float* cx, float* cy) {
@@ -458,6 +542,65 @@ extern "C" void RsMinimap_SetRadiusTiles(int32_t tiles) {
     CVarSave();
 }
 
+extern "C" RsMinimapWalls RsMinimap_Walls(void) {
+    return CVarGetInteger(CVAR_RS_MINIMAP_WALLS, RS_MINIMAP_WALLS_DEFAULT) == RS_MINIMAP_WALLS_LINES
+               ? RS_MINIMAP_WALLS_LINES
+               : RS_MINIMAP_WALLS_IMAGE;
+}
+
+extern "C" void RsMinimap_SetWalls(RsMinimapWalls walls) {
+    CVarSetInteger(CVAR_RS_MINIMAP_WALLS, (int32_t)walls);
+    CVarSave();
+}
+
+namespace {
+bool SaveInRange(const char* cvar, int32_t v, int32_t lo, int32_t hi) {
+    if (v < lo || v > hi) {
+        return false;
+    }
+    CVarSetInteger(cvar, v);
+    CVarSave();
+    return true;
+}
+} // namespace
+
+extern "C" int32_t RsMinimap_WallWidth(void) {
+    return std::clamp(CVarGetInteger(CVAR_RS_MINIMAP_WALL_WIDTH, RS_MINIMAP_WALL_WIDTH_DEFAULT),
+                      RS_MINIMAP_WALL_WIDTH_MIN, RS_MINIMAP_WALL_WIDTH_MAX);
+}
+
+extern "C" bool RsMinimap_SetWallWidth(int32_t hundredths) {
+    return SaveInRange(CVAR_RS_MINIMAP_WALL_WIDTH, hundredths, RS_MINIMAP_WALL_WIDTH_MIN, RS_MINIMAP_WALL_WIDTH_MAX);
+}
+
+extern "C" int32_t RsMinimap_DiagWidth(void) {
+    return std::clamp(CVarGetInteger(CVAR_RS_MINIMAP_DIAG_WIDTH, RS_MINIMAP_DIAG_WIDTH_DEFAULT),
+                      RS_MINIMAP_WALL_WIDTH_MIN, RS_MINIMAP_WALL_WIDTH_MAX);
+}
+
+extern "C" bool RsMinimap_SetDiagWidth(int32_t hundredths) {
+    return SaveInRange(CVAR_RS_MINIMAP_DIAG_WIDTH, hundredths, RS_MINIMAP_WALL_WIDTH_MIN, RS_MINIMAP_WALL_WIDTH_MAX);
+}
+
+extern "C" int32_t RsMinimap_DiagStrength(void) {
+    return std::clamp(CVarGetInteger(CVAR_RS_MINIMAP_DIAG_STRENGTH, RS_MINIMAP_DIAG_STRENGTH_DEFAULT),
+                      RS_MINIMAP_DIAG_STRENGTH_MIN, RS_MINIMAP_DIAG_STRENGTH_MAX);
+}
+
+extern "C" bool RsMinimap_SetDiagStrength(int32_t percent) {
+    return SaveInRange(CVAR_RS_MINIMAP_DIAG_STRENGTH, percent, RS_MINIMAP_DIAG_STRENGTH_MIN,
+                       RS_MINIMAP_DIAG_STRENGTH_MAX);
+}
+
+extern "C" bool RsMinimap_WallSoft(void) {
+    return CVarGetInteger(CVAR_RS_MINIMAP_WALL_SOFT, 0) != 0;
+}
+
+extern "C" void RsMinimap_SetWallSoft(bool soft) {
+    CVarSetInteger(CVAR_RS_MINIMAP_WALL_SOFT, soft ? 1 : 0);
+    CVarSave();
+}
+
 extern "C" void RsMinimap_GetStats(RsMinimapStats* out) {
     if (out == nullptr) {
         return;
@@ -467,7 +610,7 @@ extern "C" void RsMinimap_GetStats(RsMinimapStats* out) {
     if (gPlayState == nullptr || gPlayState->state.frames - sStats.frame > 1) {
         out->handled = RsMinimap_Handles(gPlayState);
         out->drawn = false;
-        out->blocks = out->arrows = out->icons = out->words = 0;
+        out->blocks = out->arrows = out->icons = out->words = out->lines = 0;
     }
 }
 
@@ -625,9 +768,71 @@ extern "C" void RsMinimap_Draw(PlayState* play, bool visible) {
     // circle's position and Link's arrow do not move.
     const uint32_t renderH = OTRGetGameRenderHeight();
     sSnapGrid = (sSnap && !rotate && renderH > 0) ? (float)SCREEN_HEIGHT / (float)renderH : 0.0f;
-    FrameInterpolation_MatrixSnapTranslation(sSnapGrid, sSnapGrid);
+    // The HUD ortho reaches the GPU as s15.16, truncated: 1/160 is 409/65536, 1/120 is 546/65536 (#309). So a screen
+    // pixel is a little more than 240 / H units, most of all in x, and a step without it drifts off the pixel grid
+    // across the circle.
+    const float snapX = sSnapGrid * (65536.0f / (160.0f * 409.0f));
+    const float snapY = sSnapGrid * (65536.0f / (120.0f * 546.0f));
+    FrameInterpolation_MatrixSnapTranslation(snapX, snapY);
     Mtx* mapMtx = Matrix_NewMtx(gfxCtx, (char*)__FILE__, __LINE__);
     sFrame.mapMtx = mapMtx;
+
+    // The wall lines' matrix (#364): the map's, but finer and measured from an ANCHOR near Link. A tick's matrix is
+    // s15.16, truncated, and a whole-map coordinate in fine units would lose a screen pixel to that; from the anchor it
+    // loses a fraction of one. North-up the scale is a whole number of 65536ths, `unit`, and `fix` makes up the
+    // difference, so nothing is lost and the units can be as fine as s16 allows (a quarter is added so that no float
+    // rounding truncates to the one below). Rotating, the turn's sines are truncated whatever the scale, so `fix`
+    // balances that against the vertices' own rounding. North-up the anchor sits on the screen's pixel grid, so the lines' translation snaps exactly as
+    // the map's does. The anchor moves a cell at a time. A cell's matrix is recorded under a key of its own, and a new
+    // cell is recorded one tick before it is drawn from, so the frames between always have two ticks of the same
+    // anchor to interpolate: no line steps on the tick it moves.
+    const bool lines = RsMinimap_Walls() == RS_MINIMAP_WALLS_LINES;
+    const float screenPx = sFrame.scale * (float)std::max(renderH, 1u) / (float)SCREEN_HEIGHT; // an image px, on screen
+    const float wantFix = rotate ? std::max(std::sqrt(0.5f * sFrame.scale * 65536.0f / (radiusPx + kAnchorCell / 2)), 16.0f)
+                                 : std::min(24000.0f / (radiusPx + 1.5f * kAnchorCell), 128.0f);
+    const float unit = std::ceil(sFrame.scale / wantFix * 65536.0f);
+    sLines.fix = sFrame.scale * 65536.0f / unit;
+    const float lineScale = (unit + 0.25f) / 65536.0f / (sFrame.scale / kFix); // applied over the map's scale
+    sLines.gridX = snapX / sFrame.scale;
+    sLines.gridY = snapY / sFrame.scale;
+    auto recordCell = [&](int32_t cellX, int32_t cellY, float* ax, float* ay) {
+        auto onGrid = [](float v, float grid) { return grid > 0.0f ? std::round(v / grid) * grid : v; };
+        *ax = onGrid(cellX * kAnchorCell, sLines.gridX);
+        *ay = onGrid(cellY * kAnchorCell, sLines.gridY);
+        FrameInterpolation_RecordOpenChild(&sLines, cellX * 0x10000 + cellY);
+        Matrix_Push();
+        Matrix_Translate(*ax * kFix, -*ay * kFix, 0.0f, MTXMODE_APPLY);
+        Matrix_Scale(lineScale, lineScale, 1.0f, MTXMODE_APPLY);
+        FrameInterpolation_MatrixSnapTranslation(snapX, snapY);
+        Mtx* m = Matrix_NewMtx(gfxCtx, (char*)__FILE__, __LINE__);
+        Matrix_Pop();
+        FrameInterpolation_RecordCloseChild();
+        return m;
+    };
+    const int32_t cellX = (int32_t)std::floor(sFrame.lpx / kAnchorCell + 0.5f);
+    const int32_t cellY = (int32_t)std::floor(sFrame.lpy / kAnchorCell + 0.5f);
+    static int32_t sCellX = 0, sCellY = 0; // the cell drawn from: last tick's
+    static int16_t sCellScene = -1;
+    // A new scene, or a jump past the next cell (a teleport), starts again from Link's cell: the old one is too far for
+    // s16 vertices.
+    if (sCellScene != play->sceneNum || std::abs(cellX - sCellX) > 1 || std::abs(cellY - sCellY) > 1) {
+        sCellScene = play->sceneNum;
+        sCellX = cellX;
+        sCellY = cellY;
+    }
+    Mtx* lineMtx = recordCell(sCellX, sCellY, &sLines.ax, &sLines.ay);
+    if (cellX != sCellX || cellY != sCellY) {
+        float ax = 0, ay = 0;
+        recordCell(cellX, cellY, &ax, &ay);
+        sCellX = cellX;
+        sCellY = cellY;
+    }
+    sLines.count = 0;
+    float wallPx = std::max(RsMinimap_WallWidth() / 100.0f * info.pxPerTile * screenPx, 1.0f);
+    if (sSnapGrid > 0.0f) {
+        wallPx = std::round(wallPx); // whole pixels on the pixel grid
+    }
+    const float diagPx = std::max(RsMinimap_DiagWidth() / 100.0f * info.pxPerTile * screenPx, 1.0f);
 
     if (sFrame.visible) {
         // The circle in image pixels, around Link.
@@ -667,11 +872,34 @@ extern "C" void RsMinimap_Draw(PlayState* play, bool visible) {
         const size_t at = dl.size();
         dl.resize(at + 32);
         Gfx* p = &dl[at];
-        RsWorldMap_ForEachBlock(&p, play->sceneNum, sFrame.lpx - radiusPx, sFrame.lpy - radiusPx, 2 * radiusPx,
-                                2 * radiusPx, OnBlock, &blocks);
+        RsWorldMap_ForEachBlockEx(&p, play->sceneNum, sFrame.lpx - radiusPx, sFrame.lpy - radiusPx, 2 * radiusPx,
+                                  2 * radiusPx, OnBlock, &blocks, lines ? RS_WORLD_MAP_EDGELESS : 0u);
         dl.resize((size_t)(p - dl.data()));
         sStats.blocks = blocks;
         dl.push_back(gsSPTexture(0, 0, 0, G_TX_RENDERTILE, G_OFF));
+        uint8_t wall[3];
+        if (lines && RsWorldMap_WallColour(play->sceneNum, wall)) {
+            // Crisp, a line's edge blends over one screen pixel; soft, over its whole width, as the picture's own
+            // walls read through the bilinear filter. Both are the stated width at half strength.
+            const bool soft = RsMinimap_WallSoft();
+            sLines.odd = std::lround(wallPx) % 2 != 0;
+            sLines.wall = wallPx * 0.5f / screenPx;
+            sLines.diag = diagPx * 0.5f / screenPx;
+            sLines.wallRamp = soft ? sLines.wall : 0.5f / screenPx;
+            sLines.diagRamp = soft ? sLines.diag : 0.5f / screenPx;
+            sLines.diagAlpha = RsMinimap_DiagStrength() / 100.0f;
+            const float in = radiusPx * std::cos(kPi / kSides);
+            sLines.insideSq = in * in;
+            dl.push_back(gsDPPipeSync());
+            dl.push_back(gsSPMatrix(lineMtx, G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW));
+            dl.push_back(gsSPLoadGeometryMode(G_SHADE | G_SHADING_SMOOTH));
+            dl.push_back(gsDPSetCombineLERP(0, 0, 0, PRIMITIVE, SHADE, 0, PRIMITIVE, 0, 0, 0, 0, PRIMITIVE, SHADE, 0,
+                                            PRIMITIVE, 0));
+            dl.push_back(gsDPSetPrimColor(0, 0, wall[0], wall[1], wall[2], alpha));
+            const float m = 4.0f; // past the circle, so a cut end's flat side never shows inside it
+            RsWorldMap_ForEachEdge(play->sceneNum, sFrame.lpx - radiusPx - m, sFrame.lpy - radiusPx - m,
+                                   2 * (radiusPx + m), 2 * (radiusPx + m), OnEdge, nullptr);
+        }
     }
 
     // The arrows, behind vanilla's gate (minimapAlpha >= 0xAA). The vehicles' (and #307's icons) are printed on the
@@ -723,6 +951,9 @@ extern "C" void RsMinimap_Draw(PlayState* play, bool visible) {
     sStats.centerX = sFrame.cx;
     sStats.centerY = sFrame.cy;
     sStats.alpha = alpha;
+    sStats.lines = sLines.count;
+    sStats.wallPx = wallPx;
+    sStats.diagPx = diagPx;
     sStats.frame = play->state.frames;
 
     if (dl.empty()) {

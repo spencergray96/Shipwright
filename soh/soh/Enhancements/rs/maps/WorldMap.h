@@ -143,10 +143,12 @@ int32_t RsWorldMap_ForEachBlockEx(Gfx** gfx, int16_t sceneId, float srcX, float 
 // The wall colour: the TLUT's wall entry (2), so the lines match the picture's walls. False with no map.
 bool RsWorldMap_WallColour(int16_t sceneId, uint8_t rgb[3]);
 
-// Every wall segment of the current layer that touches source rect (srcX, srcY, srcW, srcH), clipped to it, in
-// IMAGE PIXELS (y down). For custom geometry, the way ForEachBlock is: #306's round minimap would clip these to
-// its circle and build its own quads. Returns the segments handed over (0 with no map or a version 3 file).
-typedef void (*RsWorldMapEdgeFn)(float x0, float y0, float x1, float y1, void* user);
+// Every wall segment of the current layer that touches source rect (srcX, srcY, srcW, srcH), WHOLE (not clipped: an end
+// cut by a moving rect moves with it, and snapping that end would tilt a diagonal), in IMAGE PIXELS (y down). For custom geometry, the way ForEachBlock is: the round minimap clips these to its circle
+// and builds its own quads (#364). meets0/meets1: that end meets another segment (so a caller can close the corner);
+// false for a free end - a doorway's side. Returns the segments handed over (0 with no
+// map or a version 3 file).
+typedef void (*RsWorldMapEdgeFn)(float x0, float y0, float x1, float y1, bool meets0, bool meets1, void* user);
 int32_t RsWorldMap_ForEachEdge(int16_t sceneId, float srcX, float srcY, float srcW, float srcH, RsWorldMapEdgeFn fn,
                                void* user);
 

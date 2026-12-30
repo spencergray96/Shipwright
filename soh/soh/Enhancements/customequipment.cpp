@@ -21,7 +21,7 @@ static const char* ResolveCustomChain(std::initializer_list<const char*> paths) 
         if (path == nullptr)
             continue;
         fallback = path;
-        if (ResourceGetIsCustomByName(path) || ResourceMgr_FileAltExists(path))
+        if (LinkLookup_HasReplacement(path))
             return path;
     }
     return fallback;
@@ -48,16 +48,16 @@ static const char* ResolveCustomFPSHand(const char* path) {
 }
 
 static Gfx* LoadGfxByName(const char* path) {
-    return path ? ResourceMgr_LoadGfxByName(path) : nullptr;
+    return path ? LinkLookup_LoadGfx(path) : nullptr;
 }
 
 static Gfx* LoadCustomGfx(const char* path) {
     if (!path)
         return nullptr;
     path = ResolveCustomFPSHand(path);
-    if (!ResourceMgr_FileAltExists(path) && !ResourceGetIsCustomByName(path))
+    if (!LinkLookup_HasReplacement(path))
         return nullptr;
-    return ResourceMgr_LoadGfxByName(path);
+    return LinkLookup_LoadGfx(path);
 }
 
 static u8 sLastValidSwordEquip = EQUIP_VALUE_SWORD_NONE;

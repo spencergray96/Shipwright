@@ -405,6 +405,20 @@ else()
 endif()
 add_dependencies(RsBoatArchives soh)
 
+# Put the RS music in mods/ on every build (sturdy-bassoon#358). It is rendered from the player's own RS cache by
+# sturdy-bassoon's `npm run import:rs-music`, which keeps the archive in the RS install root, outside every repo. No
+# archive is a warning, never a failed build: the zones that play RS music are then silent.
+add_custom_target(
+    RsMusicArchive ALL
+    COMMAND ${CMAKE_COMMAND}
+            -DDEFAULT_ROOT=${CMAKE_CURRENT_SOURCE_DIR}/../blender/rs-export
+            -DMODS=$<TARGET_FILE_DIR:soh>/mods
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/CMake/CopyRsMusic.cmake
+    COMMENT "Checking the RS music in mods/..."
+    VERBATIM
+)
+add_dependencies(RsMusicArchive soh)
+
 set_property(TARGET soh PROPERTY APPIMAGE_DESKTOP_FILE_TERMINAL YES)
 set_property(TARGET soh PROPERTY APPIMAGE_DESKTOP_FILE "${CMAKE_SOURCE_DIR}/scripts/linux/appimage/soh.desktop")
 set_property(TARGET soh PROPERTY APPIMAGE_ICON_FILE "${CMAKE_BINARY_DIR}/sohIcon.png")

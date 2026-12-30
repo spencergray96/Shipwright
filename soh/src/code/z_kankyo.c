@@ -235,6 +235,10 @@ LightningStrike gLightningStrike;
 s16 sLightningFlashAlpha;
 s16 D_8015FD7E;
 s16 D_8015FD80;
+// SoH: whether this tick's draw put the sun's pixel (D_8015FD7E, D_8015FD80) where the sun is. The lens flare
+// writes it only while the sun is in front of the camera; behind it, the pixel stays wherever the sun last was.
+static u8 sSunPixelFresh = false;
+static u8 sSunPixelFreshLastTick = false;
 LightNode* sNGameOverLightNode;
 LightInfo sNGameOverLightInfo;
 LightNode* sSGameOverLightNode;
@@ -260,10 +264,21 @@ u16 Environment_GetPixelDepth(s32 x, s32 y) {
 void Environment_GraphCallback(GraphicsContext* gfxCtx, void* param) {
     PlayState* play = (PlayState*)param;
 
+    u8 sampledFresh;
+
     OTRGetPixelDepthPrepare(D_8015FD7E, D_8015FD80);
     Lights_GlowCheckPrepare(play);
 
     D_8011FB44 = Environment_GetPixelDepth(D_8015FD7E, D_8015FD80);
+    // SoH: with the late depth readback the answer is the read issued last tick, at last tick's pixel. If the sun was
+    // behind the camera then, that pixel was a leftover from before, so the flare's first ticks back in front would
+    // test somewhere the sun no longer is. Read it as hidden instead. The synchronous read keeps vanilla's behaviour.
+    sampledFresh = OTRPixelDepthIsLate() ? sSunPixelFreshLastTick : true;
+    sSunPixelFreshLastTick = sSunPixelFresh;
+    sSunPixelFresh = false;
+    if (!sampledFresh) {
+        D_8011FB44 = 0;
+    }
     Lights_GlowCheck(play);
 }
 
@@ -1075,6 +1090,8 @@ void Environment_Update(PlayState* play, EnvironmentContext* envCtx, LightContex
                         }
 
                         // set light1 direction for the sun
+                        // SOH [sturdy-bassoon#360] RigidBake.cpp's SetFineLights repeats this without the rounding: keep
+                        // the two alike
                         envCtx->lightSettings.light1Dir[0] =
                             -(Math_SinS(((void)0, gSaveContext.dayTime) - 0x8000) * 120.0f);
                         envCtx->lightSettings.light1Dir[1] =
@@ -1601,6 +1618,7 @@ void Environment_DrawLensFlare(PlayState* play, EnvironmentContext* envCtx, View
             func_800C016C(play, &pos, &screenPos);
             D_8015FD7E = (s16)screenPos.x;
             D_8015FD80 = (s16)screenPos.y - 5.0f;
+            sSunPixelFresh = true;
             if (D_8011FB44 != 0xFFFC || screenPos.x < 0.0f || screenPos.y < shrink || screenPos.x > SCREEN_WIDTH ||
                 screenPos.y > (SCREEN_HEIGHT - shrink)) {
                 isOffScreen = true;

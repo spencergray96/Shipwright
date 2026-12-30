@@ -307,6 +307,11 @@ RsMenuEquipState RsMenu_EquipState() {
     state.sheathType = player != nullptr ? player->sheathType : -1;
     state.linkAge = gSaveContext.linkAge;
     state.playerSyncs = sPlayerSyncs;
+    state.heldAction = player != nullptr ? player->heldItemAction : -1;
+    state.firstPerson = player != nullptr ? (player->stateFlags1 & PLAYER_STATE1_FIRST_PERSON) != 0 : -1;
+    state.nockedArrow = player != nullptr && player->heldActor != nullptr && player->heldActor->id == ACTOR_EN_ARROW
+                            ? player->heldActor->params
+                            : -1;
     return state;
 }
 

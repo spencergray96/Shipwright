@@ -5,6 +5,9 @@
  */
 
 #include "z_en_boom.h"
+#include <stdio.h>
+#include "soh/Enhancements/rs/actors/RsActors.h"
+#include "soh/Enhancements/rs/actors/RsItemPickup.h"
 #include "objects/gameplay_keep/gameplay_keep.h"
 #include "soh/Enhancements/rs/actors/RsBoat.h"
 
@@ -107,6 +110,102 @@ void EnBoom_Destroy(Actor* thisx, PlayState* play) {
     Collider_DestroyQuad(play, &this->collider);
 }
 
+// #region SOH [Fork] Fetching items (sturdy-bassoon#320; z_en_boom.h)
+s32 EnBoom_CarryState(PlayState* play, Actor* item) {
+    Actor* a;
+
+    if (item->child == NULL) {
+        return EN_BOOM_CARRY_FREE;
+    }
+    if (item->child == &GET_PLAYER(play)->actor) {
+        return EN_BOOM_CARRY_GIVEN;
+    }
+    for (a = play->actorCtx.actorLists[ACTORCAT_MISC].head; a != NULL; a = a->next) {
+        if (a == item->child && a->id == ACTOR_EN_BOOM && a->update != NULL) {
+            return EN_BOOM_CARRY_HELD;
+        }
+    }
+    item->child = NULL;
+    return EN_BOOM_CARRY_FREE;
+}
+
+// The cylinder an item is touched by, or NULL for an actor that is no item, or one not to be fetched: collected already,
+// or a key item placed for a quest. Brought up to date here: an item no camera has reached has never updated, and its
+// cylinder would still stand at the scene's origin.
+static Cylinder16* EnBoom_ItemCylinder(Actor* a) {
+    if (a->update == NULL || a->parent != NULL) {
+        return NULL;
+    }
+    if (a->id == ACTOR_EN_ITEM00) {
+        EnItem00* item = (EnItem00*)a;
+        Collider_UpdateCylinder(a, &item->collider);
+        return item->unk_154 <= 0 ? &item->collider.dim : NULL;
+    }
+    if (a->id == ACTOR_RS_ITEM_PICKUP) {
+        RsItemPickup* item = (RsItemPickup*)a;
+        Collider_UpdateCylinder(a, &item->collider);
+        return item->valid && !item->key && !(a->params & RS_PICKUP_PARAMS_FLOAT) ? &item->collider.dim : NULL;
+    }
+    return NULL;
+}
+
+// Takes every item in the sweep the last draw made, then brings along all it has. When Link has `caught` it they are his.
+static void EnBoom_FetchItems(EnBoom* this, PlayState* play, s32 caught) {
+    static const s32 categories[] = { ACTORCAT_MISC, ACTORCAT_PROP, ACTORCAT_ITEMACTION };
+    Vec3f* quad = this->collider.dim.quad;
+    // Its first draw only notes where it is (func_80090480): the quad is a sweep once it starts from there.
+    const s32 swept = this->boomerangInfo.active && quad[0].x == this->boomerangInfo.base.x &&
+                      quad[0].y == this->boomerangInfo.base.y && quad[0].z == this->boomerangInfo.base.z;
+    TriNorm tris[2];
+    char line[96];
+    s32 count = 0;
+    s32 i;
+
+    if (swept) {
+        // CollisionCheck_AC_QuadVsCyl's two triangles.
+        Math3D_TriNorm(&tris[0], &quad[2], &quad[3], &quad[1]);
+        Math3D_TriNorm(&tris[1], &quad[2], &quad[1], &quad[0]);
+    }
+    for (i = 0; i < ARRAY_COUNT(categories); i++) {
+        Actor* a;
+
+        for (a = play->actorCtx.actorLists[categories[i]].head; a != NULL; a = a->next) {
+            Cylinder16* cyl = EnBoom_ItemCylinder(a);
+            Vec3f at;
+
+            if (cyl == NULL) {
+                continue;
+            }
+            if (swept && a->child == NULL &&
+                (Math3D_CylTriVsIntersect(cyl, &tris[0], &at) || Math3D_CylTriVsIntersect(cyl, &tris[1], &at))) {
+                a->child = &this->actor;
+                snprintf(line, sizeof(line), "rs_boomerang event=fetch item=%d x=%d z=%d", a->params & 0xFF,
+                         (s32)a->world.pos.x, (s32)a->world.pos.z);
+                RsAgent_Marker(line);
+            }
+            if (a->child != &this->actor) {
+                continue;
+            }
+            // In a ring round the boomerang, so a handful of them reads as one.
+            a->world.pos.x = this->actor.world.pos.x + Math_SinS((s16)(count * 0x2AAB)) * (count == 0 ? 0.0f : 9.0f);
+            a->world.pos.y = this->actor.world.pos.y;
+            a->world.pos.z = this->actor.world.pos.z + Math_CosS((s16)(count * 0x2AAB)) * (count == 0 ? 0.0f : 9.0f);
+            count++;
+            if (caught) {
+                // Out of view of the camera too (a quick recall catches it anywhere), so it is not left waiting there.
+                a->child = &GET_PLAYER(play)->actor;
+                a->world.pos = GET_PLAYER(play)->actor.world.pos;
+                a->flags |= ACTOR_FLAG_UPDATE_CULLING_DISABLED;
+            }
+        }
+    }
+    if (caught && count > 0) {
+        snprintf(line, sizeof(line), "rs_boomerang event=home items=%d", count);
+        RsAgent_Marker(line);
+    }
+}
+// #endregion
+
 void EnBoom_Fly(EnBoom* this, PlayState* play) {
     Actor* target;
     Player* player;
@@ -155,15 +254,14 @@ void EnBoom_Fly(EnBoom* this, PlayState* play) {
     Actor_MoveXZGravity(&this->actor);
     Actor_PlaySfx_Flagged(&this->actor, NA_SE_IT_BOOMERANG_FLY - SFX_FLAG);
 
-    // If the boomerang collides with EnItem00 or a Skulltula token, set grabbed pointer to pick it up
+    // If the boomerang collides with a Skulltula token, set grabbed pointer to pick it up
+    // SOH [Fork] sturdy-bassoon#320: an EnItem00 is no longer something it collides with (EnBoom_FetchItems).
     collided = this->collider.base.atFlags & AT_HIT;
     collided = !!(collided);
     if (collided) {
-        if (((this->collider.base.at->id == ACTOR_EN_ITEM00) || (this->collider.base.at->id == ACTOR_EN_SI))) {
+        if (this->collider.base.at->id == ACTOR_EN_SI) {
             this->grabbed = this->collider.base.at;
-            if (this->collider.base.at->id == ACTOR_EN_SI) {
-                this->collider.base.at->flags |= ACTOR_FLAG_HOOKSHOT_ATTACHED;
-            }
+            this->collider.base.at->flags |= ACTOR_FLAG_HOOKSHOT_ATTACHED;
         }
     }
 
@@ -179,15 +277,10 @@ void EnBoom_Fly(EnBoom* this, PlayState* play) {
             if (target != NULL) {
                 Math_Vec3f_Copy(&target->world.pos, &player->actor.world.pos);
 
-                // If the grabbed actor is EnItem00 (HP/Key etc) set gravity and flags so it falls in front of Link.
-                // Otherwise if it's a Skulltula Token, just set flags so he collides with it to collect it.
-                if (target->id == ACTOR_EN_ITEM00) {
-                    target->gravity = -0.9f;
-                    target->bgCheckFlags &= ~0x03;
-                } else {
-                    target->flags &= ~ACTOR_FLAG_HOOKSHOT_ATTACHED;
-                }
+                // It's a Skulltula Token: just set flags so Link collides with it to collect it.
+                target->flags &= ~ACTOR_FLAG_HOOKSHOT_ATTACHED;
             }
+            EnBoom_FetchItems(this, play, true);
             // Set player flags and kill the boomerang beacause Link caught it.
             player->stateFlags1 &= ~PLAYER_STATE1_BOOMERANG_THROWN;
             player->boomerangQuickRecall = false;
@@ -227,6 +320,10 @@ void EnBoom_Fly(EnBoom* this, PlayState* play) {
             this->moveTo = &player->actor;
             this->returnTimer = 0;
         }
+    }
+
+    if (this->actor.update != NULL) {
+        EnBoom_FetchItems(this, play, false);
     }
 
     // If the actor the boomerang is holding has a null update function, set grabbed to null.

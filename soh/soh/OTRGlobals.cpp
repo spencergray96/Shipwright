@@ -1798,7 +1798,8 @@ extern "C" void Graph_StartFrame() {
 #endif
 }
 
-extern "C" int32_t RsNpcModel_SkinOn(void); // SOH [sturdy-bassoon#331] RsNpcModel.h
+extern "C" int32_t RsNpcModel_SkinOn(void);     // SOH [sturdy-bassoon#331] RsNpcModel.h
+extern "C" int32_t RsNpcModel_MtxVerifyOn(void); // SOH [sturdy-bassoon#342] the same
 
 // Interpolated frames of a tick are evenly spaced numerators time+step, time+2*step, ... over denom.
 void RunCommands(Gfx* Commands, int time, int step, int denom, int count) {
@@ -1831,7 +1832,7 @@ void RunCommands(Gfx* Commands, int time, int step, int denom, int count) {
             // SOH [sturdy-bassoon#335] The pose-blend test: the last frame draws the same blend as the others.
             FrameInterpolation_Interpolate(1.0f);
             palettes = FrameInterpolation_Palettes(&paletteCount);
-        } else if (time == denom && RsNpcModel_SkinOn()) {
+        } else if (time == denom && RsNpcModel_SkinOn() && FrameInterpolation_TickRecorded()) {
             // SOH [sturdy-bassoon#335] The tick's last frame draws the tick's own matrices; a skinned NPC draws from
             // the tick's own palettes there, recorded as it drew, for the skinned replays alone. Without them its
             // list would be interpreted on that one frame of every tick.
@@ -1843,8 +1844,13 @@ void RunCommands(Gfx* Commands, int time, int step, int denom, int count) {
         intp->mMtxPaletteSetId = FrameInterpolation_PaletteSetId(tickFramePalettes);
         intp->mMtxPalettes = palettes;
         intp->mMtxPaletteCount = palettes != nullptr ? paletteCount : 0;
-        wnd->DrawAndRunGraphicsCommands(Commands, mtx_replacements);
-        AgentTest_NoteFrameEnd(); // SOH [sturdy-bassoon#253] the perf marker's worst frame
+        // SOH [sturdy-bassoon#342] Every limb NPC's matrices as the tick posed them, for the loads no palette above
+        // answers: an interpreted NPC on the tick's last frame, or on every frame at 20 fps.
+        intp->mMtxRuns = FrameInterpolation_TickPalettes(&intp->mMtxRunCount);
+        FrameInterpolation_PaletteRoomRange(&intp->mMtxRunsBegin, &intp->mMtxRunsEnd);
+        intp->mMtxRunsVerify = RsNpcModel_MtxVerifyOn() != 0;
+        const bool rendered = wnd->DrawAndRunGraphicsCommands(Commands, mtx_replacements);
+        AgentTest_NoteFrameEnd(rendered ? 1 : 0, i == 0 ? 1 : 0); // SOH [sturdy-bassoon#253] the perf line's frames
         RsMenuMapPage_NoteFrame((float)time / denom); // SOH [sturdy-bassoon#313] the drawn view, this frame
         intp->mInterpolationIndex++;
     }
@@ -1937,6 +1943,12 @@ extern "C" uint16_t OTRGetPixelDepth(float x, float y) {
     }
 
     return wnd->GetPixelDepth(x, y);
+}
+
+// 1 when OTRGetPixelDepth answers from the read issued a call (a tick) earlier: the late depth readback on DX11.
+extern "C" int OTRPixelDepthIsLate() {
+    auto wnd = std::dynamic_pointer_cast<Fast::Fast3dWindow>(Ship::Context::GetRawInstance()->GetWindow());
+    return wnd != nullptr && wnd->PixelDepthIsLate() ? 1 : 0;
 }
 
 extern "C" Sprite* GetSeedTexture(uint8_t index) {

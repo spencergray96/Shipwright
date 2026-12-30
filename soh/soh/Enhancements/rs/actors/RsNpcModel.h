@@ -126,6 +126,18 @@ extern s32 gRsNpcPalette;
 void RsNpcModel_SkinOffer(const char* listPath, const void* opa, const void* xlu);
 s32 RsNpcModel_SkinOn(void);
 
+// THE UNWRITTEN MATRICES (sturdy-bassoon#342): on the palette route a limb NPC's Mtxs are not written, nor given room
+// in POLY_OPA, where 64 bytes a slot stopped a crowd at about 120 bodies. Segment 0x0D points at an address that only
+// names them (FrameInterpolation_PaletteRoom); the skin never reads a matrix, and the interpreter works out the ones it
+// loads from the recorded palette, bit for bit what was written before. A tick that runs out of addresses goes back to
+// the arena for the rest. OFF writes them all to the arena again; VERIFY leaves the arena alone, writes them behind the
+// address, and compares each matrix the interpreter works out with the written one. The console's `rsnpc mtx`. Not saved.
+#define RS_NPC_MTX_OFF 0
+#define RS_NPC_MTX_ON 1
+#define RS_NPC_MTX_VERIFY 2
+extern s32 gRsNpcMtx;
+s32 RsNpcModel_MtxVerifyOn(void); // whether the frames now drawn are of a tick that did
+
 // THE CULL (sturdy-bassoon#314 perf): the actor's cull volume is sized from its own model, not vanilla's 350-unit
 // default, so an NPC out of view is not drawn - a line-up of 36 spent ~1.5 ms a frame on NPCs behind the camera. The
 // radius is the farthest rest-pose vertex from the origin (RsVehicleDeck_ArchiveReach, at the drawn scale) times this
@@ -143,6 +155,41 @@ s32 RsNpcModel_SkinOn(void);
 // THE LOOP: the rot.z bits that name the looped sequence.
 #define RS_NPC_MODEL_LOOP_SHIFT 12
 #define RS_NPC_MODEL_LOOP(i) ((i) << RS_NPC_MODEL_LOOP_SHIFT)
+
+// THE HELD ANSWERS (sturdy-bassoon#349). What an NPC's archive holds is kept in RsBoatModel.cpp's stores, by path;
+// asking builds the path and searches a map, about six times a tick for each drawn NPC. So the answers are kept as
+// pointers, in one RsNpcTables per list path, which every copy of that NPC shares. A sequence is looked up the first
+// time a copy asks for it, and never again: the stores read a path once and hold it for the life of the process, so
+// there is no later answer to miss (an archive changed on disk, or alt assets switched, reaches neither). A store that
+// starts to drop or re-read entries has to clear these too; verify asks the stores, so it would not see an archive
+// that they had missed.
+struct ArchivePropsAnimCopy;
+#define RS_NPC_SEQ_COUNT 10 // kSeqNames
+typedef struct RsNpcSeqTables {
+    s32 known;                                // 0 until the first ask
+    const RsNpcLimbs* limbs;                  // limb route: its label matrices, NULL none
+    Gfx* flip;                                // flipbook: its own archive's list, NULL none
+    const struct ArchivePropsAnimCopy* poses; // and that list's poses, NULL a still
+} RsNpcSeqTables;
+typedef struct RsNpcTables {
+    s32 known; // of the two below: the limb route's one mesh for every sequence
+    Gfx* model;
+    Gfx* xlu; // its translucent faces, NULL none
+    RsNpcSeqTables seqs[RS_NPC_SEQ_COUNT];
+} RsNpcTables;
+
+// Both on in every launch; `agenttest tickup npc|model` switches them for a session. Under `verify` every held answer
+// is also looked up afresh, the ones that differ are counted, and the fresh one is used.
+extern s32 gRsNpcHoldTables; // THE HELD ANSWERS
+extern s32 gRsNpcHoldModel;  // an Rs_Npc's pointer to its model (RsNpc.c)
+typedef struct RsNpcHeldStats {
+    u64 tableHits;  // answered from RsNpcTables
+    u64 tableFills; // looked up and kept
+    u64 tableStale; // verify only
+    u64 modelHits;  // answered from the pointer, NULL included
+    u64 modelStale; // verify only
+} RsNpcHeldStats;
+extern RsNpcHeldStats gRsNpcHeldStats;
 
 typedef struct RsNpcModel {
     /* 0x0000 */ Actor actor;
@@ -162,6 +209,10 @@ typedef struct RsNpcModel {
     /* */ char prevSeq[RS_NPC_MODEL_SEQ_NAME]; // the one it is fading from, "" none (THE CROSS-FADE)
     /* */ f64 prevStart;     // prevSeq's own start
     /* */ s16 loopSeq;       // THE LOOP: a kSeqNames index played in place of the stand, 0 none
+    /* */ s16 seqIndex;      // seq's and prevSeq's places in kSeqNames, -1 not there: written with them
+    /* */ s16 prevSeqIndex;
+    /* */ RsNpcTables* tables; // THE HELD ANSWERS for `list`, set at Init
+    /* */ Actor** heldBy;    // the Rs_Npc field that points at this actor, cleared when it goes; NULL none (RsNpc.c)
 } RsNpcModel;
 
 // THE OTHER SEQUENCES: switch to `name` now (1), or 0 when this copy has no such sequence. From the console.

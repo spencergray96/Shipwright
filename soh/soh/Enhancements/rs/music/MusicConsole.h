@@ -65,7 +65,7 @@
 // listening pass was made of. What P3 did take is the path->number lookup, now shared with the
 // director as RsMusic_ResolveTrackPath, so `testplay flute-salad` and the table cannot disagree:
 //   tracks                every custom sequence and the number it got this boot. rc=1 when no RS
-//                         track is registered - which is what a stale soh.o2r looks like
+//                         track is registered - which is what a missing mods/rs-music.o2r looks like
 //   testplay <track> <placeholder> [fade_in_sec]
 //                         start a custom track on player 0 through seqToPlay/seqReplaced, sending
 //                         <placeholder> (a u8 id) through SEQCMD beside it. Reports the placeholder's

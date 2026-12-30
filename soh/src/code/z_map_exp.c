@@ -11,6 +11,7 @@
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
 #include "soh/Enhancements/savestate_serialize.h"
 #include "soh/Enhancements/rs/maps/RsMinimap.h"
+#include "soh/Enhancements/rs/dungeons/DungeonMap.h"
 
 MapData* gMapData;
 
@@ -832,10 +833,17 @@ void Minimap_Draw(PlayState* play) {
     // Every vanilla scene is a named case of the switch below, so this never takes one of theirs. Called every
     // frame, shown or not, so its matrix ops never skip (frame interpolation matches them by position); vanilla's
     // gates decide `visible`, and the L toggle is vanilla's own (outside OPEN_DISPS: its draw opens its own).
-    if (RsMinimap_Handles(play)) {
+    // A scene with dungeon areas (the Varrock Sewers prototype) draws its dungeon map under the same gates.
+    const bool dungeonMap = RsDungeonMap_Handles(play);
+    if (dungeonMap || RsMinimap_Handles(play)) {
         bool unpaused = GameInteractor_Should(VB_DRAW_UNPAUSED_HUD, play->pauseCtx.state < 4, play);
-        RsMinimap_Draw(play, unpaused && !R_MINIMAP_DISABLED &&
-                                 CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.PosType"), 0) != HIDDEN);
+        bool visible = unpaused && !R_MINIMAP_DISABLED &&
+                       CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.PosType"), 0) != HIDDEN;
+        if (dungeonMap) {
+            RsDungeonMap_Draw(play, visible);
+        } else {
+            RsMinimap_Draw(play, visible);
+        }
         Gfx_SetupDL_39Overlay(play->state.gfxCtx);
         bool enableMapToggle = !(CVarGetInteger(CVAR_DEVELOPER_TOOLS("DebugEnabled"), 0) ||
                                  CVarGetInteger(CVAR_CHEAT("MoonJumpOnL"), 0)) ||
