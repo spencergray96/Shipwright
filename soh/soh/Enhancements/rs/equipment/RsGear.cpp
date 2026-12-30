@@ -25,6 +25,7 @@ namespace {
 // THE GEAR LIST. Append only: `item` is in saves.
 const RsGearDef kGear[] = {
     { ITEM_GEAR_FIRST + 0, "magic_shortbow", "Magic Shortbow", RS_GEAR_BOW },
+    { ITEM_GEAR_FIRST + 1, "gear_boomerang", "RS Boomerang", RS_GEAR_BOOMERANG }, // vanilla's model until it has its own
 };
 constexpr int32_t kCount = ARRAY_COUNT(kGear);
 static_assert(ITEM_GEAR_FIRST + kCount - 1 <= ITEM_GEAR_LAST, "widen ITEM_GEAR_LAST, gItemIcons and its extern");
@@ -105,7 +106,7 @@ void RegisterGear() {
         sIconFound[i] =
             Ship::Context::GetRawInstance()->GetResourceManager()->LoadResourceProcess(sIcons[i].path) != nullptr;
         if (!sIconFound[i]) {
-            SPDLOG_INFO("[rs_gear] no icon {} in mods/: its button shows the vanilla bow's", sIcons[i].path);
+            SPDLOG_INFO("[rs_gear] no icon {} in mods/: its button shows a vanilla icon", sIcons[i].path);
         }
     }
 }
@@ -182,11 +183,32 @@ extern "C" int32_t RsGear_Equip(int32_t item, int32_t button) {
 
 extern "C" int32_t RsGear_ItemAction(int32_t item) {
     const RsGearDef* def = RsGear_Def(item);
-    return def != nullptr && def->behaviour == RS_GEAR_BOW ? PLAYER_IA_GEAR_BOW : PLAYER_IA_NONE;
+    if (def == nullptr) {
+        return PLAYER_IA_NONE;
+    }
+    // A boomerang shares vanilla's action: aiming, the throw, the catch and the camera all ask for it by name.
+    return def->behaviour == RS_GEAR_BOW ? PLAYER_IA_GEAR_BOW : PLAYER_IA_BOOMERANG;
 }
 
 extern "C" int32_t RsGear_IsBow(int32_t item) {
     return RsGear_ItemAction(item) == PLAYER_IA_GEAR_BOW;
+}
+
+extern "C" int32_t RsGear_HoldsBoomerang(Player* player) {
+    if (player->heldItemAction != PLAYER_IA_BOOMERANG) {
+        return 0;
+    }
+    // By the button first, as RsGear_HeldBy: heldItemId stays as it was when one boomerang follows the other. No guess after
+    // that: what is not known to be gear is vanilla's.
+    const int32_t button = player->heldItemButton;
+    int32_t item = button >= 0 && button < (int32_t)ARRAY_COUNT(gSaveContext.equips.buttonItems)
+                       ? gSaveContext.equips.buttonItems[button]
+                       : ITEM_NONE;
+    if (item != ITEM_BOOMERANG && RsGear_Def(item) == nullptr) {
+        item = player->heldItemId;
+    }
+    const RsGearDef* def = RsGear_Def(item);
+    return def != nullptr && def->behaviour == RS_GEAR_BOOMERANG;
 }
 
 extern "C" const RsGearDef* RsGear_HeldBy(Player* player) {

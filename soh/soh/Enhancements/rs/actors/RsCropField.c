@@ -191,25 +191,25 @@ void RsCropField_Cut(RsCropField* this, PlayState* play, const s16* tiles, s32 c
 }
 
 // The sweep the flying boomerang's last draw made, beside the attacks this field's draw took. ACTORCAT_MISC updates after
-// ACTORCAT_PROP, so it has not moved since. 1 when there is one.
-static s32 RsCropField_TakeBoomerang(RsCropField* this, PlayState* play) {
+// ACTORCAT_PROP, so it has not moved since. The boomerang when there is one.
+static EnBoom* RsCropField_TakeBoomerang(RsCropField* this, PlayState* play) {
     Actor* a;
 
     if (!(GET_PLAYER(play)->stateFlags1 & PLAYER_STATE1_BOOMERANG_THROWN) ||
         this->sweepCount >= RS_CROPFIELD_ATTACKS_MAX) {
-        return false;
+        return NULL;
     }
     for (a = play->actorCtx.actorLists[ACTORCAT_MISC].head; a != NULL; a = a->next) {
-        const EnBoom* boom = (EnBoom*)a;
+        EnBoom* boom = (EnBoom*)a;
 
         // Its first draw only notes where it is (func_80090480): the quad is a sweep once it starts from there.
         if (a->id == ACTOR_EN_BOOM && a->update != NULL && boom->boomerangInfo.active &&
             memcmp(&boom->collider.dim.quad[0], &boom->boomerangInfo.base, sizeof(Vec3f)) == 0) {
             memcpy(this->sweeps[this->sweepCount++], boom->collider.dim.quad, sizeof(boom->collider.dim.quad));
-            return true;
+            return boom;
         }
     }
-    return false;
+    return NULL;
 }
 
 static s32 RsCropField_IsHit(const RsCropField* this, const Vec3f* tile, TriNorm* tris, s32 triCount) {
@@ -250,9 +250,11 @@ void RsCropField_Update(Actor* thisx, PlayState* play) {
     s16 hit[RS_CROPFIELD_TILES_MAX];
     s32 hits = 0;
     s32 i;
+    EnBoom* boom;
     const char* by = this->sweepCount == 0 ? "round" : this->roundCount == 0 ? "blade" : "both";
 
-    if (RsCropField_TakeBoomerang(this, play) && this->sweepCount == 1 && this->roundCount == 0) {
+    boom = RsCropField_TakeBoomerang(this, play);
+    if (boom != NULL && this->sweepCount == 1 && this->roundCount == 0) {
         by = "boomerang";
     }
     if (this->sweepCount == 0 && this->roundCount == 0) {
@@ -274,6 +276,11 @@ void RsCropField_Update(Actor* thisx, PlayState* play) {
         }
         if (hits > 0) {
             RsCropField_Cut(this, play, hit, hits, by);
+            if (boom != NULL && boom->actor.params == EN_BOOM_VANILLA) {
+                // Vanilla's is turned back by the wheat as by a bush: told it hit, before its own update reads that.
+                boom->collider.base.atFlags |= AT_HIT;
+                boom->collider.base.at = &this->actor;
+            }
         }
     }
     this->sweepCount = 0;

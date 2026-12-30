@@ -853,9 +853,10 @@ void EnItem00_Update(Actor* thisx, PlayState* play) {
         }
     }
 
-    // SOH [Fork] sturdy-bassoon#320: only the boomerang ever touched this collider, and it looks for items itself now
-    // (EnBoom_FetchItems): on the AC list the nearest item would take the hit from whatever else it reached.
     Collider_UpdateCylinder(&this->actor, &this->collider);
+    if (!EnBoom_GearIsOut(play)) { // SOH [Fork] sturdy-bassoon#320
+        CollisionCheck_SetAC(play, &play->colChkCtx, &this->collider.base);
+    }
 
     if ((this->actor.params == ITEM00_SHIELD_DEKU) || (this->actor.params == ITEM00_SHIELD_HYLIAN) ||
         (this->actor.params == ITEM00_TUNIC_ZORA) || (this->actor.params == ITEM00_TUNIC_GORON)) {
