@@ -510,9 +510,12 @@ void EnArrow_Draw(Actor* thisx, PlayState* play) {
     f32 scale;
 
     if (this->actor.params <= ARROW_0E) {
+        s32 lod = (this->actor.projectedPos.z < MREG(95)) ? 0 : 1;
+
         Gfx_SetupDL_25Opa(play->state.gfxCtx);
-        SkelAnime_DrawLod(play, this->skelAnime.skeleton, this->skelAnime.jointTable, NULL, NULL, this,
-                          (this->actor.projectedPos.z < MREG(95)) ? 0 : 1);
+        if (GameInteractor_Should(VB_EN_ARROW_DRAW_MODEL, true, this, play, lod)) {
+            SkelAnime_DrawLod(play, this->skelAnime.skeleton, this->skelAnime.jointTable, NULL, NULL, this, lod);
+        }
     } else if (this->actor.speedXZ != 0.0f) {
         alpha = (Math_CosS(this->timer * 5000) * 127.5f) + 127.5f;
 

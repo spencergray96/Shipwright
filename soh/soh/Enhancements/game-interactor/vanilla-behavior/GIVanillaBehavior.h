@@ -692,6 +692,18 @@ typedef enum {
     // - `*EnArrow`
     VB_EN_ARROW_MAGIC_CONSUMPTION,
 
+    // Whether to draw an arrow's own model. The matrix is the arrow's, and the opaque list is set up for it. Its trail
+    // and the quad it hits with come after this, either way.
+    // #### `result`
+    // ```c
+    // true
+    // ```
+    // #### `args`
+    // - `*EnArrow`
+    // - `*PlayState`
+    // - `s32` lod (0 near, 1 far)
+    VB_EN_ARROW_DRAW_MODEL,
+
     // #### `result`
     // ```c
     // i + 1 == msgCtx->textDrawPos &&

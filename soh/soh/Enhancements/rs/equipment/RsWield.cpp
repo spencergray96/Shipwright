@@ -64,8 +64,20 @@ struct Thumb {
     float mostY;
 };
 
+// The arrow a gear bow nocks and shoots (#366).
+struct ArrowModel {
+    std::shared_ptr<Fast::DisplayList> list; // held, as Wield's is
+    bool hasFit = false;
+    MtxF fit = {}; // its model space to vanilla's arrow mesh's
+
+    bool Ready() const {
+        return list != nullptr && hasFit;
+    }
+};
+
 struct Wield {
     std::shared_ptr<Fast::DisplayList> list; // held: its address is stable only while the resource lives
+    std::string shoots;                      // the token of its arrow, or empty: vanilla's
     bool hasFit[kAges] = {};
     MtxF fit[kAges] = {};
     bool hasString[kAges] = {};
@@ -89,15 +101,18 @@ struct Wield {
 
 // By token, once each: an entry that is not Ready is one already looked for and not found.
 std::map<std::string, std::unique_ptr<Wield>> sWields;
+std::map<std::string, std::unique_ptr<ArrowModel>> sArrowModels;
 
 struct {
     int32_t fists = 0;
     int32_t firstPerson = 0;
     int32_t strings = 0;
     int32_t arrows = 0;
+    int32_t arrowModels = 0; // arrows drawn as the bow's own, held or loosed
     Vec3f arrowAt = {};      // where the last nocked arrow passed the wood before it was slid, in the limb's space
     float arrowMoved = 0.0f; // and how far that moved it to the palm's side,
     float arrowUp = 0.0f;    // and up along the grip
+    Vec3f arrowMet = {};     // where the last one loosed met something, in the world
 } sDrawn;
 
 // The rolls `wield roll` is trying in place of the fit's own, and the ones drawn now, the item's and the string's lower
@@ -139,6 +154,16 @@ int NumbersOf(const std::string& what) {
     return found == sCounts.end() ? 0 : found->second;
 }
 
+// Three rows of four, as equip_fit.py writes a matrix.
+MtxF MatrixOf(const float (&n)[12]) {
+    MtxF m = {};
+    m.xx = n[0], m.xy = n[1], m.xz = n[2], m.xw = n[3];
+    m.yx = n[4], m.yy = n[5], m.yz = n[6], m.yw = n[7];
+    m.zx = n[8], m.zy = n[9], m.zz = n[10], m.zw = n[11];
+    m.ww = 1.0f;
+    return m;
+}
+
 // equip_fit.py's .fit, whose docstring says what each line is.
 bool ReadFit(Wield& w, const std::string& text) {
     std::istringstream lines(text);
@@ -152,6 +177,12 @@ bool ReadFit(Wield& w, const std::string& text) {
         if (what == "hand") {
             if (name != "right") {
                 return false; // only the bow's slot is drawn, and he holds that in his right
+            }
+            continue;
+        }
+        if (what == "shoots") {
+            if (!(in >> w.shoots)) {
+                return false;
             }
             continue;
         }
@@ -203,14 +234,68 @@ bool ReadFit(Wield& w, const std::string& text) {
             w.hasThumb[age] = true;
             continue;
         }
-        MtxF& m = w.fit[age];
-        m.xx = n[0], m.xy = n[1], m.xz = n[2], m.xw = n[3];
-        m.yx = n[4], m.yy = n[5], m.yz = n[6], m.yw = n[7];
-        m.zx = n[8], m.zy = n[9], m.zz = n[10], m.zw = n[11];
-        m.ww = 1.0f;
+        w.fit[age] = MatrixOf(n);
         w.hasFit[age] = true;
     }
     return w.hasFit[LINK_AGE_ADULT] && w.hasFit[LINK_AGE_CHILD];
+}
+
+// An arrow's .fit is one line: shot both <12 numbers>.
+bool ReadShot(ArrowModel& a, const std::string& text) {
+    std::istringstream in(text);
+    std::string what, both;
+    float n[12];
+    if (!(in >> what >> both) || what != "shot") {
+        return false;
+    }
+    for (float& v : n) {
+        if (!(in >> v)) {
+            return false;
+        }
+    }
+    a.fit = MatrixOf(n);
+    a.hasFit = true;
+    return true;
+}
+
+// The text of an archive's file, or nothing.
+std::string TextOf(const std::string& path) {
+    auto file = Ship::Context::GetRawInstance()->GetResourceManager()->GetArchiveManager()->LoadFile(path);
+    if (file == nullptr || file->Buffer == nullptr || file->Buffer->size() <= file->BufferOffset) {
+        return {};
+    }
+    return std::string(file->Buffer->data() + file->BufferOffset, file->Buffer->size() - file->BufferOffset);
+}
+
+std::unique_ptr<ArrowModel> LoadArrow(const std::string& token) {
+    auto a = std::make_unique<ArrowModel>();
+    const std::string path = "objects/rs_props/rs_arrow_" + token + "/props";
+    auto resources = Ship::Context::GetRawInstance()->GetResourceManager();
+    auto archives = resources->GetArchiveManager();
+    if (!archives->HasFile(path) || !archives->HasFile(path + ".fit")) {
+        SPDLOG_WARN("[rs_wield] {} and its .fit are in no mounted archive: the bow shoots vanilla's arrow", path);
+        return a;
+    }
+    auto list = std::dynamic_pointer_cast<Fast::DisplayList>(resources->LoadResource(path, true));
+    if (list == nullptr || list->Instructions.empty() || !ReadShot(*a, TextOf(path + ".fit"))) {
+        SPDLOG_ERROR("[rs_wield] {} or its .fit does not read: the bow shoots vanilla's arrow", path);
+        return a;
+    }
+    a->list = list;
+    SPDLOG_INFO("[rs_wield] Link can shoot {}", path);
+    return a;
+}
+
+// The arrow this bow shoots, or null for vanilla's. It lives as long as the game does.
+const ArrowModel* ArrowOf(const Wield& w) {
+    if (w.shoots.empty()) {
+        return nullptr;
+    }
+    auto found = sArrowModels.find(w.shoots);
+    if (found == sArrowModels.end()) {
+        found = sArrowModels.emplace(w.shoots, LoadArrow(w.shoots)).first;
+    }
+    return found->second->Ready() ? found->second.get() : nullptr;
 }
 
 std::unique_ptr<Wield> Load(const std::string& token) {
@@ -222,10 +307,7 @@ std::unique_ptr<Wield> Load(const std::string& token) {
         SPDLOG_WARN("[rs_wield] {} and its .fit are in no mounted archive: Link holds vanilla's", path);
         return w;
     }
-    auto file = archives->LoadFile(path + ".fit");
-    if (file == nullptr || file->Buffer == nullptr || file->Buffer->size() <= file->BufferOffset ||
-        !ReadFit(*w, std::string(file->Buffer->data() + file->BufferOffset,
-                                 file->Buffer->size() - file->BufferOffset))) {
+    if (!ReadFit(*w, TextOf(path + ".fit"))) {
         SPDLOG_ERROR("[rs_wield] {}.fit does not read, or is for his left hand: Link holds vanilla's", path);
         return std::make_unique<Wield>();
     }
@@ -586,6 +668,8 @@ void DrawLimb(s32 limb, Gfx** dList, Player* player, PlayState* play) {
 // drawing moves: where the arrow is, where it flies and what it hits stay Player's and its own.
 struct AsideArrow {
     Actor* actor = nullptr; // compared, never followed: it may be long gone
+    const ArrowModel* model = nullptr; // what it is drawn as: the bow's that nocked it, or vanilla's
+    bool plain = false; // drawn where it is, for the rest of its life
     Vec3f by = {};
     Vec3f drawnBy = {};  // when it was last drawn
     bool placed = false; // since then
@@ -602,8 +686,10 @@ struct AsideArrow {
     int trailed = 0;
     u32 trailedAt = 0; // the tick of the last
 };
-AsideArrow sArrows[4]; // more than are ever in the air: the next is nocked while the last still flies
+// More than are ever about: one is loosed about every second, and stays for 12 ticks of flight and up to 60 in a wall.
+AsideArrow sArrows[16];
 int sNextArrow = 0;
+const AsideArrow* sDrawing = nullptr; // the one EnArrow's own draw is running for
 ActorFunc sArrowDraw = nullptr; // EnArrow's own, the same for all of them
 
 AsideArrow* AsideOf(const Actor* arrow) {
@@ -614,6 +700,14 @@ AsideArrow* AsideOf(const Actor* arrow) {
     }
     return nullptr;
 }
+
+// EnArrow's own draw, which asks for the model through VB_EN_ARROW_DRAW_MODEL.
+void DrawArrowAs(const AsideArrow& aside, PlayState* play) {
+    sDrawing = &aside;
+    sArrowDraw(aside.actor, play);
+    sDrawing = nullptr;
+}
+
 // How far up the grip a nocked arrow passes at least, in halves of the fist's width. With his hands together it is over
 // the fist and still in his other hand, higher and its feathers come out of the back of that. Drawn back it is over the
 // fingertips too, where the adult's reach 1.8, and just under where a fully drawn arrow lies, 2.27.
@@ -686,9 +780,14 @@ void LayTrail(AsideArrow& aside, const EnArrow& arrow, EffectBlure* trail, int h
 void DrawArrowAside(Actor* actor, PlayState* play) {
     AsideArrow* aside = AsideOf(actor);
     EnArrow* arrow = (EnArrow*)actor;
-    if (aside == nullptr || (actor->parent != nullptr && !aside->placed)) {
+    if (aside == nullptr) {
         actor->draw = sArrowDraw;
         sArrowDraw(actor, play);
+        return;
+    }
+    aside->plain |= actor->parent != nullptr && !aside->placed;
+    if (aside->plain) {
+        DrawArrowAs(*aside, play);
         return;
     }
     float share = 1.0f;
@@ -703,6 +802,7 @@ void DrawArrowAside(Actor* actor, PlayState* play) {
         share = fmaxf(0.0f, 1.0f - Math_Vec3f_DistXYZ(&aside->from, &actor->world.pos) / aside->reach);
         if (arrow->touchedPoly || arrow->hitFlags != 0) {
             share = 0.0f; // it sticks where it is
+            sDrawn.arrowMet = actor->world.pos;
         }
         by = LineAside(*aside, play);
     }
@@ -718,7 +818,7 @@ void DrawArrowAside(Actor* actor, PlayState* play) {
     EffectBlure* trail =
         actor->params <= ARROW_LIGHT ? (EffectBlure*)Effect_GetByIndex(arrow->effectIndex) : nullptr;
     const int had = trail != nullptr ? trail->numElements : 0;
-    sArrowDraw(actor, play);
+    DrawArrowAs(*aside, play);
     // EnArrow sets what it hits with from its drawing: this tick's place and the last one's. Put both back.
     Vec3f* quad = arrow->collider.dim.quad;
     const WeaponInfo& now = arrow->weaponInfo;
@@ -794,11 +894,14 @@ float SlideArrow(Player* player, const Wield& w, const Vec3f& limbAt) {
         sNextArrow = (sNextArrow + 1) % (int)std::size(sArrows);
     }
     if (arrow->draw != DrawArrowAside) {
-        *mine = {};
-        mine->actor = arrow;
         sArrowDraw = arrow->draw;
         arrow->draw = DrawArrowAside;
+        *mine = {};
+    } else if (mine->plain) {
+        *mine = {};
     }
+    mine->actor = arrow;
+    mine->model = ArrowOf(w);
     mine->loosed = false;
     mine->placed = true;
     mine->by = { shifted.x + m.xx * up + m.xz * aside, shifted.y + m.yx * up + m.yz * aside,
@@ -808,6 +911,35 @@ float SlideArrow(Player* player, const Wield& w, const Vec3f& limbAt) {
 }
 
 } // namespace
+
+// In vanilla's arrow skeleton, in place of its mesh, near or far. So it has all that the skeleton does: the tremble when
+// it sticks, the tumble when it glances off.
+static s32 ArrowLimb(PlayState* play, s32 limb, Gfx** dList, Vec3f* pos, Vec3s* rot, void* arg) {
+    if (*dList == nullptr) {
+        return false;
+    }
+    Mtx* fit = (Mtx*)Graph_Alloc(play->state.gfxCtx, sizeof(Mtx));
+    MtxF at = sDrawing->model->fit;
+    Matrix_MtxFToMtx(&at, fit);
+    Gfx* list = (Gfx*)Graph_Alloc(play->state.gfxCtx, 16 * sizeof(Gfx));
+    Gfx* p = list;
+    gSPMatrix(p++, fit, G_MTX_PUSH | G_MTX_MUL | G_MTX_MODELVIEW);
+    gSPDisplayList(p++, (Gfx*)sDrawing->model->list->Instructions.data());
+    gSPPopMatrix(p++, G_MTX_MODELVIEW);
+    p = Gfx_SetupDL(p, SETUPDL_25);
+    gSPEndDisplayList(p++);
+    *dList = list;
+    return false;
+}
+
+static bool DrawArrowModel(EnArrow* arrow, PlayState* play, s32 lod) {
+    if (sDrawing == nullptr || sDrawing->actor != &arrow->actor || sDrawing->model == nullptr) {
+        return false;
+    }
+    SkelAnime_DrawLod(play, arrow->skelAnime.skeleton, arrow->skelAnime.jointTable, ArrowLimb, NULL, arrow, lod);
+    sDrawn.arrowModels++;
+    return true;
+}
 
 // In place of vanilla's string, which is as long as vanilla's bow. The matrix is the hand limb's, moved to where
 // vanilla's string is (`vanillaAt`). At file scope, as OPEN_DISPS declares a C function where it is used.
@@ -900,6 +1032,14 @@ void RegisterWield() {
             *should = false;
         }
     });
+    REGISTER_VB_SHOULD(VB_EN_ARROW_DRAW_MODEL, {
+        EnArrow* arrow = va_arg(args, EnArrow*);
+        PlayState* play = va_arg(args, PlayState*);
+        const s32 lod = va_arg(args, s32);
+        if (DrawArrowModel(arrow, play, lod)) {
+            *should = false;
+        }
+    });
 }
 RegisterShipInitFunc wieldInit(RegisterWield);
 
@@ -914,10 +1054,12 @@ int32_t RsWieldConsole_Run(const std::vector<std::string>& args, std::vector<std
         const auto shape = [&](int name) { return w != nullptr ? ShapeOf(*w, name) : 0.0f; };
         const auto roll = [&](int name) { return w != nullptr ? RollOf(*w, name) : 0.0f; };
         Addf(lines, "op=status result=ok held=%s loaded=%d fists=%d first_person=%d strings=%d arrows=%d "
-             "arrow_at=%.0f,%.0f,%.0f arrow_moved=%.0f arrow_up=%.0f roll=%.0f,%.0f,%.0f,%.0f roll_now=%.0f stretch=%.0f bend=%.0f slim=%.0f lean=%.0f left=%.0f",
+             "shoots=%s arrow_models=%d "
+             "arrow_at=%.0f,%.0f,%.0f arrow_moved=%.0f arrow_up=%.0f arrow_met=%.2f,%.2f,%.2f roll=%.0f,%.0f,%.0f,%.0f roll_now=%.0f stretch=%.0f bend=%.0f slim=%.0f lean=%.0f left=%.0f",
              gear != nullptr ? gear->token : "none", w != nullptr, sDrawn.fists,
-             sDrawn.firstPerson, sDrawn.strings, sDrawn.arrows, sDrawn.arrowAt.x, sDrawn.arrowAt.y, sDrawn.arrowAt.z,
-             sDrawn.arrowMoved, sDrawn.arrowUp, roll(kCarried), roll(kAimed), roll(kDrawn), roll(kString), sRoll,
+             sDrawn.firstPerson, sDrawn.strings, sDrawn.arrows, w != nullptr && ArrowOf(*w) != nullptr ? w->shoots.c_str() : "vanilla",
+             sDrawn.arrowModels, sDrawn.arrowAt.x, sDrawn.arrowAt.y, sDrawn.arrowAt.z,
+             sDrawn.arrowMoved, sDrawn.arrowUp, sDrawn.arrowMet.x, sDrawn.arrowMet.y, sDrawn.arrowMet.z, roll(kCarried), roll(kAimed), roll(kDrawn), roll(kString), sRoll,
              shape(kStretch), shape(kBend), shape(kSlim), shape(kLean), shape(kLeft));
         return 0;
     }
