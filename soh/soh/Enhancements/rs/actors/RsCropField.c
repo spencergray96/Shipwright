@@ -28,7 +28,7 @@ s32 gRsCropBlocks = 1;
 // What cuts a bush (En_Kusa's bumper): swords, their spins and jumps, the hammer, blasts.
 #define CROP_CUT_FLAGS 0x4FC00758
 #define CROP_TILE_RADIUS 16     // of a 40-unit tile
-#define CROP_ITEM_LIFE 10       // times vanilla's 11 seconds, for now: the owner is testing what comes out
+#define CROP_ITEM_TICKS 1200    // how long an item from the wheat lies there: 60 s (the owner's pick), vanilla's is 220
 #define CROP_CLIPPINGS_TILE 5   // a tile's flying straws
 #define CROP_CLIPPINGS_CUT 30   // and a whole cut's: the soft-sprite pool is 160 for everything
 
@@ -172,7 +172,7 @@ void RsCropField_Cut(RsCropField* this, PlayState* play, const s16* tiles, s32 c
             for (a = play->actorCtx.actorLists[ACTORCAT_MISC].head; a != NULL && a != head; a = a->next) {
                 dropped++;
                 if (a->id == ACTOR_EN_ITEM00 && ((EnItem00*)a)->unk_15A > 0) {
-                    ((EnItem00*)a)->unk_15A *= CROP_ITEM_LIFE;
+                    ((EnItem00*)a)->unk_15A = CROP_ITEM_TICKS;
                 }
                 if (a->id == ACTOR_EN_ITEM00 && dropsAt < (s32)sizeof(drops) - 8) {
                     dropsAt += snprintf(drops + dropsAt, sizeof(drops) - (size_t)dropsAt, "%s%d", dropsAt ? "," : "",

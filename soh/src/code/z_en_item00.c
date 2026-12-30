@@ -786,6 +786,7 @@ void EnItem00_Update(Actor* thisx, PlayState* play) {
 
     if (carried == EN_BOOM_CARRY_HELD) {
         // The boomerang moves it. It does not age, and Link has it when he has the boomerang.
+        this->unk_156 = 0; // not caught mid-blink
         this->actor.shape.rot.z = 0;
         this->actor.shape.rot.y += this->actor.params <= ITEM00_RUPEE_RED ? 960 : 0;
         Math_SmoothStepToF(&this->actor.scale.x, this->scale, 0.1f, this->scale * 0.1f, 0.0f);

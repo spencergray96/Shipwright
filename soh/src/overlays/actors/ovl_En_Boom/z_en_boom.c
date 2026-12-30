@@ -130,17 +130,20 @@ s32 EnBoom_CarryState(PlayState* play, Actor* item) {
 }
 
 // The cylinder an item is touched by, or NULL for an actor that is no item, or one not to be fetched: collected already,
-// or a key item placed for a quest.
+// or a key item placed for a quest. Brought up to date here: an item no camera has reached has never updated, and its
+// cylinder would still stand at the scene's origin.
 static Cylinder16* EnBoom_ItemCylinder(Actor* a) {
     if (a->update == NULL || a->parent != NULL) {
         return NULL;
     }
     if (a->id == ACTOR_EN_ITEM00) {
         EnItem00* item = (EnItem00*)a;
+        Collider_UpdateCylinder(a, &item->collider);
         return item->unk_154 <= 0 ? &item->collider.dim : NULL;
     }
     if (a->id == ACTOR_RS_ITEM_PICKUP) {
         RsItemPickup* item = (RsItemPickup*)a;
+        Collider_UpdateCylinder(a, &item->collider);
         return item->valid && !item->key && !(a->params & RS_PICKUP_PARAMS_FLOAT) ? &item->collider.dim : NULL;
     }
     return NULL;
@@ -189,7 +192,10 @@ static void EnBoom_FetchItems(EnBoom* this, PlayState* play, s32 caught) {
             a->world.pos.z = this->actor.world.pos.z + Math_CosS((s16)(count * 0x2AAB)) * (count == 0 ? 0.0f : 9.0f);
             count++;
             if (caught) {
+                // Out of view of the camera too (a quick recall catches it anywhere), so it is not left waiting there.
                 a->child = &GET_PLAYER(play)->actor;
+                a->world.pos = GET_PLAYER(play)->actor.world.pos;
+                a->flags |= ACTOR_FLAG_UPDATE_CULLING_DISABLED;
             }
         }
     }
