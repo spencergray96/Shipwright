@@ -3522,6 +3522,10 @@ void Player_UseItem(PlayState* play, Player* this, s32 item) {
                 }
             } else {
                 // Handle using the held item already in hand
+                if (itemAction == PLAYER_IA_BOOMERANG) {
+                    // SOH [Fork] sturdy-bassoon#320: one boomerang can follow the other here (RsGear_HoldsBoomerang)
+                    this->heldItemId = item;
+                }
                 sUseHeldItem = sHeldItemButtonIsHeldDown = true;
             }
         }

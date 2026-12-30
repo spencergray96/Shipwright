@@ -203,7 +203,7 @@ static EnBoom* RsCropField_TakeBoomerang(RsCropField* this, PlayState* play) {
         EnBoom* boom = (EnBoom*)a;
 
         // Its first draw only notes where it is (func_80090480): the quad is a sweep once it starts from there.
-        if (a->id == ACTOR_EN_BOOM && a->update != NULL && boom->boomerangInfo.active &&
+        if (a == GET_PLAYER(play)->boomerangActor && a->id == ACTOR_EN_BOOM && a->update != NULL && boom->boomerangInfo.active &&
             memcmp(&boom->collider.dim.quad[0], &boom->boomerangInfo.base, sizeof(Vec3f)) == 0) {
             memcpy(this->sweeps[this->sweepCount++], boom->collider.dim.quad, sizeof(boom->collider.dim.quad));
             return boom;
@@ -212,10 +212,27 @@ static EnBoom* RsCropField_TakeBoomerang(RsCropField* this, PlayState* play) {
     return NULL;
 }
 
-static s32 RsCropField_IsHit(const RsCropField* this, const Vec3f* tile, TriNorm* tris, s32 triCount) {
-    const f32 height = (f32)gRsCropHitHeight;
+static s32 RsCropField_IsSwept(const Vec3f* tile, TriNorm* tris, s32 triCount) {
     Cylinder16 cyl;
     Vec3f at;
+    s32 i;
+
+    cyl.radius = CROP_TILE_RADIUS;
+    cyl.height = (s16)gRsCropHitHeight;
+    cyl.yShift = 0;
+    cyl.pos.x = (s16)tile->x;
+    cyl.pos.y = (s16)tile->y;
+    cyl.pos.z = (s16)tile->z;
+    for (i = 0; i < triCount; i++) {
+        if (Math3D_CylTriVsIntersect(&cyl, &tris[i], &at)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static s32 RsCropField_IsHit(const RsCropField* this, const Vec3f* tile, TriNorm* tris, s32 triCount) {
+    const f32 height = (f32)gRsCropHitHeight;
     s32 i;
 
     for (i = 0; i < this->roundCount; i++) {
@@ -229,18 +246,7 @@ static s32 RsCropField_IsHit(const RsCropField* this, const Vec3f* tile, TriNorm
             return true;
         }
     }
-    cyl.radius = CROP_TILE_RADIUS;
-    cyl.height = (s16)height;
-    cyl.yShift = 0;
-    cyl.pos.x = (s16)tile->x;
-    cyl.pos.y = (s16)tile->y;
-    cyl.pos.z = (s16)tile->z;
-    for (i = 0; i < triCount; i++) {
-        if (Math3D_CylTriVsIntersect(&cyl, &tris[i], &at)) {
-            return true;
-        }
-    }
-    return false;
+    return RsCropField_IsSwept(tile, tris, triCount);
 }
 
 void RsCropField_Update(Actor* thisx, PlayState* play) {
@@ -249,6 +255,7 @@ void RsCropField_Update(Actor* thisx, PlayState* play) {
     TriNorm tris[RS_CROPFIELD_ATTACKS_MAX * 2];
     s16 hit[RS_CROPFIELD_TILES_MAX];
     s32 hits = 0;
+    s32 boomHit = false;
     s32 i;
     EnBoom* boom;
     const char* by = this->sweepCount == 0 ? "round" : this->roundCount == 0 ? "blade" : "both";
@@ -272,12 +279,15 @@ void RsCropField_Update(Actor* thisx, PlayState* play) {
         for (i = 0; i < field->tileCount; i++) {
             if (!this->cut[i] && RsCropField_IsHit(this, &field->tiles[i].pos, tris, this->sweepCount * 2)) {
                 hit[hits++] = (s16)i;
+                // Its own sweep is the last one taken: a blast that cuts wheat elsewhere is not the boomerang hitting it.
+                boomHit |= boom != NULL && RsCropField_IsSwept(&field->tiles[i].pos, &tris[(this->sweepCount - 1) * 2], 2);
             }
         }
         if (hits > 0) {
             RsCropField_Cut(this, play, hit, hits, by);
-            if (boom != NULL && boom->actor.params == EN_BOOM_VANILLA) {
-                // Vanilla's is turned back by the wheat as by a bush: told it hit, before its own update reads that.
+            if (boomHit && boom->actor.params == EN_BOOM_VANILLA && !(boom->collider.base.atFlags & AT_HIT)) {
+                // Vanilla's is turned back by the wheat as by a bush: told it hit, before its own update reads that. Not when
+                // it has hit something already: that turns it back too, and it may be an item for it to bring.
                 boom->collider.base.atFlags |= AT_HIT;
                 boom->collider.base.at = &this->actor;
             }
