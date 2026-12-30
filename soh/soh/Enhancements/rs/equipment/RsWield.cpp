@@ -871,7 +871,7 @@ static bool DrawString(Player* player, PlayState* play, const Vec3f& vanillaAt) 
 
 namespace {
 
-// Registered always, the CVar read in the handler: a console command never re-runs ShipInit.
+// Once: ShipInit functions re-run on every config and preset load.
 void RegisterWield() {
     static bool sRegistered = false;
     if (sRegistered) {

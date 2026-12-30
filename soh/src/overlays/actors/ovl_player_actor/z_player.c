@@ -13012,7 +13012,8 @@ s32 func_8084B3CC(PlayState* play, Player* this) {
         func_80832564(play, this);
         Player_SetupAction(play, this, Player_Action_8084FA54, 0);
 
-        if (!func_8002DD6C(this) || Player_HoldsHookshot(this)) {
+        // Gear in his hand makes way for the gallery's own weapon: a gear bow would shoot young Link's round with arrows.
+        if (!func_8002DD6C(this) || Player_HoldsHookshot(this) || (RsGear_HeldBy(this) != NULL)) {
             s32 projectileItemToUse = ITEM_BOW;
             if (CVarGetInteger(CVAR_ENHANCEMENT("BowSlingshotAmmoFix"), 0) ||
                 CVarGetInteger(CVAR_ENHANCEMENT("EquipmentAlwaysVisible"), 0)) {

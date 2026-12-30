@@ -11,7 +11,8 @@
 //
 // The engine asks here wherever it would index a table by item number or ask "is he an adult?" to choose between the bow
 // and the slingshot. Those calls are the whole footprint: z_player.c (what the item does, what it shoots), z_parameter.c
-// (its icon and count), z_en_item00.c (arrow drops), z_play.c (no age rule).
+// (its icon and count), z_en_item00.c (arrow drops), z_play.c (no age rule). Two more know the numbers without asking:
+// gItemIcons (z_inventory.c) has a stand-in icon for each, and AdditionalReticles.cpp counts PLAYER_IA_GEAR_BOW as a bow.
 //
 // GEAR BOWS SHARE LINK'S ARROWS (the owner, 2026-12-28): the count is the vanilla bow's. Being given one gives a quiver
 // too when he has none, and young Link then finds arrows as well as seeds.
