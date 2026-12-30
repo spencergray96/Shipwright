@@ -1,0 +1,21 @@
+{
+ "format": 2,
+ "scene": "rs_equipment",
+ "list": "objects/rs_props/rs_arrow_rune_arrow/props",
+ "kinds": {
+  "arrow-rune_arrow": "rs_arrow_rune_arrow"
+ },
+ "shot": { "nudge": [0, 25, 0], "roll": 0 },
+ "props": [
+  {
+   "id": "item",
+   "kind": "arrow-rune_arrow",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "rot": 0
+  }
+ ]
+}
