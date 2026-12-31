@@ -16,10 +16,11 @@
 // composes them from the list's `equip` block and says what they mean. A new fit needs a repackage and a
 // restart, not a compile.
 //
-// THE ARROW a gear bow nocks and shoots (#366) is the one its list names (`shoots`): mods/rs-props-rs_arrow_<token>.o2r,
-// with a `.fit` of its own that lays it over vanilla's arrow mesh, tip on tip. Only the mesh is swapped, inside
-// vanilla's skeleton (VB_EN_ARROW_DRAW_MODEL): where it is, its trail, what it hits, and every arrow another bow shoots
-// are untouched. Without the archive it is vanilla's.
+// THE ARROW a gear bow nocks and shoots (#366) is the unlocked tier's (RsArrows.h): mods/rs-props-rs_arrow_<token>.o2r,
+// or while that is missing the one the bow's list names (`shoots`). It has a `.fit` of its own that lays it over
+// vanilla's arrow mesh, tip on tip. Only the mesh is swapped, inside vanilla's skeleton (VB_EN_ARROW_DRAW_MODEL): where
+// it is, its trail, what it hits, and every arrow another bow shoots are untouched. With neither archive it is
+// vanilla's.
 
 // The `wield` console command, and `agenttest wield` (each line an `rs_wield <line>` marker). `args[0]`:
 //   status        op=status result=ok held=<token|none> loaded=<0|1> fists=<n> first_person=<n> strings=<n>

@@ -75,6 +75,10 @@ void RsItemPickup_ShouldInit(void* actorRef, bool* should);
 // and for RsItems.cpp's ceremony queue alike. Nothing enters the vanilla inventory (itemId ITEM_NONE).
 GetItemEntry RsItemPickup_KeyEntry(s32 key);
 
+// An icon as this actor draws one, by its archive path, no count beside it: NULL is the placeholder square. Under the
+// matrix already set, which faces the camera. What a gear arrow drop is drawn with (equipment/RsArrows.h).
+void RsItemPickup_DrawIconPath(PlayState* play, const char* path);
+
 // A float over Link's head showing `count` of the item. What RsItems_ShowGain spawns.
 void RsItemPickup_SpawnFloat(PlayState* play, s32 item, s32 count);
 

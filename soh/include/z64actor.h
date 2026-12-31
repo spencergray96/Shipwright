@@ -380,8 +380,12 @@ typedef enum {
     /* 0x1C */ ITEM00_SOH_GIVE_ITEM_ENTRY,
     /* 0x1D */ ITEM00_SOH_GIVE_ITEM_ENTRY_GI,
     /* 0x1E */ ITEM00_MAX,
+    /* 0x80 */ ITEM00_GEAR_ARROWS = 0x80, // plus how many: a gear bow's arrows (RsArrows.h)
+    /* 0xE3 */ ITEM00_GEAR_ARROWS_LAST = 0xE3,
     /* 0xFF */ ITEM00_NONE = 0xFF
 } Item00Type;
+
+#define ITEM00_IS_GEAR_ARROWS(id) (((id) > ITEM00_GEAR_ARROWS) && ((id) <= ITEM00_GEAR_ARROWS_LAST))
 
 struct EnItem00;
 

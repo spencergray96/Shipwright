@@ -38,6 +38,7 @@
 #include <stdlib.h>
 #include <assert.h>
 #include "soh/Enhancements/rs/equipment/RsGear.h"
+#include "soh/Enhancements/rs/equipment/RsArrows.h"
 #include "overlays/actors/ovl_En_Boom/z_en_boom.h"
 
 // Some player animations are played at this reduced speed, for reasons yet unclear.
@@ -2659,6 +2660,8 @@ s32 func_80834380(PlayState* play, Player* this, s32* itemPtr, s32* typePtr) {
         return play->interfaceCtx.hbaAmmo;
     } else if (play->shootingGalleryStatus != 0) {
         return play->shootingGalleryStatus;
+    } else if (gearBow) {
+        return RsArrows_Count(); // its own, not the vanilla bow's
     } else {
         return AMMO(*itemPtr);
     }
@@ -3008,6 +3011,8 @@ s32 func_808350A4(PlayState* play, Player* this) {
                 if (!CVarGetInteger(CVAR_CHEAT("InfiniteAmmo"), 0)) {
                     play->shootingGalleryStatus--;
                 }
+            } else if (this->heldItemAction == PLAYER_IA_GEAR_BOW) {
+                RsArrows_Spend();
             } else {
                 Inventory_ChangeAmmo(item, -1);
             }

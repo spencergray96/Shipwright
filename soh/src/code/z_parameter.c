@@ -25,6 +25,7 @@
 
 #include "message_data_static.h"
 #include "soh/Enhancements/rs/equipment/RsGear.h"
+#include "soh/Enhancements/rs/equipment/RsArrows.h"
 extern MessageTableEntry* sNesMessageEntryTablePtr;
 extern MessageTableEntry* sGerMessageEntryTablePtr;
 extern MessageTableEntry* sFraMessageEntryTablePtr;
@@ -4937,11 +4938,11 @@ void Interface_DrawAmmoCount(PlayState* play, s16 button, s16 alpha) {
     OPEN_DISPS(play->state.gfxCtx);
 
     i = gSaveContext.equips.buttonItems[button];
-    if (RsGear_IsBow(i)) {
-        i = ITEM_BOW; // the arrows are shared
-    }
+    // SOH [Fork] sturdy-bassoon#366: a gear bow shows its own arrows, as the vanilla bow's are shown
+    const bool gearBow = RsGear_IsBow(i);
 
-    if (GameInteractor_Should(VB_DRAW_AMMO_COUNT,
+    if (gearBow ||
+        GameInteractor_Should(VB_DRAW_AMMO_COUNT,
                               ((i == ITEM_STICK) || (i == ITEM_NUT) || (i == ITEM_BOMB) || (i == ITEM_BOW) ||
                                ((i >= ITEM_BOW_ARROW_FIRE) && (i <= ITEM_BOW_ARROW_LIGHT)) || (i == ITEM_SLINGSHOT) ||
                                (i == ITEM_BOMBCHU) || (i == ITEM_BEAN)),
@@ -4950,7 +4951,7 @@ void Interface_DrawAmmoCount(PlayState* play, s16 button, s16 alpha) {
             i = ITEM_BOW;
         }
 
-        ammo = AMMO(i);
+        ammo = gearBow ? RsArrows_Count() : AMMO(i);
 
         gDPPipeSync(OVERLAY_DISP++);
 
@@ -4963,7 +4964,8 @@ void Interface_DrawAmmoCount(PlayState* play, s16 button, s16 alpha) {
             if (ammo < 0) {
                 ammo = 0;
             }
-        } else if (((i == ITEM_BOW) && (AMMO(i) == CUR_CAPACITY(UPG_QUIVER))) ||
+        } else if ((gearBow && (ammo == RsArrows_Capacity())) ||
+                   ((i == ITEM_BOW) && (AMMO(i) == CUR_CAPACITY(UPG_QUIVER))) ||
                    ((i == ITEM_BOMB) && (AMMO(i) == CUR_CAPACITY(UPG_BOMB_BAG))) ||
                    ((i == ITEM_SLINGSHOT) && (AMMO(i) == CUR_CAPACITY(UPG_BULLET_BAG))) ||
                    ((i == ITEM_STICK) && (AMMO(i) == CUR_CAPACITY(UPG_STICKS))) ||

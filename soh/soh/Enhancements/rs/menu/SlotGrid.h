@@ -36,6 +36,7 @@ void RsSlotGrid_Nodes(RsSlotGrid* grid);
 // From a page's draw callback only. `item` is the vanilla item whose count shows; `grey` greys it for his age.
 void RsSlotGrid_DrawOutline(int32_t slot);
 void RsSlotGrid_DrawAmmo(int32_t slot, int32_t item, bool grey);
+void RsSlotGrid_DrawGearArrows(int32_t slot); // the same for a gear bow's (RsArrows.h)
 
 // Everything but the page's id and index, and each slot's `item`, `itemName` and `grey`.
 void RsSlotGrid_Describe(const RsSlotGrid& grid, RsMenuPortInfo* info);

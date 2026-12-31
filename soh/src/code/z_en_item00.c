@@ -6,7 +6,7 @@
 #include "textures/icon_item_static/icon_item_static.h"
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
 #include "soh/OTRGlobals.h"
-#include "soh/Enhancements/rs/equipment/RsGear.h"
+#include "soh/Enhancements/rs/equipment/RsArrows.h"
 
 #define FLAGS 0
 
@@ -374,6 +374,14 @@ void EnItem00_Init(Actor* thisx, PlayState* play) {
 
     this->unk_158 = 1;
 
+    // SOH [Fork] sturdy-bassoon#366: the icon is 36 x 32 units (RsItemPickup.c), so 15 tall on the ground
+    if (ITEM00_IS_GEAR_ARROWS(this->actor.params)) {
+        Actor_SetScale(&this->actor, 0.47f);
+        this->scale = 0.47f;
+        yOffset = 18.0f;
+        shadowScale = 0.45f;
+    }
+
     switch (this->actor.params) {
         case ITEM00_RUPEE_GREEN:
         case ITEM00_RUPEE_BLUE:
@@ -510,6 +518,10 @@ void EnItem00_Init(Actor* thisx, PlayState* play) {
 
     if (!GameInteractor_Should(VB_GIVE_ITEM_FROM_ITEM_00, true, this)) {
         return;
+    }
+
+    if (ITEM00_IS_GEAR_ARROWS(this->actor.params)) { // SOH [Fork] sturdy-bassoon#366
+        RsArrows_Gain(this->actor.params - ITEM00_GEAR_ARROWS);
     }
 
     switch (this->actor.params) {
@@ -747,6 +759,10 @@ void func_8001E5C8(EnItem00* this, PlayState* play) {
         this->actor.shape.rot.y = 0;
     }
 
+    if (ITEM00_IS_GEAR_ARROWS(this->actor.params)) { // SOH [Fork] sturdy-bassoon#366: taller than vanilla's, so higher
+        this->actor.shape.yOffset = 28.0f;
+    }
+
     // bounces up and down above player's head
     this->actor.world.pos.y += 40.0f + Math_SinS(this->unk_15A * 15000) * (this->unk_15A * 0.3f);
 
@@ -882,6 +898,10 @@ collect:
 
     if (!GameInteractor_Should(VB_GIVE_ITEM_FROM_ITEM_00, true, this)) {
         return;
+    }
+
+    if (ITEM00_IS_GEAR_ARROWS(this->actor.params)) { // SOH [Fork] sturdy-bassoon#366
+        RsArrows_Gain(this->actor.params - ITEM00_GEAR_ARROWS);
     }
 
     switch (this->actor.params) {
@@ -1027,6 +1047,12 @@ void EnItem00_Draw(Actor* thisx, PlayState* play) {
     }
 
     if (!(this->unk_156 & this->unk_158)) {
+        if (ITEM00_IS_GEAR_ARROWS(this->actor.params)) { // SOH [Fork] sturdy-bassoon#366: turning as it pops out
+            Matrix_ReplaceRotation(&play->billboardMtxF);
+            Matrix_RotateZ(BINANG_TO_RAD(this->actor.shape.rot.z), MTXMODE_APPLY);
+            RsArrows_DrawPickup(play, this->actor.params - ITEM00_GEAR_ARROWS);
+        }
+
         switch (this->actor.params) {
             case ITEM00_RUPEE_GREEN:
                 if (CVarGetInteger(CVAR_ENHANCEMENT("NewDrops"), 0)) {
@@ -1556,6 +1582,12 @@ s16 EnItem00_ConvertBombDropToBombchu(s16 dropId) {
  * Returns a new drop type ID or -1 to cancel the drop.
  */
 s16 func_8001F404(s16 dropId) {
+    // SOH [Fork] sturdy-bassoon#366: an arrow drop may be a gear bow's, at either age. Seeds are arrows to an adult.
+    s32 gearArrows = RsArrows_FromDrop((LINK_IS_ADULT && dropId == ITEM00_SEEDS) ? ITEM00_ARROWS_SMALL : dropId);
+    if (gearArrows != 0) {
+        return ITEM00_GEAR_ARROWS + gearArrows;
+    }
+
     if (LINK_IS_ADULT) {
         if (dropId == ITEM00_SEEDS) {
             dropId = ITEM00_ARROWS_SMALL;
@@ -1563,8 +1595,7 @@ s16 func_8001F404(s16 dropId) {
             dropId = ITEM00_RUPEE_GREEN;
         }
     } else {
-        if ((dropId == ITEM00_ARROWS_SMALL || dropId == ITEM00_ARROWS_MEDIUM || dropId == ITEM00_ARROWS_LARGE) &&
-            !RsGear_UsesArrows()) {
+        if (dropId == ITEM00_ARROWS_SMALL || dropId == ITEM00_ARROWS_MEDIUM || dropId == ITEM00_ARROWS_LARGE) {
             dropId = ITEM00_SEEDS;
         }
     }
@@ -1581,7 +1612,7 @@ s16 func_8001F404(s16 dropId) {
     // This is convoluted but it seems like it must be a single condition to match
     // clang-format off
     if (((dropId == ITEM00_BOMBS_A      || dropId == ITEM00_BOMBS_SPECIAL || dropId == ITEM00_BOMBS_B)      && INV_CONTENT(ITEM_BOMB) == ITEM_NONE) ||
-        ((dropId == ITEM00_ARROWS_SMALL || dropId == ITEM00_ARROWS_MEDIUM || dropId == ITEM00_ARROWS_LARGE) && INV_CONTENT(ITEM_BOW) == ITEM_NONE && !RsGear_UsesArrows()) ||
+        ((dropId == ITEM00_ARROWS_SMALL || dropId == ITEM00_ARROWS_MEDIUM || dropId == ITEM00_ARROWS_LARGE) && INV_CONTENT(ITEM_BOW) == ITEM_NONE) ||
         ((dropId == ITEM00_MAGIC_LARGE  || dropId == ITEM00_MAGIC_SMALL)                                    && gSaveContext.magicLevel == 0) ||
         ((dropId == ITEM00_SEEDS)                                                                           && INV_CONTENT(ITEM_SLINGSHOT) == ITEM_NONE)) {
         return -1;
@@ -1619,6 +1650,11 @@ EnItem00* Item_DropCollectible(PlayState* play, Vec3f* spawnPos, s16 params) {
     } else {
         if (!param8000) {
             params = func_8001F404(params & 0x00FF);
+        } else { // SOH [Fork] sturdy-bassoon#366: given at once, but arrows all the same
+            s32 gearArrows = RsArrows_FromDrop(params & 0x00FF);
+            if (gearArrows != 0) {
+                params = ITEM00_GEAR_ARROWS + gearArrows;
+            }
         }
 
         if (params != -1) {
@@ -1760,7 +1796,8 @@ void Item_DropCollectibleRandom(PlayState* play, Actor* fromActor, Vec3f* spawnP
             params = 0xA * 0x10;
             dropTableIndex = 0x0;
             dropId = ITEM00_SEEDS;
-        } else if (GameInteractor_Should(VB_FLEX_DROP_AMMO, (LINK_IS_ADULT || RsGear_UsesArrows()) && (AMMO(ITEM_BOW) < 6),
+        } else if (GameInteractor_Should(VB_FLEX_DROP_AMMO,
+                                         RsArrows_FlexWanted(LINK_IS_ADULT && (AMMO(ITEM_BOW) < 6)),
                                          ITEM00_ARROWS_MEDIUM)) {
             params = 0xA * 0x10;
             dropTableIndex = 0x0;
@@ -1782,11 +1819,15 @@ void Item_DropCollectibleRandom(PlayState* play, Actor* fromActor, Vec3f* spawnP
         dropQuantity = sDropQuantities[params + dropTableIndex];
         while (dropQuantity > 0) {
             if (!param8000) {
-                dropId = func_8001F404(dropId);
-                if (dropId != 0xFF) {
+                // SOH [Fork] sturdy-bassoon#366: gear arrows are rolled for each one dropped, so they leave dropId alone
+                u8 givenId = func_8001F404(dropId);
+                if (!ITEM00_IS_GEAR_ARROWS(givenId)) {
+                    dropId = givenId;
+                }
+                if (givenId != 0xFF) {
                     spawnedActor = (EnItem00*)Actor_Spawn(&play->actorCtx, play, ACTOR_EN_ITEM00, spawnPos->x,
-                                                          spawnPos->y, spawnPos->z, 0, 0, 0, dropId);
-                    if ((spawnedActor != NULL) && (dropId != 0xFF)) {
+                                                          spawnPos->y, spawnPos->z, 0, 0, 0, givenId);
+                    if (spawnedActor != NULL) {
                         spawnedActor->actor.velocity.y = 8.0f;
                         spawnedActor->actor.speedXZ = 2.0f;
                         spawnedActor->actor.gravity = -0.9f;

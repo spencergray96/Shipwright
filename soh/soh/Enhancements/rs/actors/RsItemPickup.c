@@ -349,9 +349,7 @@ void RsItemPickup_Update(Actor* thisx, PlayState* play) {
 // The icon, or the placeholder square while mods/rs-items.o2r lacks it, then the count in RS's stack yellow at the
 // icon's top-left, with RS's one-pixel black shadow under it, when there is more than one. Under whatever matrix the
 // caller has loaded, which faces the camera.
-static void RsItemPickup_DrawIcon(PlayState* play, s32 key, s32 item, s32 count, s32 ground) {
-    const char* tex = key ? RsKeyItems_IconPath(item, ground) : RsItems_IconPath(item, ground);
-    const s32 found = key ? RsKeyItems_IconFound(item, ground) : RsItems_IconFound(item, ground);
+static void RsItemPickup_DrawTexture(PlayState* play, const char* tex, s32 key, s32 count) {
     char digits[8];
     s32 n;
     s32 pass;
@@ -367,9 +365,9 @@ static void RsItemPickup_DrawIcon(PlayState* play, s32 key, s32 item, s32 count,
     gSPClearGeometryMode(POLY_OPA_DISP++, G_LIGHTING | G_CULL_BOTH | G_TEXTURE_GEN | G_TEXTURE_GEN_LINEAR);
     gSPMatrix(POLY_OPA_DISP++, RS_PICKUP_MTX(play), G_MTX_MODELVIEW | G_MTX_LOAD);
 
-    if (found) {
+    if (tex != NULL) {
         // Never a path that did not resolve: the renderer would skip the command after it and draw garbage
-        // (RsItemArt.cpp), so RsItems_IconFound is asked first, every time.
+        // (RsItemArt.cpp), so the callers ask whether it was found first, every time.
         gDPSetRenderMode(POLY_OPA_DISP++, G_RM_FOG_SHADE_A, G_RM_AA_ZB_TEX_EDGE2);
         gDPSetCombineMode(POLY_OPA_DISP++, G_CC_MODULATEIA_PRIM, G_CC_PASS2);
         gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 255, 255, 255, 255);
@@ -425,6 +423,17 @@ static void RsItemPickup_DrawIcon(PlayState* play, s32 key, s32 item, s32 count,
     }
 
     CLOSE_DISPS(play->state.gfxCtx);
+}
+
+static void RsItemPickup_DrawIcon(PlayState* play, s32 key, s32 item, s32 count, s32 ground) {
+    const char* tex = key ? RsKeyItems_IconPath(item, ground) : RsItems_IconPath(item, ground);
+    const s32 found = key ? RsKeyItems_IconFound(item, ground) : RsItems_IconFound(item, ground);
+
+    RsItemPickup_DrawTexture(play, found ? tex : NULL, key, count);
+}
+
+void RsItemPickup_DrawIconPath(PlayState* play, const char* path) {
+    RsItemPickup_DrawTexture(play, path, 0, 1);
 }
 
 void RsItemPickup_Draw(Actor* thisx, PlayState* play) {

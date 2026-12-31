@@ -11,11 +11,13 @@
 //
 // The engine asks here wherever it would index a table by item number or ask "is he an adult?" to choose between the bow
 // and the slingshot. Those calls are the whole footprint: z_player.c (what the item does, what it shoots), z_parameter.c
-// (its icon and count), z_en_item00.c (arrow drops), z_play.c (no age rule). Two more know the numbers without asking:
+// (its icon and count), z_play.c (no age rule). Two more know the numbers without asking:
 // gItemIcons (z_inventory.c) has a stand-in icon for each, and AdditionalReticles.cpp counts PLAYER_IA_GEAR_BOW as a bow.
 //
-// GEAR BOWS SHARE LINK'S ARROWS (the owner, 2026-12-28): the count is the vanilla bow's. Being given one gives a quiver
-// too when he has none, and young Link then finds arrows as well as seeds.
+// GEAR BOWS HAVE ARROWS OF THEIR OWN since 2026-12-31 (the owner, #366: later arrows are to be better ones, not only more).
+// Until then the count was the vanilla bow's and a gear bow brought a quiver. RsArrows.h has the count, the kinds and the
+// drops, and the engine asks it in z_player.c (what is left to shoot, one spent), z_parameter.c and SlotGrid.cpp (the
+// digits), z_en_item00.c (the drops), Infinite/Ammo.cpp (the cheat).
 
 // What a gear item is, to Player.
 typedef enum RsGearBehaviour {
@@ -40,7 +42,7 @@ const RsGearDef* RsGear_Def(int32_t item);      // NULL when that item number is
 const RsGearDef* RsGear_ByToken(const char* token);
 
 int32_t RsGear_Owned(int32_t item);
-// Owned from now on. A bow brings a full quiver when Link has none.
+// Owned from now on.
 void RsGear_Give(int32_t item);
 // Off every button at both ages.
 void RsGear_Unequip(int32_t item);
@@ -57,8 +59,8 @@ int32_t RsGear_IsBow(int32_t item);
 int32_t RsGear_HoldsBoomerang(Player* player);
 // The gear bow in this player's hand, or NULL.
 const RsGearDef* RsGear_HeldBy(Player* player);
-// Whether Link owns a gear bow, so arrows are of use to him whatever his age.
-int32_t RsGear_UsesArrows(void);
+// Whether Link owns a gear bow, so gear arrows are of use to him.
+int32_t RsGear_OwnsBow(void);
 
 // Its icon's archive path (RS_ITEM_ICON_W x RS_ITEM_ICON_H, RGBA16, loaded as a tile), or NULL when it is no gear or its
 // icon is not packed.

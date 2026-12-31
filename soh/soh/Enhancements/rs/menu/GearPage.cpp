@@ -84,7 +84,7 @@ static void GearPageDraw(struct PlayState* play, int32_t pageIndex, void* userDa
                             RsSlotGrid_kIcon, RsSlotGrid_kIcon, 255, 255, 255, 255, false);
         }
         if (RsGear_IsBow(def->item)) {
-            RsSlotGrid_DrawAmmo(slot, ITEM_BOW, false); // the arrows are shared
+            RsSlotGrid_DrawGearArrows(slot);
         }
     }
 }

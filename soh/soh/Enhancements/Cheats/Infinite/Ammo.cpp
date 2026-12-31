@@ -2,6 +2,7 @@
 #include "soh/Enhancements/randomizer/SeedContext.h"
 #include "soh/OTRGlobals.h"
 #include "soh/ShipInit.hpp"
+#include "soh/Enhancements/rs/equipment/RsArrows.h"
 #include "z64save.h"
 
 extern "C" {
@@ -24,6 +25,7 @@ void OnGameFrameUpdateInfiniteAmmo() {
     AMMO(ITEM_BOMB) = static_cast<s8>(CUR_CAPACITY(UPG_BOMB_BAG));
     AMMO(ITEM_BOW) = static_cast<s8>(CUR_CAPACITY(UPG_QUIVER));
     AMMO(ITEM_SLINGSHOT) = static_cast<s8>(CUR_CAPACITY(UPG_BULLET_BAG));
+    RsArrows_Set(RsArrows_Capacity());
     if (INV_CONTENT(ITEM_BOMBCHU) != ITEM_NONE) {
         int chuCapacity = 50;
         if (IS_RANDO && RAND_GET_OPTION(RSK_BOMBCHU_BAG).Is(RO_BOMBCHU_BAG_PROGRESSIVE)) {

@@ -1,6 +1,7 @@
 // RsWield.cpp - an RS item in Link's hand (sturdy-bassoon#340). RsWield.h says how it is drawn and where it comes from.
 
 #include "RsWield.h"
+#include "RsArrows.h"
 #include "RsGear.h"
 
 #include <algorithm>
@@ -64,8 +65,9 @@ struct Thumb {
     float mostY;
 };
 
-// The arrow a gear bow nocks and shoots (#366).
+// An arrow a gear bow nocks and shoots (#366).
 struct ArrowModel {
+    std::string token;
     std::shared_ptr<Fast::DisplayList> list; // held, as Wield's is
     bool hasFit = false;
     MtxF fit = {}; // its model space to vanilla's arrow mesh's
@@ -77,7 +79,7 @@ struct ArrowModel {
 
 struct Wield {
     std::shared_ptr<Fast::DisplayList> list; // held: its address is stable only while the resource lives
-    std::string shoots;                      // the token of its arrow, or empty: vanilla's
+    std::string shoots;                      // the arrow it shoots when the unlocked tier's is not in mods/, or empty
     bool hasFit[kAges] = {};
     MtxF fit[kAges] = {};
     bool hasString[kAges] = {};
@@ -269,16 +271,17 @@ std::string TextOf(const std::string& path) {
 
 std::unique_ptr<ArrowModel> LoadArrow(const std::string& token) {
     auto a = std::make_unique<ArrowModel>();
+    a->token = token;
     const std::string path = "objects/rs_props/rs_arrow_" + token + "/props";
     auto resources = Ship::Context::GetRawInstance()->GetResourceManager();
     auto archives = resources->GetArchiveManager();
     if (!archives->HasFile(path) || !archives->HasFile(path + ".fit")) {
-        SPDLOG_WARN("[rs_wield] {} and its .fit are in no mounted archive: the bow shoots vanilla's arrow", path);
+        SPDLOG_WARN("[rs_wield] {} and its .fit are in no mounted archive: no bow can shoot it", path);
         return a;
     }
     auto list = std::dynamic_pointer_cast<Fast::DisplayList>(resources->LoadResource(path, true));
     if (list == nullptr || list->Instructions.empty() || !ReadShot(*a, TextOf(path + ".fit"))) {
-        SPDLOG_ERROR("[rs_wield] {} or its .fit does not read: the bow shoots vanilla's arrow", path);
+        SPDLOG_ERROR("[rs_wield] {} or its .fit does not read: no bow can shoot it", path);
         return a;
     }
     a->list = list;
@@ -286,16 +289,22 @@ std::unique_ptr<ArrowModel> LoadArrow(const std::string& token) {
     return a;
 }
 
-// The arrow this bow shoots, or null for vanilla's. It lives as long as the game does.
-const ArrowModel* ArrowOf(const Wield& w) {
-    if (w.shoots.empty()) {
+// That arrow, or null when mods/ has no such one. It lives as long as the game does.
+const ArrowModel* ArrowModelOf(const std::string& token) {
+    if (token.empty()) {
         return nullptr;
     }
-    auto found = sArrowModels.find(w.shoots);
+    auto found = sArrowModels.find(token);
     if (found == sArrowModels.end()) {
-        found = sArrowModels.emplace(w.shoots, LoadArrow(w.shoots)).first;
+        found = sArrowModels.emplace(token, LoadArrow(token)).first;
     }
     return found->second->Ready() ? found->second.get() : nullptr;
+}
+
+// The arrow this bow shoots, the unlocked tier's (RsArrows.h) before its list's own, or null for vanilla's.
+const ArrowModel* ArrowOf(const Wield& w) {
+    const ArrowModel* unlocked = ArrowModelOf(RsArrows_Tier()->token);
+    return unlocked != nullptr ? unlocked : ArrowModelOf(w.shoots);
 }
 
 std::unique_ptr<Wield> Load(const std::string& token) {
@@ -1051,13 +1060,14 @@ int32_t RsWieldConsole_Run(const std::vector<std::string>& args, std::vector<std
         Player* player = gPlayState != nullptr ? GET_PLAYER(gPlayState) : nullptr;
         const RsGearDef* gear = player != nullptr ? RsGear_HeldBy(player) : nullptr;
         const Wield* w = gear != nullptr ? WieldOf(gear->token) : nullptr;
+        const ArrowModel* arrow = w != nullptr ? ArrowOf(*w) : nullptr;
         const auto shape = [&](int name) { return w != nullptr ? ShapeOf(*w, name) : 0.0f; };
         const auto roll = [&](int name) { return w != nullptr ? RollOf(*w, name) : 0.0f; };
         Addf(lines, "op=status result=ok held=%s loaded=%d fists=%d first_person=%d strings=%d arrows=%d "
              "shoots=%s arrow_models=%d "
              "arrow_at=%.0f,%.0f,%.0f arrow_moved=%.0f arrow_up=%.0f arrow_met=%.2f,%.2f,%.2f roll=%.0f,%.0f,%.0f,%.0f roll_now=%.0f stretch=%.0f bend=%.0f slim=%.0f lean=%.0f left=%.0f",
              gear != nullptr ? gear->token : "none", w != nullptr, sDrawn.fists,
-             sDrawn.firstPerson, sDrawn.strings, sDrawn.arrows, w != nullptr && ArrowOf(*w) != nullptr ? w->shoots.c_str() : "vanilla",
+             sDrawn.firstPerson, sDrawn.strings, sDrawn.arrows, arrow != nullptr ? arrow->token.c_str() : "vanilla",
              sDrawn.arrowModels, sDrawn.arrowAt.x, sDrawn.arrowAt.y, sDrawn.arrowAt.z,
              sDrawn.arrowMoved, sDrawn.arrowUp, sDrawn.arrowMet.x, sDrawn.arrowMet.y, sDrawn.arrowMet.z, roll(kCarried), roll(kAimed), roll(kDrawn), roll(kString), sRoll,
              shape(kStretch), shape(kBend), shape(kSlim), shape(kLean), shape(kLeft));

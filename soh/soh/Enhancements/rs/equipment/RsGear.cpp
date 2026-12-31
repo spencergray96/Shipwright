@@ -1,6 +1,7 @@
 // RsGear.cpp - RuneScape weapons that are items of their own (sturdy-bassoon#340). RsGear.h says what gear is.
 
 #include "RsGear.h"
+#include "RsArrows.h"
 
 #include <cstdio>
 #include <cstring>
@@ -72,26 +73,36 @@ void ClearButtons(int32_t item) {
 
 // --- the save section -------------------------------------------------------------------------------------------
 //
-// Version 1, one flag a piece of gear, keyed by TOKEN: "rsGear": { "magic_shortbow": true }. A new row is a new key and
-// reads false from an older file. What is on a button is the item number in vanilla's own `equips`, which is why the
+// One flag a piece of gear, keyed by TOKEN, and since version 2 the gear bows' arrows (RsArrows.h):
+//   "rsGear": { "magic_shortbow": true, "gear_boomerang": false, "arrows": 30, "arrowCapacity": 30, "arrowTier": 0 }
+// A new row is a new key and reads false from an older file. A version 1 file, whose gear bow shot the vanilla bow's
+// arrows, loads with a full count of its own; the vanilla count and quiver stay as they were. What is on a button is the item number in vanilla's own `equips`, which is why the
 // list's numbers never change; a number no row has any more is cleared once the file is loaded.
 
 void InitFile(bool) {
     for (bool& owned : sOwned) {
         owned = false;
     }
+    RsArrows_Reset();
 }
 
 void SaveGear(SaveContext*, int, bool) {
     for (int32_t i = 0; i < kCount; i++) {
         SaveManager::Instance->SaveData(kGear[i].token, sOwned[i]);
     }
+    RsArrows_Save();
 }
 
 void LoadGearV1() {
     for (int32_t i = 0; i < kCount; i++) {
         SaveManager::Instance->LoadData(kGear[i].token, sOwned[i], false);
     }
+    RsArrows_Reset();
+}
+
+void LoadGearV2() {
+    LoadGearV1();
+    RsArrows_Load();
 }
 
 void RegisterGear() {
@@ -102,8 +113,9 @@ void RegisterGear() {
     }
     sRegistered = true;
     SaveManager::Instance->AddInitFunction(InitFile);
-    SaveManager::Instance->AddSaveFunction("rsGear", 1, SaveGear, true, SECTION_PARENT_NONE);
+    SaveManager::Instance->AddSaveFunction("rsGear", 2, SaveGear, true, SECTION_PARENT_NONE);
     SaveManager::Instance->AddLoadFunction("rsGear", 1, LoadGearV1);
+    SaveManager::Instance->AddLoadFunction("rsGear", 2, LoadGearV2);
     GameInteractor::Instance->RegisterGameHook<GameInteractor::OnLoadGame>([](int32_t) {
         if (!RsGear_Owned(kOnEverySave)) {
             RsGear_Give(kOnEverySave);
@@ -151,13 +163,8 @@ extern "C" int32_t RsGear_Owned(int32_t item) {
 
 extern "C" void RsGear_Give(int32_t item) {
     const int32_t i = IndexOf(item);
-    if (i < 0) {
-        return;
-    }
-    sOwned[i] = true;
-    if (kGear[i].behaviour == RS_GEAR_BOW && CUR_UPG_VALUE(UPG_QUIVER) == 0) {
-        Inventory_ChangeUpgrade(UPG_QUIVER, 1);
-        AMMO(ITEM_BOW) = (s8)CAPACITY(UPG_QUIVER, 1);
+    if (i >= 0) {
+        sOwned[i] = true;
     }
 }
 
@@ -241,7 +248,7 @@ extern "C" const RsGearDef* RsGear_HeldBy(Player* player) {
     return nullptr;
 }
 
-extern "C" int32_t RsGear_UsesArrows(void) {
+extern "C" int32_t RsGear_OwnsBow(void) {
     for (int32_t i = 0; i < kCount; i++) {
         if (sOwned[i] && kGear[i].behaviour == RS_GEAR_BOW) {
             return 1;

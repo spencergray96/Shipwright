@@ -13,6 +13,7 @@
 
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
+#include "soh/Enhancements/rs/equipment/RsArrows.h"
 
 extern "C" {
 #include <z64.h>
@@ -235,8 +236,34 @@ void RsSlotGrid_DrawOutline(int32_t slot) {
                     (int16_t)(RsSlotGrid_Y(slot) - 2), 32, 32, 255, 255, 255, 255, false);
 }
 
-// KaleidoScope_DrawAmmoCount (:37-104): the count's two 8 x 8 digits sit 22 below the icon's top, the
-// tens digit only from 10, and the colour says greyed-for-age, empty or full.
+// The count's two 8 x 8 digits sit 22 below the icon's top, the tens digit only from 10.
+static void DrawDigits(int32_t slot, int32_t ammo, u8 r, u8 g, u8 b) {
+    int32_t tens = 0;
+    while (ammo >= 10) {
+        tens++;
+        ammo -= 10;
+    }
+    const int16_t x = RsSlotGrid_X(slot);
+    const int16_t y = (int16_t)(RsSlotGrid_Y(slot) + 22);
+    if (tens != 0) {
+        RsMenu_DrawIcon(_gAmmoDigit0Tex[tens], RS_MENU_TEX_IA8, 8, 8, x, y, 8, 8, r, g, b, 255, false);
+    }
+    RsMenu_DrawIcon(_gAmmoDigit0Tex[ammo], RS_MENU_TEX_IA8, 8, 8, (int16_t)(x + 6), y, 8, 8, r, g, b, 255, false);
+}
+
+// The gear bows' own arrows (sturdy-bassoon#366), in the colours below: empty, full or between.
+void RsSlotGrid_DrawGearArrows(int32_t slot) {
+    const int32_t count = RsArrows_Count();
+    if (count == 0) {
+        DrawDigits(slot, count, 130, 130, 130);
+    } else if (count == RsArrows_Capacity()) {
+        DrawDigits(slot, count, 120, 255, 0);
+    } else {
+        DrawDigits(slot, count, 255, 255, 255);
+    }
+}
+
+// KaleidoScope_DrawAmmoCount (:37-104): the colour says greyed-for-age, empty or full.
 void RsSlotGrid_DrawAmmo(int32_t slot, int32_t itemId, bool grey) {
     s16 item = (s16)itemId;
     if (!GameInteractor_Should(VB_DRAW_AMMO_COUNT, true, &item)) {
@@ -258,17 +285,7 @@ void RsSlotGrid_DrawAmmo(int32_t slot, int32_t itemId, bool grey) {
         g = 255;
         b = 0;
     }
-    int32_t tens = 0;
-    while (ammo >= 10) {
-        tens++;
-        ammo -= 10;
-    }
-    const int16_t x = RsSlotGrid_X(slot);
-    const int16_t y = (int16_t)(RsSlotGrid_Y(slot) + 22);
-    if (tens != 0) {
-        RsMenu_DrawIcon(_gAmmoDigit0Tex[tens], RS_MENU_TEX_IA8, 8, 8, x, y, 8, 8, r, g, b, 255, false);
-    }
-    RsMenu_DrawIcon(_gAmmoDigit0Tex[ammo], RS_MENU_TEX_IA8, 8, 8, (int16_t)(x + 6), y, 8, 8, r, g, b, 255, false);
+    DrawDigits(slot, ammo, r, g, b);
 }
 
 void RsSlotGrid_Describe(const RsSlotGrid& grid, RsMenuPortInfo* info) {
