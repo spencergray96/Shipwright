@@ -63,6 +63,20 @@ static s32 RsDungeonDoor_LinkSide(RsDungeonDoor* this, PlayState* play) {
     return ABS(yaw) < REACH_YAW ? (at.z >= 0.0f ? 1 : -1) : 0;
 }
 
+bool RsDungeonDoor_LinkInDoor(PlayState* play) {
+    Actor* actor;
+
+    if (!(GET_PLAYER(play)->stateFlags1 & PLAYER_STATE1_IN_CUTSCENE)) {
+        return false;
+    }
+    for (actor = play->actorCtx.actorLists[ACTORCAT_DOOR].head; actor != NULL; actor = actor->next) {
+        if (actor->id == ACTOR_RS_DUNGEON_DOOR && ((RsDungeonDoor*)actor)->opened) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static void RsDungeonDoor_Idle(RsDungeonDoor* this, PlayState* play) {
     Player* player = GET_PLAYER(play);
     s32 side;

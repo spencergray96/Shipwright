@@ -7,6 +7,7 @@
  * It stands in the scene's transition-actor list, as any door Link walks through must: his own door code
  * (z_player.c, Player_ActionHandler_1) looks the door up there.
  */
+#include <stdbool.h>
 #include <stddef.h>
 
 #include "z64.h"
@@ -33,6 +34,8 @@ void RsDungeonDoor_Init(Actor* thisx, PlayState* play);
 void RsDungeonDoor_Destroy(Actor* thisx, PlayState* play);
 void RsDungeonDoor_Update(Actor* thisx, PlayState* play);
 void RsDungeonDoor_Draw(Actor* thisx, PlayState* play);
+// True while Link is on his walk through one of these doors.
+bool RsDungeonDoor_LinkInDoor(PlayState* play);
 #ifdef __cplusplus
 }
 #endif
