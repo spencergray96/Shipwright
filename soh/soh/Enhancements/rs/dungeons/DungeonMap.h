@@ -9,7 +9,8 @@
  *
  * WHICH AREA. The tile under Link's feet, with a little stickiness: he has to be kStick units past the line before the
  * area changes, so standing on a threshold never flickers the map. The change also moves the red arrow to where he
- * came in, as vanilla's room change does, and marks the area visited.
+ * came in, as vanilla's room change does, and marks the area visited. On a door's walk the change waits until the HUD
+ * has faded out, so the next area is first seen when the map fades back in.
  *
  * FLOORS. A floor is a grid-tool level with its own areas. Which one Link is on comes from his height alone
  * (FloorAt), so steps, a hole and the menu staircase all work the same way, and nothing has to announce a move.
