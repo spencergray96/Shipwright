@@ -13,6 +13,7 @@
 #include <ship/Context.h>
 #include <ship/debug/Console.h>
 
+#include "DungeonDoor.h"
 #include "Dungeons.h"
 #include "soh/Enhancements/console/ConsoleSink.h"
 #include "soh/Enhancements/cosmetics/cosmeticsTypes.h"
@@ -162,6 +163,11 @@ void Track(PlayState* play) {
         return;
     }
     if (sArea >= 0) {
+        // A door's walk fades the HUD out, and Link can be past the line before it is gone: the area he is leaving
+        // stays until then, or the next one shows for the fade's last ticks.
+        if (play->interfaceCtx.minimapAlpha != 0 && RsDungeonDoor_LinkInDoor(play)) {
+            return;
+        }
         for (int32_t i = 0; i < 4; i++) {
             const float dx = i == 0 ? kStick : i == 1 ? -kStick : 0.0f;
             const float dz = i == 2 ? kStick : i == 3 ? -kStick : 0.0f;
