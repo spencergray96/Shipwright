@@ -1414,6 +1414,7 @@ void SohInputEditorWindow::DrawCameraControlPanel() {
     CVarCheckbox("Disable Auto-Centering in First-Person View", CVAR_SETTING("DisableFirstPersonAutoCenterView"),
                  CheckboxOptions()
                      .Color(THEME_COLOR)
+                     .DefaultValue(true)
                      .Tooltip("Prevents the C-Up view from auto-centering, allowing for Gyro Aiming"));
     if (CVarCheckbox("Enable Custom Aiming/First-Person sensitivity",
                      CVAR_SETTING("FirstPersonCameraSensitivity.Enabled"), CheckboxOptions().Color(THEME_COLOR))) {
