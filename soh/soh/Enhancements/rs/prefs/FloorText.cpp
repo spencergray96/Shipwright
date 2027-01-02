@@ -2,6 +2,8 @@
 
 #include <cstring>
 
+#include "soh/Enhancements/rs/text/TextFile.h"
+
 namespace {
 
 // The ordinal table. Ten entries because the US column of a 0..9 index reaches "tenth" - the UK
@@ -128,7 +130,12 @@ RsFloorTokenResult RsFloorText_Validate(const char* text) {
     if (text == nullptr) {
         return Fail(RS_FLOOR_TOKEN_NULL_TEXT, 0);
     }
-    return ValidateRange(text, 0, std::strlen(text));
+    std::string hold;
+    int32_t pos = 0;
+    if (!RsTextFile_Resolve(text, &hold, nullptr, &pos)) {
+        return Fail(RS_FLOOR_TOKEN_TEXT_KEY, static_cast<size_t>(pos));
+    }
+    return ValidateRange(hold.c_str(), 0, hold.size());
 }
 
 std::string RsFloorText_Label(int32_t convention, int32_t storey, bool capitalised) {
@@ -176,7 +183,13 @@ RsFloorTokenResult RsFloorText_Expand(const char* text, int32_t convention, std:
         // neither may hang the agent loop.
         return Fail(RS_FLOOR_TOKEN_BAD_CALL, 0);
     }
-    const size_t len = std::strlen(text);
+    std::string hold;
+    int32_t pos = 0;
+    if (!RsTextFile_Resolve(text, &hold, nullptr, &pos)) {
+        return Fail(RS_FLOOR_TOKEN_TEXT_KEY, static_cast<size_t>(pos));
+    }
+    text = hold.c_str();
+    const size_t len = hold.size();
     std::string built;
     built.reserve(len);
     size_t i = 0;
@@ -240,6 +253,8 @@ const char* RsFloorText_ErrorName(RsFloorTokenError error) {
             return "null_text";
         case RS_FLOOR_TOKEN_BAD_CALL:
             return "bad_call";
+        case RS_FLOOR_TOKEN_TEXT_KEY:
+            return "text_key";
         default:
             return "<bad error>";
     }

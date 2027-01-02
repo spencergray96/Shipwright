@@ -70,6 +70,13 @@ int32_t Expand(const std::vector<std::string>& args, std::vector<std::string>& l
                         " pos=" + std::to_string(result.pos));
         return 1;
     }
+    // The same refusal for what a `{text:key}` brought in (#170): a key no definition uses has passed no gate.
+    std::string expandedText;
+    RsFloorText_Expand(text.c_str(), 0, &expandedText);
+    if (expandedText.find_first_of("\"\n\r\t") != std::string::npos) {
+        lines.push_back("op=expand result=error error=quote_in_text_file");
+        return 1;
+    }
     // EVERY convention, on its own line. This is the command's whole point: one invocation shows
     // both readings of the same sentence, which is what makes "it reads wrong to half the players"
     // a thing a run can assert rather than a thing a human has to notice.

@@ -14,6 +14,7 @@
 #include "soh/Enhancements/rs/interactions/Interaction.h"
 #include "soh/Enhancements/rs/quest/Quest.h"
 #include "soh/Enhancements/rs/quest/WorldFlagIds.h"
+#include "soh/Enhancements/rs/text/TextFile.h"
 #include "soh/Enhancements/worldstate/WorldFlags.h"
 #include "soh/SaveManager.h"
 #include "soh/ShipInit.hpp"
@@ -352,11 +353,12 @@ extern "C" void RsItems_SayRefusal(int32_t result, int32_t item, int32_t count) 
     if (def == nullptr) {
         return;
     }
+    const std::string plural = RsTextFile_Name(std::string("item.") + def->token + ".plural", def->plural);
     std::string words;
     const char* reason = "?";
     switch (result) {
         case QUEST_ERR_CANNOT_CARRY:
-            words = std::string("You can't carry any more ") + def->plural + ".";
+            words = std::string("You can't carry any more ") + plural + ".";
             reason = "full";
             break;
         case QUEST_ERR_CANNOT_AFFORD:
@@ -364,8 +366,8 @@ extern "C" void RsItems_SayRefusal(int32_t result, int32_t item, int32_t count) 
             reason = "rupees";
             break;
         case QUEST_ERR_NOT_ENOUGH_ITEMS:
-            words = count == 1 ? std::string("You haven't got any ") + def->plural + "."
-                               : "You haven't got " + std::to_string(count) + " " + def->plural + ".";
+            words = count == 1 ? std::string("You haven't got any ") + plural + "."
+                               : "You haven't got " + std::to_string(count) + " " + plural + ".";
             reason = "short";
             break;
         default:

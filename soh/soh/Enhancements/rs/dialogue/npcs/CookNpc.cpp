@@ -35,6 +35,9 @@
 //   WHAT NOT TO MISTAKE: nothing here remembers anything. Every rule is re-resolved from the global
 //   stores on every idle frame, which is what lets one character stand in several scenes at once
 //   and lets a second placement of him never re-offer a quest already accepted at the first.
+//
+// HIS WORDS ARE IN A TEXT FILE (#170): soh/assets/custom/rs/text/cooks_assistant.json, each named here by a
+// `{text:key}` token. That is a choice, not a rule - any of these strings may be the prose itself.
 
 #include "soh/Enhancements/rs/dialogue/NpcDialogue.h"
 #include "soh/Enhancements/rs/dialogue/NpcDialogueDef.h"
@@ -71,44 +74,44 @@ const QuestPredicate sOfferWhen[] = {
 // character that has a tree. RS_DLG_NO_NEXT is "this option ends the conversation", which is what
 // all four of the Cook's do; he is a flat rule table and has no nodes at all.
 const RsDialogueOption sHandOverOptions[] = {
-    { "Here you are", RS_DLG_ACTION_COMPLETE_QUEST, QUEST_COOKS_ASSISTANT,
-      "Wonderful! Take these rupees - and use my range whenever you like.", RS_DLG_NO_NEXT },
-    { "Not just yet", RS_DLG_ACTION_NONE, 0, "Do not keep the Duke waiting.", RS_DLG_NO_NEXT },
+    { "{text:cooks_assistant.cook.ready_yes}", RS_DLG_ACTION_COMPLETE_QUEST, QUEST_COOKS_ASSISTANT,
+      "{text:cooks_assistant.cook.ready_yes_reply}", RS_DLG_NO_NEXT },
+    { "{text:cooks_assistant.cook.ready_no}", RS_DLG_ACTION_NONE, 0, "{text:cooks_assistant.cook.ready_no_reply}",
+      RS_DLG_NO_NEXT },
 };
 const RsDialogueOption sOfferOptions[] = {
-    { "I will help", RS_DLG_ACTION_START_QUEST, QUEST_COOKS_ASSISTANT,
-      "Bless you! I need an egg, a bucket of milk and a pot of flour, and the Duke sits down to eat "
-      "before long.",
+    { "{text:cooks_assistant.cook.offer_yes}", RS_DLG_ACTION_START_QUEST, QUEST_COOKS_ASSISTANT,
+      "{text:cooks_assistant.cook.offer_yes_reply}", RS_DLG_NO_NEXT },
+    { "{text:cooks_assistant.cook.offer_no}", RS_DLG_ACTION_NONE, 0, "{text:cooks_assistant.cook.offer_no_reply}",
       RS_DLG_NO_NEXT },
-    { "Sorry, I am busy", RS_DLG_ACTION_NONE, 0, "Oh dear. Oh dear, oh dear.", RS_DLG_NO_NEXT },
 };
 
 // Every row states `missingOf`, including the five that do not use one: a brace list that stopped
 // early would value-initialise it to 0, and 0 is this very quest (NpcDialogueDef.h).
 const RsDialogueRule sCookRules[] = {
-    { sUnlockedWhen, 2, "My range is yours whenever you need it, friend.", nullptr, 0, RS_DLG_NO_MISSING,
-      RS_DLG_NO_NEXT },
-    { sDoneWhen, 1, "Thank you again for the ingredients.", nullptr, 0, RS_DLG_NO_MISSING, RS_DLG_NO_NEXT },
-    { sReadyWhen, 2, "You have everything I asked for!", sHandOverOptions, 2, RS_DLG_NO_MISSING, RS_DLG_NO_NEXT },
+    { sUnlockedWhen, 2, "{text:cooks_assistant.cook.range_open}", nullptr, 0, RS_DLG_NO_MISSING, RS_DLG_NO_NEXT },
+    { sDoneWhen, 1, "{text:cooks_assistant.cook.done}", nullptr, 0, RS_DLG_NO_MISSING, RS_DLG_NO_NEXT },
+    { sReadyWhen, 2, "{text:cooks_assistant.cook.ready}", sHandOverOptions, 2, RS_DLG_NO_MISSING, RS_DLG_NO_NEXT },
     // The seven-state rule. The body is the lead-in; the list is appended from the quest. Both are
     // kept short deliberately: a box holds four lines, and the longest list (all three ingredients
     // missing) is two of them.
-    { sCollectingWhen, 1, "Back already? I still need:", nullptr, 0, QUEST_COOKS_ASSISTANT, RS_DLG_NO_NEXT },
+    { sCollectingWhen, 1, "{text:cooks_assistant.cook.collecting}", nullptr, 0, QUEST_COOKS_ASSISTANT,
+      RS_DLG_NO_NEXT },
     // A two-option body has to stay inside ONE rendered line, and this one was originally longer:
     // "Will you fetch what my cake needs?" wrapped, which pushed the Yes/No onto a second page
     // where the first A press turned the page instead of choosing. Registration now refuses that
     // outright (RsText_ChoiceWouldPaginate), because it is a bug no marker can see - the run's
     // screenshot is what caught it. Flavour belongs in the reply, which gets a whole box.
-    { sOfferWhen, 2, "Will you help me cook?", sOfferOptions, 2, RS_DLG_NO_MISSING, RS_DLG_NO_NEXT },
+    { sOfferWhen, 2, "{text:cooks_assistant.cook.offer}", sOfferOptions, 2, RS_DLG_NO_MISSING, RS_DLG_NO_NEXT },
     // The generic fallthrough. Unreachable while the quest has no prerequisites - rules 0-4 cover
     // every status between them - and required all the same: registration refuses a table whose
     // last rule is conditional, because "true in every state" is a structural guarantee and
     // "true right now" is not (D8).
-    { nullptr, 0, "Mind the flour. It gets everywhere.", nullptr, 0, RS_DLG_NO_MISSING, RS_DLG_NO_NEXT },
+    { nullptr, 0, "{text:cooks_assistant.cook.other}", nullptr, 0, RS_DLG_NO_MISSING, RS_DLG_NO_NEXT },
 };
 
 const RsNpcDef sCook = {
-    NPC_COOK, QUEST_TIER_PROD, "cook", "The Cook", sCookRules, 6, nullptr, 0,
+    NPC_COOK, QUEST_TIER_PROD, "cook", "{text:cooks_assistant.cook.display}", sCookRules, 6, nullptr, 0,
     4626, // THE MODEL (#314): RS's Cook, on the limb route; z-targeted at an RS human's head
 };
 

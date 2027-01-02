@@ -7,6 +7,7 @@
 #include "QuestDef.h"
 #include "QuestStore.h"
 #include "soh/Enhancements/rs/prefs/FloorText.h"
+#include "soh/Enhancements/rs/text/TextFile.h"
 
 namespace {
 
@@ -72,6 +73,8 @@ QuestMarkupError MarkupErrorForToken(RsFloorTokenError error) {
             return QUEST_MARKUP_TOKEN_BAD_INDEX;
         case RS_FLOOR_TOKEN_NULL_TEXT:
             return QUEST_MARKUP_NULL_TEXT;
+        case RS_FLOOR_TOKEN_TEXT_KEY:
+            return QUEST_MARKUP_TOKEN_TEXT_KEY;
         default:
             return QUEST_MARKUP_TOKEN_UNCLOSED; // unreachable: RS_FLOOR_TOKEN_OK never gets here
     }
@@ -120,7 +123,15 @@ QuestMarkupResult Scan(const char* text, std::vector<QuestRun>* out) {
     if (text == nullptr) {
         return Fail(QUEST_MARKUP_NULL_TEXT, 0);
     }
-    const size_t len = std::strlen(text);
+    // Text keys first (#170): what a file says may hold spans and floor tokens of its own, so the scan below
+    // is of the resolved text, and its offsets are too.
+    std::string hold;
+    int32_t pos = 0;
+    if (!RsTextFile_Resolve(text, &hold, nullptr, &pos)) {
+        return Fail(QUEST_MARKUP_TOKEN_TEXT_KEY, static_cast<size_t>(pos));
+    }
+    text = hold.c_str();
+    const size_t len = hold.size();
     size_t plainBegin = 0;
     size_t i = 0;
     QuestMarkupResult problem = Ok();
@@ -267,6 +278,8 @@ const char* QuestMarkup_ErrorName(QuestMarkupError error) {
             return "token_unknown";
         case QUEST_MARKUP_TOKEN_BAD_INDEX:
             return "token_bad_index";
+        case QUEST_MARKUP_TOKEN_TEXT_KEY:
+            return "token_text_key";
         default:
             return "<bad error>";
     }

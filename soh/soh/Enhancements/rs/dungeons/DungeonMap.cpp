@@ -631,9 +631,11 @@ void RsDungeonMap_DrawPage(PlayState* play, float x0, float y0, float x1, float 
     dl->push_back(gsSPMatrix(Matrix_NewMtx(gfxCtx, (char*)__FILE__, __LINE__), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW));
 
     const int16_t cx = (int16_t)((x0 + x1) / 2);
-    RsMenu_DrawTextCentred((m.title + " - " + m.floors[view].label).c_str(), cx, (int16_t)(y0 + 2), 1.0f, 255, 255, 255, 255);
+    RsMenu_DrawTextCentred((RsDungeon_Title(*sDungeon) + " - " + m.floors[view].label).c_str(), cx, (int16_t)(y0 + 2),
+                           RS_DUNGEON_TITLE_SCALE, 255, 255, 255, 255);
     if (sArea >= 0 && view == sFloor) {
-        RsMenu_DrawTextCentred(m.areas[sArea].name.c_str(), cx, (int16_t)(y0 + 15), 0.75f, 120, 220, 255, 255);
+        RsMenu_DrawTextCentred(RsDungeon_AreaName(*sDungeon, sArea).c_str(), cx, (int16_t)(y0 + 15),
+                               RS_DUNGEON_AREA_SCALE, 120, 220, 255, 255);
     }
 }
 
@@ -732,7 +734,7 @@ int32_t RsDungeonMapConsole_Run(const std::vector<std::string>& args, std::vecto
         for (int32_t a = 0; a < AreaCount(); a++) {
             std::snprintf(buf, sizeof(buf), "op=area index=%d id=%s floor=%s visited=%d here=%d name=\"%s\"", a,
                           Map().areas[a].id.c_str(), Map().floors[Map().areas[a].floor].label.c_str(),
-                          (int)(sDungeon->visited >> a & 1), a == sArea ? 1 : 0, Map().areas[a].name.c_str());
+                          (int)(sDungeon->visited >> a & 1), a == sArea ? 1 : 0, RsDungeon_AreaName(*sDungeon, a).c_str());
             lines.push_back(buf);
         }
         return 0;
@@ -759,7 +761,8 @@ int32_t RsDungeonMapConsole_Run(const std::vector<std::string>& args, std::vecto
     std::snprintf(buf, sizeof(buf),
                   "op=status dungeon=%s drawn=%d style=%s area=%d name=\"%s\" visited=0x%X changes=%d tile=%.2f,%.2f "
                   "entry=%.0f,%.0f words=%d doors=%d floor=%s entry_floor=%s view=%s floors_visited=0x%X source=%s",
-                  sDungeon->slug.c_str(), sDrawn ? 1 : 0, StyleName(Style()), sArea, sArea >= 0 ? Map().areas[sArea].name.c_str() : "",
+                  sDungeon->slug.c_str(), sDrawn ? 1 : 0, StyleName(Style()), sArea,
+                  sArea >= 0 ? RsDungeon_AreaName(*sDungeon, sArea).c_str() : "",
                   sDungeon->visited, sChanges, t.x, t.y, sEntryX, sEntryZ, sWords, gPlayState->transiActorCtx.numActors,
                   Map().floors[sFloor].label.c_str(), Map().floors[sEntryFloor].label.c_str(),
                   Map().floors[ViewFloor()].label.c_str(), VisitedFloors(), sLive == sDungeon ? "live" : "compiled");

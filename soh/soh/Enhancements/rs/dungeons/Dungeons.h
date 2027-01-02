@@ -72,6 +72,15 @@ struct RsDungeon {
 std::vector<RsDungeon>& RsDungeon_All();
 // The one Link is in, or null.
 RsDungeon* RsDungeon_Current();
+// Its title and an area's name as a player reads them (sturdy-bassoon#170), their text keys, and the sizes the pause map
+// draws them at, which a swapped name is measured against. A key is dungeon.<slug>.title or dungeon.<slug>.area.<id>,
+// with '_' for the '-' the grid tool puts in an area's id ("bone-pit"): a text key has no '-'.
+std::string RsDungeon_TitleKey(const RsDungeon& dungeon);
+std::string RsDungeon_AreaKey(const RsDungeon& dungeon, int32_t area);
+std::string RsDungeon_Title(const RsDungeon& dungeon);
+std::string RsDungeon_AreaName(const RsDungeon& dungeon, int32_t area);
+constexpr float RS_DUNGEON_TITLE_SCALE = 1.0f;
+constexpr float RS_DUNGEON_AREA_SCALE = 0.75f;
 // Puts another layout in use, carrying the areas seen by their ids.
 void RsDungeon_SetLayout(RsDungeon& dungeon, const RsDungeonLayout* next);
 // The layout this build was made with.

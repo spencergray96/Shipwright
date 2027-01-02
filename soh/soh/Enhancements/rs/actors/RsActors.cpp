@@ -31,6 +31,7 @@
 #include "soh/Enhancements/rs/quest/QuestDef.h"
 #include "soh/Enhancements/rs/quest/QuestStore.h"
 #include "soh/Enhancements/rs/stairs/Stairs.h"
+#include "soh/Enhancements/rs/text/TextFile.h"
 #include "soh/ShipInit.hpp"
 #include "soh/cvar_prefixes.h"
 #include "textures/parameter_static/parameter_static.h" // the ocarina staff's C-Up / C-Down icons (#290)
@@ -661,7 +662,9 @@ void RsText_OnOpenText(uint16_t* textId, bool* loadFromMessageTable) {
     if (RS_TEXT_IS_KEY_ITEM(id)) {
         std::string text = "<no such item>";
         if (const RsKeyItemDef* key = RsKeyItems_Def(RS_TEXT_KEY_ITEM_GET(id))) {
-            text = key->pickupText != nullptr ? key->pickupText : std::string("You got a ") + key->name + "!";
+            const std::string stem = std::string("key_item.") + key->token;
+            text = key->pickupText != nullptr ? RsTextFile_Name(stem + ".pickup", key->pickupText)
+                                              : "You got a " + RsTextFile_Name(stem + ".name", key->name) + "!";
         }
         CustomMessage msg = BuildPlainMessage(text.c_str());
         msg.LoadIntoFont();

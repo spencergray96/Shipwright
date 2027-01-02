@@ -25,6 +25,7 @@
  * PERSISTENCE: the worldFlags save section, written on every full save. Nothing else is saved.
  */
 #include <stdint.h>
+#include <string>
 #include <vector>
 
 struct RsMapChunk {
@@ -39,6 +40,13 @@ struct RsMapChunk {
 const std::vector<RsMapChunk>& RsMapReveal_Chunks(int16_t sceneId);
 // The chunk of square (sx, sy) in `sceneId`, or null.
 const RsMapChunk* RsMapReveal_ChunkAt(int16_t sceneId, int32_t sx, int32_t sy);
+
+// Every chunk of every world, for whoever has to name them all.
+std::vector<const RsMapChunk*> RsMapReveal_AllChunks();
+// A chunk's title as a player reads it, and its text key, map.<sx>_<sy>.title (sturdy-bassoon#170). No page draws one
+// yet: the reveal marker is its only reader, and a page that names a square must ask here rather than read `title`.
+std::string RsMapReveal_TitleKey(const RsMapChunk& chunk);
+std::string RsMapReveal_Title(const RsMapChunk& chunk);
 
 // The flag of square (sx, sy), or -1 outside the band's window.
 int32_t RsMapReveal_Flag(int32_t sx, int32_t sy);

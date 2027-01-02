@@ -21,6 +21,7 @@
 #include "soh/Enhancements/rs/quest/QuestIds.h"
 #include "soh/Enhancements/rs/quest/QuestStore.h"
 #include "soh/Enhancements/rs/quest/WorldFlagIds.h"
+#include "soh/Enhancements/rs/text/TextFile.h"
 #include "soh/Enhancements/worldstate/WorldFlags.h"
 
 // --- registry -----------------------------------------------------------------------------------
@@ -115,6 +116,12 @@ bool CheckTokens(char* buf, size_t len, const char* where, const char* text) {
         return true;
     }
     return Problem(buf, len, "%s: floor token %s at offset %d", where, RsFloorText_ErrorName(token.error), token.pos);
+}
+
+// Points `*text` at what its `{text:key}` tokens say (#170, text/TextFile.h), or refuses a key no text file has.
+bool ResolveKeys(char* buf, size_t len, const char* where, const char** text, std::string* hold) {
+    std::string problem;
+    return RsTextFile_ResolveInPlace(text, hold, &problem) || Problem(buf, len, "%s: %s", where, problem.c_str());
 }
 
 // Operand range checks for one predicate, mirroring Quest.cpp's. Registered-ness is deliberately
@@ -465,21 +472,34 @@ bool CheckOption(char* buf, size_t len, const RsNpcDef* def, const ScreenRef& re
     const char* word = RsNpc_ScreenKindName(ref.kind);
     const int32_t screenIndex = ref.index;
     const RsDialogueOption& option = ref.screen->options[index];
-    if (!ProseIsClean(option.label)) {
+    char where[48];
+    // What the keys say, not the keys (#170): every check below reads the words a player will.
+    const char* label = option.label;
+    std::string labelHold;
+    std::snprintf(where, sizeof(where), "%s[%d].opt[%d]: label", word, screenIndex, index);
+    if (!ResolveKeys(buf, len, where, &label, &labelHold)) {
+        return false;
+    }
+    const char* reply = option.reply;
+    std::string replyHold;
+    std::snprintf(where, sizeof(where), "%s[%d].opt[%d]: reply", word, screenIndex, index);
+    if (!ResolveKeys(buf, len, where, &reply, &replyHold)) {
+        return false;
+    }
+    if (!ProseIsClean(label)) {
         return Problem(buf, len, "%s[%d].opt[%d]: label is NULL, or carries percent, hash, quote, caret or a newline",
                        word, screenIndex, index);
     }
-    if (Length(option.label) == 0) {
+    if (Length(label) == 0) {
         return Problem(buf, len, "%s[%d].opt[%d]: label is empty", word, screenIndex, index);
     }
     // Before the width measurement below, which EXPANDS this label: a malformed token would be
     // measured as its own diagnostic string, which is a nonsense width to refuse a definition over.
-    char where[48];
     std::snprintf(where, sizeof(where), "%s[%d].opt[%d]: label", word, screenIndex, index);
-    if (!CheckTokens(buf, len, where, option.label)) {
+    if (!CheckTokens(buf, len, where, label)) {
         return false;
     }
-    if (CountLines(option.label) != 1) {
+    if (CountLines(label) != 1) {
         // Each label is one line of the choice block; an '&' inside one would shift the cursor rows
         // away from the lines they select, which renders plausibly and picks the wrong option.
         return Problem(buf, len, "%s[%d].opt[%d]: a label must be a single line", word, screenIndex, index);
@@ -489,7 +509,7 @@ bool CheckOption(char* buf, size_t len, const RsNpcDef* def, const ScreenRef& re
     // over it runs off the right edge of the box: still selectable, simply unreadable. That is the
     // same failure P3 shipped vertically, and it is why this asks the renderer's pixel table
     // rather than counting characters.
-    if (RsText_LabelWouldOverflow(option.label)) {
+    if (RsText_LabelWouldOverflow(label)) {
         return Problem(buf, len, "%s[%d].opt[%d]: the label is too wide for an option row (184 pixels)", word,
                        screenIndex, index);
     }
@@ -497,19 +517,19 @@ bool CheckOption(char* buf, size_t len, const RsNpcDef* def, const ScreenRef& re
     // bottom rows, and any label can land on either, so every label there stops short of it. Measured against the
     // declared count: a scrolling screen gated down to four shows no arrow, and the narrower budget
     // is then merely conservative.
-    if (ref.screen->optionCount > RS_DIALOGUE_WINDOW_OPTIONS && RsText_ScrollLabelWouldOverflow(option.label)) {
+    if (ref.screen->optionCount > RS_DIALOGUE_WINDOW_OPTIONS && RsText_ScrollLabelWouldOverflow(label)) {
         return Problem(buf, len,
                        "%s[%d].opt[%d]: the label is too wide for a scrolling option row (174 pixels: the scroll "
                        "arrow's column takes the last 10)",
                        word, screenIndex, index);
     }
-    if (option.reply != nullptr && !ProseIsClean(option.reply)) {
+    if (reply != nullptr && !ProseIsClean(reply)) {
         return Problem(buf, len, "%s[%d].opt[%d]: reply carries percent, hash, quote, caret or a newline", word,
                        screenIndex, index);
     }
-    if (option.reply != nullptr) {
+    if (reply != nullptr) {
         std::snprintf(where, sizeof(where), "%s[%d].opt[%d]: reply", word, screenIndex, index);
-        if (!CheckTokens(buf, len, where, option.reply)) {
+        if (!CheckTokens(buf, len, where, reply)) {
             return false;
         }
     }
@@ -696,17 +716,22 @@ bool ValidateScreen(char* buf, size_t len, const RsNpcDef* def, const ScreenRef&
             return false;
         }
     }
-    if (!ProseIsClean(screen.text)) {
+    char where[40];
+    std::snprintf(where, sizeof(where), "%s[%d]: text", word, screenIndex);
+    const char* text = screen.text;
+    std::string textHold;
+    if (!ResolveKeys(buf, len, where, &text, &textHold)) { // for the reason CheckOption gives (#170)
+        return false;
+    }
+    if (!ProseIsClean(text)) {
         return Problem(buf, len, "%s[%d]: text is NULL, or carries percent, hash, quote, caret or a newline", word,
                        screenIndex);
     }
-    if (Length(screen.text) == 0) {
+    if (Length(text) == 0) {
         return Problem(buf, len, "%s[%d]: text is empty", word, screenIndex);
     }
     // Before every width measurement below, for the reason CheckOption gives about labels.
-    char where[40];
-    std::snprintf(where, sizeof(where), "%s[%d]: text", word, screenIndex);
-    if (!CheckTokens(buf, len, where, screen.text)) {
+    if (!CheckTokens(buf, len, where, text)) {
         return false;
     }
     if (!CheckSpeaker(buf, len, owner, screen.speaker, def, speakers)) {
@@ -781,7 +806,7 @@ bool ValidateScreen(char* buf, size_t len, const RsNpcDef* def, const ScreenRef&
         // The multiline check is count-independent: an '&' in a body that will ever be
         // hand-laid-out is wrong at 3 visible options and wrong at 4, so it is asked once here
         // rather than inside the sweep below.
-        if (CountLines(screen.text) != 1) {
+        if (CountLines(text) != 1) {
             return Problem(buf, len, "%s[%d]: a %d-option body must be a single line", word, screenIndex,
                            screen.optionCount);
         }
@@ -899,10 +924,15 @@ bool ValidateBody(const RsNpcDef* def, char* buf, size_t len, SpeakerCheck speak
     if (!TokenIsClean(def->name)) {
         return Problem(buf, len, "name is NULL, or carries whitespace, percent, hash or quote");
     }
-    if (!ProseIsClean(def->displayName)) {
+    const char* displayName = def->displayName;
+    std::string displayHold;
+    if (!ResolveKeys(buf, len, "displayName", &displayName, &displayHold)) {
+        return false;
+    }
+    if (!ProseIsClean(displayName)) {
         return Problem(buf, len, "displayName is NULL, or carries percent, hash, quote, caret or a newline");
     }
-    if (!CheckTokens(buf, len, "displayName", def->displayName)) {
+    if (!CheckTokens(buf, len, "displayName", displayName)) {
         return false;
     }
     if (def->ruleCount < 1 || def->ruleCount > RS_DIALOGUE_MAX_RULES) {

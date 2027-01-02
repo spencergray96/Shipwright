@@ -27,6 +27,9 @@
 //   - AN onComplete CALLBACK that does nothing but announce itself. D12 runs it after the
 //     declarative rewards with the status already COMPLETE, so it can never run twice for one
 //     completion - and a marker is the cheapest possible witness for exactly that claim.
+//   - ITS WORDS ARE IN A TEXT FILE (#170): soh/assets/custom/rs/text/cooks_assistant.json, each string
+//     here a `{text:key}` token naming one. That is a choice, not a rule - any display string may be the
+//     prose itself, and a quest still being written is quicker that way.
 
 #include <cstddef>
 #include <cstdint>
@@ -52,20 +55,24 @@ const char* const sStepNames[] = { "egg", "milk", "flour" };
 // Prose: what the Cook says he is still waiting for, and what an item says it was. Written to read
 // inside a sentence ("I still need an egg and a pot of flour"), which is why each carries its own
 // article.
-const char* const sStepLabels[] = { "an egg", "a bucket of milk", "a pot of flour" };
+const char* const sStepLabels[] = {
+    "{text:cooks_assistant.step.egg}",
+    "{text:cooks_assistant.step.milk}",
+    "{text:cooks_assistant.step.flour}",
+};
 
 // What each ingredient says when Link holds it up (#99). Dialogue prose, a whole box each: '&' is a
 // line break, and '#', '%', '"' and '^' are refused at registration. Leave a step out (NULL) and its
 // item says the template built from its label instead - "You found an egg." - which is what every
 // quest with no list here still does.
 const char* const sPickupTexts[] = {
-    "You got an egg!&It is still warm. Try not&to run with it.",
-    "You got a bucket of milk!&Fresh from the cow, and only&a little of it on your boots.",
-    "You got a pot of flour!&Most of it is in the pot.&The rest is on your tunic.",
+    "{text:cooks_assistant.pickup.egg}",
+    "{text:cooks_assistant.pickup.milk}",
+    "{text:cooks_assistant.pickup.flour}",
 };
 
 const char* const sHints[] = {
-    "The #npc:Cook# frets in his #place:kitchen# whenever a feast is coming.",
+    "{text:cooks_assistant.hint}",
 };
 
 const QuestReward sRewards[] = {
@@ -101,35 +108,31 @@ const QuestPredicate sWhenUnlocked[] = {
 };
 
 const QuestJournalItem sChecklist[] = {
-    { "an #item:Egg#", 0 },
-    { "a bucket of #item:Milk#", 1 },
-    { "a pot of #item:Flour#", 2 },
+    { "{text:cooks_assistant.journal.egg}", 0 },
+    { "{text:cooks_assistant.journal.milk}", 1 },
+    { "{text:cooks_assistant.journal.flour}", 2 },
 };
 
 const QuestJournalBlock sBlocks[] = {
     // 0 - the premise. True from the moment the quest starts and never false again.
     { sWhenStarted, Count(sWhenStarted), QUEST_BLOCK_PARAGRAPH,
-      "The #npc:Cook# at the castle promised the Duke a cake and has nothing to bake it with. I "
-      "said I would fetch what he needs.",
-      nullptr, 0 },
+      "{text:cooks_assistant.journal.premise}", nullptr, 0 },
 
     // 1 - the checklist. Each row strikes through on its own step, so this one block covers all
     // eight collection states without knowing what any of them are.
-    { sWhenCollecting, Count(sWhenCollecting), QUEST_BLOCK_CHECKLIST, "I still need:", sChecklist,
-      Count(sChecklist) },
+    { sWhenCollecting, Count(sWhenCollecting), QUEST_BLOCK_CHECKLIST, "{text:cooks_assistant.journal.collecting}",
+      sChecklist, Count(sChecklist) },
 
     // 2 - appears in the instant block 1 vanishes.
-    { sWhenReady, Count(sWhenReady), QUEST_BLOCK_PARAGRAPH,
-      "I have #item:everything he asked for#. I should take it back to the #npc:Cook#.", nullptr, 0 },
+    { sWhenReady, Count(sWhenReady), QUEST_BLOCK_PARAGRAPH, "{text:cooks_assistant.journal.ready}", nullptr, 0 },
 
     // 3 - the epilogue, printed alongside block 0, which is still true.
-    { sWhenComplete, Count(sWhenComplete), QUEST_BLOCK_PARAGRAPH, "The #npc:Cook# baked his cake in time.", nullptr,
-      0 },
+    { sWhenComplete, Count(sWhenComplete), QUEST_BLOCK_PARAGRAPH, "{text:cooks_assistant.journal.done}", nullptr, 0 },
 
     // 4 - the UNLOCK, read from the world flag rather than from the quest's status. Clearing the
     // flag takes this line away and leaves the three above it standing.
-    { sWhenUnlocked, Count(sWhenUnlocked), QUEST_BLOCK_PARAGRAPH,
-      "He lets me use his #place:range# whenever I like now.", nullptr, 0 },
+    { sWhenUnlocked, Count(sWhenUnlocked), QUEST_BLOCK_PARAGRAPH, "{text:cooks_assistant.journal.range_open}",
+      nullptr, 0 },
 };
 
 // D12's optional bespoke hook. It runs AFTER the declarative rewards, with the status already
@@ -145,7 +148,7 @@ const QuestDef sCooksAssistant = {
     .id = QUEST_COOKS_ASSISTANT,
     .tier = QUEST_TIER_PROD,
     .name = "cooks_assistant",
-    .title = "The #npc:Cook#'s Assistant",
+    .title = "{text:cooks_assistant.title}",
     .ordered = 0, // any order: the three ingredients are independent errands
     .stepCount = Count(sStepNames),
     .stepNames = sStepNames,

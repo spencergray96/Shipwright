@@ -39,6 +39,10 @@
 // over '#': it makes a stray brace unambiguously an error instead of a guess, and a mistyped token
 // can never quietly render as literal prose.
 //
+// `{text:key}` IS RESOLVED FIRST, by RsFloorText_Validate and RsFloorText_Expand (text/TextFile.h, #170): a
+// whole line read from a text file may carry floor tokens of its own. Offsets in a result are then into the
+// resolved text. RsFloorText_ScanToken knows only the floor token, so a caller driving it resolves first.
+//
 // C++ ONLY, no extern "C" shim. Every consumer is C++ (the two registration gates, the journal
 // parser, the textbox renderer, the consoles); the one thing a C actor hands over directly - an
 // option reply - goes through RsText_SetDirectCopy, which expands for it. An item's pickup line is
@@ -57,6 +61,8 @@ enum RsFloorTokenError {
     // of the two went wrong; `unclosed at 0` for a bad convention argument would send a reader
     // hunting for a brace that was never there.
     RS_FLOOR_TOKEN_BAD_CALL = 7,
+    // A `{text:key}` token that does not resolve (sturdy-bassoon#170, text/TextFile.h). `pos` is where it opens.
+    RS_FLOOR_TOKEN_TEXT_KEY = 8,
     RS_FLOOR_TOKEN_ERROR_COUNT,
 };
 

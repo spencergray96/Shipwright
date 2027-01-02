@@ -17,6 +17,7 @@
 #include "soh/Enhancements/console/ConsoleSink.h"
 #include "soh/Enhancements/rs/actors/RsItemPickup.h"
 #include "soh/Enhancements/rs/quest/WorldFlagIds.h"
+#include "soh/Enhancements/rs/text/TextFile.h"
 #include "soh/Enhancements/worldstate/WorldFlags.h"
 #include "soh/ShipInit.hpp"
 
@@ -110,14 +111,16 @@ int32_t Hold(const std::vector<std::string>& args, std::vector<std::string>& lin
 int32_t List(std::vector<std::string>& lines) {
     for (int32_t i = 0; i < RS_ITEM_COUNT; i++) {
         const RsItemDef* d = RsItems_Def(i);
-        Addf(lines, "item token=%s count=%d cap=%d icon=%d ground_icon=%d", d->token, (int)RsItems_Count(i),
-             (int)d->cap, (int)RsItems_IconFound(i, 0), (int)RsItems_IconFound(i, 1));
+        Addf(lines, "item token=%s count=%d cap=%d icon=%d ground_icon=%d name=\"%s\"", d->token, (int)RsItems_Count(i),
+             (int)d->cap, (int)RsItems_IconFound(i, 0), (int)RsItems_IconFound(i, 1),
+             RsTextFile_Name(std::string("item.") + d->token + ".name", d->name).c_str());
     }
     for (int32_t i = 0; i < RS_KEY_ITEM_COUNT; i++) {
         const RsKeyItemDef* d = RsKeyItems_Def(i);
-        Addf(lines, "key token=%s held=%d category=%s flag=%d icon=%d ground_icon=%d model=%d", d->token,
+        Addf(lines, "key token=%s held=%d category=%s flag=%d icon=%d ground_icon=%d model=%d name=\"%s\"", d->token,
              (int)RsKeyItems_Held(i), RsKeyItems_CategoryName(d->category), (int)d->worldFlag,
-             (int)RsKeyItems_IconFound(i, 0), (int)RsKeyItems_IconFound(i, 1), RsKeyItems_ModelList(i) != nullptr ? 1 : 0);
+             (int)RsKeyItems_IconFound(i, 0), (int)RsKeyItems_IconFound(i, 1), RsKeyItems_ModelList(i) != nullptr ? 1 : 0,
+             RsTextFile_Name(std::string("key_item.") + d->token + ".name", d->name).c_str());
     }
     Addf(lines, "op=list result=ok items=%d keys=%d ceremonies=%d", (int)RS_ITEM_COUNT, (int)RS_KEY_ITEM_COUNT,
          (int)RsKeyItems_CeremoniesQueued());
@@ -338,8 +341,10 @@ class RsItemsReadout final : public Ship::GuiWindow {
         ImGui::TextColored(kHead, "Items");
         for (int32_t i = 0; i < RS_ITEM_COUNT; i++) {
             const int32_t count = RsItems_Count(i);
-            ImGui::TextColored(count > 0 ? kBright : kDim, "  %s  %d / %d", RsItems_Def(i)->name, (int)count,
-                               (int)RsItems_Def(i)->cap);
+            const RsItemDef* d = RsItems_Def(i);
+            ImGui::TextColored(count > 0 ? kBright : kDim, "  %s  %d / %d",
+                               RsTextFile_Name(std::string("item.") + d->token + ".name", d->name).c_str(), (int)count,
+                               (int)d->cap);
         }
         for (int32_t cat = 0; cat < RS_KEY_CAT_COUNT; cat++) {
             bool header = false;
@@ -352,7 +357,8 @@ class RsItemsReadout final : public Ship::GuiWindow {
                     ImGui::TextColored(kHead, "Key items: %s", RsKeyItems_CategoryName(cat));
                     header = true;
                 }
-                ImGui::TextColored(RsKeyItems_Held(k) ? kBright : kDim, "  %s%s", d->name,
+                ImGui::TextColored(RsKeyItems_Held(k) ? kBright : kDim, "  %s%s",
+                                   RsTextFile_Name(std::string("key_item.") + d->token + ".name", d->name).c_str(),
                                    RsKeyItems_Held(k) ? "" : "  (not held)");
             }
         }

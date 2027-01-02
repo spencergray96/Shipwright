@@ -1,0 +1,7 @@
+{
+  "_about": "Names that prose shares. Write {text:name.cook} in a line and a swap file changes the name everywhere at once. See TextFile.h and sturdy-bassoon's docs/reference/TEXT_FILES.md.",
+  "name": {
+    "cook": "Cook",
+    "duke": "Duke"
+  }
+}
