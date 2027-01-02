@@ -1653,7 +1653,11 @@ EnItem00* Item_DropCollectible(PlayState* play, Vec3f* spawnPos, s16 params) {
             params = func_8001F404(params & 0x00FF);
         } else { // SOH [Fork] sturdy-bassoon#366: given at once, but arrows all the same
             s32 gearArrows = RsArrows_FromDrop(params & 0x00FF);
-            if (gearArrows != 0) {
+            if (ITEM00_IS_GEAR_ARROWS(params & 0x00FF)) {
+                // Not arrows: without BushDropFix, Item_DropCollectibleRandom sends its drop table's offset here
+                // (0x90 to 0xE0 for tables 9 to 14) in place of an id. Vanilla has no such id and gives nothing.
+                params = -1;
+            } else if (gearArrows != 0) {
                 params = ITEM00_GEAR_ARROWS + gearArrows;
             }
         }
