@@ -1049,6 +1049,7 @@ void EnItem00_Draw(Actor* thisx, PlayState* play) {
     if (!(this->unk_156 & this->unk_158)) {
         if (ITEM00_IS_GEAR_ARROWS(this->actor.params)) { // SOH [Fork] sturdy-bassoon#366: turning as it pops out
             Matrix_ReplaceRotation(&play->billboardMtxF);
+            Matrix_Translate(RsArrows_PickupShiftX(), 0.0f, 0.0f, MTXMODE_APPLY); // before the turn: to the right on screen
             Matrix_RotateZ(BINANG_TO_RAD(this->actor.shape.rot.z), MTXMODE_APPLY);
             RsArrows_DrawPickup(play, this->actor.params - ITEM00_GEAR_ARROWS);
         }

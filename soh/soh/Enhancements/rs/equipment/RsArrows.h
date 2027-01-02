@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 #include "z64.h"
+#include "soh/cvar_prefixes.h"
 
 // THE ARROWS OF THE GEAR BOWS (sturdy-bassoon#366): a count of their own, apart from the vanilla bow's quiver, and what
 // kind they are. RsGear.h says what a gear bow is.
@@ -58,6 +59,11 @@ int32_t RsArrows_FlexWanted(int32_t vanillaWants);
 int32_t RsArrows_IconFound(int32_t count);
 // That icon, under the matrix already set, which faces the camera.
 void RsArrows_DrawPickup(PlayState* play, int32_t count);
+// How far right of its actor a pickup is drawn, in icon units (RS pixels, 36 across). The stacks lean up and to the
+// right, so drawn about the icon's middle their tails sit left of the shadow; the 4 and 5 stacks fill the icon and
+// have no room to be moved inside it (rs-items.json's `shiftX` moves the narrower ones further). The CVar is for tuning.
+#define CVAR_RS_ARROW_PICKUP_SHIFT_X CVAR_ENHANCEMENT("RsArrowPickupShiftX")
+float RsArrows_PickupShiftX(void);
 
 // The save's part, called by RsGear.cpp's `rsGear` section.
 void RsArrows_Reset(void); // a new file, or one from before gear arrows: full, of the first tier

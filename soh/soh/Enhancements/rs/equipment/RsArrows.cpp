@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstdio>
 
+#include <libultraship/bridge/consolevariablebridge.h>
 #include <ship/Context.h>
 #include <ship/resource/ResourceManager.h>
 #include <spdlog/spdlog.h>
@@ -45,6 +46,7 @@ const Drop kDrops[] = {
 };
 constexpr float kShareWithBothBows = 0.5f; // with only a gear bow, all of them
 constexpr int32_t kFlexBelow = 6;          // vanilla's own number for "short of"
+constexpr float kPickupShiftX = 2.0f;       // RsArrows.h
 
 static_assert(ITEM00_GEAR_ARROWS + RS_ARROWS_CAPACITY_MAX == ITEM00_GEAR_ARROWS_LAST, "a drop's id holds any count");
 
@@ -165,6 +167,10 @@ extern "C" int32_t RsArrows_IconFound(int32_t count) {
 
 extern "C" void RsArrows_DrawPickup(PlayState* play, int32_t count) {
     RsItemPickup_DrawIconPath(play, RsArrows_IconFound(count) ? sIcons[sTier - kTiers][IconOf(count)].path : nullptr);
+}
+
+extern "C" float RsArrows_PickupShiftX(void) {
+    return CVarGetFloat(CVAR_RS_ARROW_PICKUP_SHIFT_X, kPickupShiftX);
 }
 
 extern "C" void RsArrows_Reset(void) {
