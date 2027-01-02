@@ -267,16 +267,18 @@ extern "C" int32_t RsGear_DrawIcon(PlayState* play, int32_t item, int32_t x, int
     if (icon == nullptr) {
         return 0;
     }
-    // RS's sprite is 36 x 32: as wide as the button's icon, and centred down it.
-    const int32_t height = width * RS_ITEM_ICON_H / RS_ITEM_ICON_W;
-    const int32_t top = y + (width - height) / 2;
+    // RS's sprite is 36 x 32: as wide as the button's icon, and centred down it. In quarter pixels, which is what a
+    // texture rectangle's corners are: whole pixels drew it up to 3% short and off centre, and the Gear page's slot,
+    // a different size, rounded the other way (sturdy-bassoon#366).
+    const int32_t height4 = (width * 4 * RS_ITEM_ICON_H + RS_ITEM_ICON_W / 2) / RS_ITEM_ICON_W;
+    const int32_t top4 = y * 4 + (width * 4 - height4) / 2;
     OPEN_DISPS(play->state.gfxCtx);
     // A tile, not a block: LoadBlock stops at 4096 texels (RsItemPickup.c).
     gDPLoadTextureTile(OVERLAY_DISP++, (u8*)icon, G_IM_FMT_RGBA, G_IM_SIZ_16b, RS_ITEM_ICON_W, RS_ITEM_ICON_H,
                        0, 0, RS_ITEM_ICON_W - 1, RS_ITEM_ICON_H - 1, 0, G_TX_NOMIRROR | G_TX_CLAMP,
                        G_TX_NOMIRROR | G_TX_CLAMP, G_TX_NOMASK, G_TX_NOMASK, G_TX_NOLOD, G_TX_NOLOD);
-    gSPWideTextureRectangle(OVERLAY_DISP++, x << 2, top << 2, (x + width) << 2, (top + height) << 2, G_TX_RENDERTILE, 0,
-                            0, (RS_ITEM_ICON_W << 10) / width, (RS_ITEM_ICON_H << 10) / height);
+    gSPWideTextureRectangle(OVERLAY_DISP++, x << 2, top4, (x + width) << 2, top4 + height4, G_TX_RENDERTILE, 0, 0,
+                            (RS_ITEM_ICON_W << 10) / width, (RS_ITEM_ICON_H << 12) / height4);
     CLOSE_DISPS(play->state.gfxCtx);
     return 1;
 }

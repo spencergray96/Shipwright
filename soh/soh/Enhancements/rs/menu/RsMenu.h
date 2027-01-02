@@ -70,6 +70,13 @@ enum RsMenuTexFormat {
 };
 void RsMenu_DrawIcon(const void* texture, RsMenuTexFormat format, int16_t texW, int16_t texH, int16_t x, int16_t y,
                      int16_t w, int16_t h, uint8_t r, uint8_t g, uint8_t b, uint8_t a, bool grey);
+// A texture wider than it is tall (an RS item icon, 36 x 32) in a square slot: as wide as the slot and centred down
+// it, EXACTLY (sturdy-bassoon#366). A quad's corners are whole menu units, and rounding the icon's height and top to them
+// drew it 3.6% short and half a unit low, which its button did not match. So the quad is the whole units just outside
+// the icon and the texture rows at its edges are fractional. The rows past the texture repeat its edge row (the tile
+// clamps), so such an icon keeps its first and last row clear.
+void RsMenu_DrawIconInSlot(const void* texture, RsMenuTexFormat format, int16_t texW, int16_t texH, int16_t x,
+                           int16_t y, int16_t side, uint8_t r, uint8_t g, uint8_t b, uint8_t a, bool grey);
 
 // #132 - ONE OF KALEIDO'S INFO-PANEL DRAWS: an item's name, a prompt's words, the A or C symbols, a "To ..."
 // label. Texels `s0` up to `s1` of every row of the texture, one texel to one game unit, top-left at `x, y`; same

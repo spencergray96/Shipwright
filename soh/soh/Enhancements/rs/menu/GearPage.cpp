@@ -75,10 +75,8 @@ static void GearPageDraw(struct PlayState* play, int32_t pageIndex, void* userDa
         const char* icon = RsGear_IconPath(def->item);
         if (icon != nullptr) {
             // RS's sprite is 36 x 32: as wide as the slot, and centred down it, as on its button.
-            constexpr int16_t kHeight = RsSlotGrid_kIcon * RS_ITEM_ICON_H / RS_ITEM_ICON_W;
-            RsMenu_DrawIcon(icon, RS_MENU_TEX_RS_ITEM, RS_ITEM_ICON_W, RS_ITEM_ICON_H, RsSlotGrid_X(slot),
-                            (int16_t)(RsSlotGrid_Y(slot) + (RsSlotGrid_kIcon - kHeight) / 2), RsSlotGrid_kIcon, kHeight,
-                            255, 255, 255, 255, false);
+            RsMenu_DrawIconInSlot(icon, RS_MENU_TEX_RS_ITEM, RS_ITEM_ICON_W, RS_ITEM_ICON_H, RsSlotGrid_X(slot),
+                                  RsSlotGrid_Y(slot), RsSlotGrid_kIcon, 255, 255, 255, 255, false);
         } else {
             RsMenu_DrawIcon(gItemIcons[def->item], RS_MENU_TEX_RGBA32, 32, 32, RsSlotGrid_X(slot), RsSlotGrid_Y(slot),
                             RsSlotGrid_kIcon, RsSlotGrid_kIcon, 255, 255, 255, 255, false);

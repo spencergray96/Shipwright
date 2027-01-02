@@ -2552,8 +2552,10 @@ static void CountIcon() {
     }
 }
 
-void RsMenu_DrawIcon(const void* texture, RsMenuTexFormat format, int16_t texW, int16_t texH, int16_t x, int16_t y,
-                     int16_t w, int16_t h, uint8_t r, uint8_t g, uint8_t b, uint8_t a, bool grey) {
+// `t0` and `t1` are the texture rows at the quad's top and bottom, in 10.5 fixed point.
+static void DrawIconRows(const void* texture, RsMenuTexFormat format, int16_t texW, int16_t texH, int16_t x, int16_t y,
+                         int16_t w, int16_t h, uint8_t r, uint8_t g, uint8_t b, uint8_t a, bool grey, int16_t t0,
+                         int16_t t1) {
     if (sDrawGfxCtx == nullptr || texture == nullptr) {
         return;
     }
@@ -2562,6 +2564,8 @@ void RsMenu_DrawIcon(const void* texture, RsMenuTexFormat format, int16_t texW, 
     }
     Vtx* vtx = (Vtx*)Graph_Alloc(sDrawGfxCtx, 4 * sizeof(Vtx));
     SetTexturedQuad(vtx, x, y, w, h, texW, texH);
+    vtx[0].v.tc[1] = vtx[1].v.tc[1] = t0;
+    vtx[2].v.tc[1] = vtx[3].v.tc[1] = t1;
     Gfx load[16];
     Gfx* p = LoadTexture(load, texture, format, texW, texH);
 
@@ -2579,6 +2583,22 @@ void RsMenu_DrawIcon(const void* texture, RsMenuTexFormat format, int16_t texW, 
         dl.push_back(gsSPGrayscale(false));
     }
     CountIcon();
+}
+
+void RsMenu_DrawIcon(const void* texture, RsMenuTexFormat format, int16_t texW, int16_t texH, int16_t x, int16_t y,
+                     int16_t w, int16_t h, uint8_t r, uint8_t g, uint8_t b, uint8_t a, bool grey) {
+    DrawIconRows(texture, format, texW, texH, x, y, w, h, r, g, b, a, grey, 0, (int16_t)(texH << 5));
+}
+
+void RsMenu_DrawIconInSlot(const void* texture, RsMenuTexFormat format, int16_t texW, int16_t texH, int16_t x,
+                           int16_t y, int16_t side, uint8_t r, uint8_t g, uint8_t b, uint8_t a, bool grey) {
+    const float perTexel = (float)side / texW;         // menu units a texel
+    const float top = (side - texH * perTexel) / 2.0f; // where the texture's first row belongs, below the slot's top
+    const int16_t inset = (int16_t)top;
+    const float t0 = (inset - top) / perTexel;
+    const float t1 = (side - inset - top) / perTexel;
+    DrawIconRows(texture, format, texW, texH, x, (int16_t)(y + inset), side, (int16_t)(side - 2 * inset), r, g, b, a,
+                 grey, (int16_t)lroundf(t0 * 32.0f), (int16_t)lroundf(t1 * 32.0f));
 }
 
 void RsMenu_DrawPanelTexture(const void* texture, RsMenuTexFormat format, int16_t texW, int16_t texH, int16_t s0,
