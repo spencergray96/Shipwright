@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <initializer_list>
 #include <iterator>
 #include <map>
 #include <memory>
@@ -32,6 +33,7 @@ extern "C" {
 #include "functions.h"
 #include "variables.h"
 #include "overlays/actors/ovl_En_Arrow/z_en_arrow.h"
+f32 Player_PutAwayShare(Player* player); // z_player.c
 }
 
 using ConsoleSink::Addf;
@@ -640,9 +642,14 @@ Gfx* ReshapedItem(PlayState* play, const Wield& w, const Shape& to) {
 
 // What a limb draws of its own, if anything, then the item at `at`. The item's materials set modes the limbs after it do
 // not reset, so the setup every limb starts from is put back behind it.
-Gfx* LimbWithItem(PlayState* play, Gfx* limb, Gfx* item, MtxF& at) {
+//
+// The frames between two ticks move a matrix from where the same call put it the tick before. `place` tells his hand from
+// his back: without it a sword just put away would start from how it lay in his hand.
+Gfx* LimbWithItem(PlayState* play, Gfx* limb, Gfx* item, MtxF& at, s32 place) {
     Mtx* fit = (Mtx*)Graph_Alloc(play->state.gfxCtx, sizeof(Mtx));
+    FrameInterpolation_RecordOpenChild("RsWield", place);
     Matrix_MtxFToMtx(&at, fit);
+    FrameInterpolation_RecordCloseChild();
     Gfx* list = (Gfx*)Graph_Alloc(play->state.gfxCtx, 16 * sizeof(Gfx));
     Gfx* p = list;
     if (limb != nullptr) {
@@ -656,8 +663,9 @@ Gfx* LimbWithItem(PlayState* play, Gfx* limb, Gfx* item, MtxF& at) {
     return list;
 }
 
-// The hand, then the item under its fit, turned `roll` degrees about the grip.
-Gfx* HandWithItem(PlayState* play, Gfx* hand, const Wield& w, const Vec3f& moved, const Shape& shape, float roll) {
+// The hand, then the item under its fit, turned `roll` degrees about the grip, and by `turn` after that.
+Gfx* HandWithItem(PlayState* play, Gfx* hand, const Wield& w, const Vec3f& moved, const Shape& shape, float roll,
+                  const MtxF* turn = nullptr) {
     MtxF at = w.fit[gSaveContext.linkAge];
     if (shape.changes) { // its vertices are already where the fit puts them
         at = {};
@@ -669,13 +677,100 @@ Gfx* HandWithItem(PlayState* play, Gfx* hand, const Wield& w, const Vec3f& moved
     at.xy = y.x, at.yy = y.y, at.zy = y.z;
     at.xz = z.x, at.yz = z.y, at.zz = z.z;
     at.xw = o.x + moved.x, at.yw = o.y + moved.y, at.zw = o.z + moved.z;
-    return LimbWithItem(play, hand, shape.changes ? ReshapedItem(play, w, shape) : (Gfx*)w.list->Instructions.data(), at);
+    if (turn != nullptr) {
+        MtxF by = *turn, before = at;
+        SkinMatrix_MtxFMtxFMult(&by, &before, &at);
+    }
+    return LimbWithItem(play, hand, shape.changes ? ReshapedItem(play, w, shape) : (Gfx*)w.list->Instructions.data(), at,
+                        PLAYER_LIMB_L_HAND);
+}
+
+// Where a limb is in his upper body's space, by way of the limbs between: from the pose alone, whatever is drawn.
+MtxF InUpperBody(const Player* player, std::initializer_list<s32> limbs) {
+    MtxF at;
+    SkinMatrix_Clear(&at);
+    for (const s32 limb : limbs) {
+        const LodLimb* bone = (const LodLimb*)SEGMENTED_TO_VIRTUAL(player->skelAnime.skeleton[limb - 1]);
+        const Vec3s& rot = player->skelAnime.jointTable[limb];
+        MtxF own, before = at;
+        SkinMatrix_SetTranslateRotateZYX(&own, rot.x, rot.y, rot.z, bone->jointPos.x, bone->jointPos.y, bone->jointPos.z);
+        SkinMatrix_MtxFMtxFMult(&before, &own, &at);
+    }
+    return at;
+}
+
+// Turning about an axis through the origin, which need not be a unit long.
+MtxF TurnAbout(const Vec3f& axis, float radians) {
+    const float size = sqrtf(axis.x * axis.x + axis.y * axis.y + axis.z * axis.z);
+    MtxF turn;
+    SkinMatrix_Clear(&turn);
+    if (size > 0.0001f) {
+        SkinMatrix_SetRotateAxis(&turn, (s16)(s32)(radians * (32768.0f / (float)M_PI)), axis.x / size, axis.y / size,
+                                 axis.z / size);
+    }
+    return turn;
+}
+
+Vec3f Cross(const Vec3f& a, const Vec3f& b) {
+    return { a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x };
+}
+
+float Dot(const Vec3f& a, const Vec3f& b) {
+    return a.x * b.x + a.y * b.y + a.z * b.z;
+}
+
+// As he puts a sword away, what turns it in his fist, in the hand limb's space, so that it leaves his hand lying as it will
+// on his back. His hand comes to his shoulder with the blade's other side out: vanilla's swords are the same on both sides,
+// and a curved one was seen to flip over (#367). The blade is rolled over about its own length and, by the last tick,
+// swung the rest of the way. False while he is not putting it away.
+bool TurnPuttingAway(Player* player, const Wield& w, MtxF* turn) {
+    const float share = Player_PutAwayShare(player);
+    if (share <= 0.0f) {
+        return false;
+    }
+    const int age = gSaveContext.linkAge;
+    MtxF hand = InUpperBody(player, { PLAYER_LIMB_L_SHOULDER, PLAYER_LIMB_L_FOREARM, PLAYER_LIMB_L_HAND });
+    MtxF sheath = InUpperBody(player, { PLAYER_LIMB_SHEATH });
+    MtxF fit = w.fit[age], back = w.back[age], held, put;
+    SkinMatrix_MtxFMtxFMult(&hand, &fit, &held);
+    SkinMatrix_MtxFMtxFMult(&sheath, &back, &put);
+    // The archive's z runs down the blade and its y toward an edge.
+    const auto unit = [](float x, float y, float z) {
+        const float size = sqrtf(x * x + y * y + z * z);
+        return Vec3f{ x / size, y / size, z / size };
+    };
+    const Vec3f blade = unit(held.xz, held.yz, held.zz), to = unit(put.xz, put.yz, put.zz);
+    const Vec3f edge = unit(held.xy, held.yy, held.zy), toEdge = unit(put.xy, put.yy, put.zy);
+    const Vec3f axis = Cross(blade, to);
+    const float swing = acosf(CLAMP(Dot(blade, to), -1.0f, 1.0f));
+    MtxF all = TurnAbout(axis, swing);
+    Vec3f from = edge, swung;
+    SkinMatrix_Vec3fMtxFMultXYZ(&all, &from, &swung);
+    float roll = atan2f(Dot(Cross(swung, toEdge), to), Dot(swung, toEdge));
+    // About half a turn, so it must go the same way round on every tick.
+    if (roll < -(float)M_PI / 2.0f) {
+        roll += 2.0f * (float)M_PI;
+    }
+    MtxF rolled = TurnAbout(blade, roll * share), swinging = TurnAbout(axis, swing * share), inBody, step, toHand, inHand;
+    SkinMatrix_MtxFMtxFMult(&swinging, &rolled, &inBody);
+    // To the hand limb's space, about the middle of his fist.
+    hand.xw = hand.yw = hand.zw = 0.0f;
+    SkinMatrix_Invert(&hand, &toHand);
+    SkinMatrix_MtxFMtxFMult(&inBody, &hand, &step);
+    SkinMatrix_MtxFMtxFMult(&toHand, &step, &inHand);
+    Vec3f fist = { 0.0f, w.gripY[age], w.gripZ[age] }, moved;
+    SkinMatrix_Vec3fMtxFMultXYZ(&inHand, &fist, &moved);
+    *turn = inHand;
+    turn->xw = fist.x - moved.x;
+    turn->yw = fist.y - moved.y;
+    turn->zw = fist.z - moved.z;
+    return true;
 }
 
 // A sword in his left fist.
-Gfx* FistWithSword(PlayState* play, const Wield& w) {
+Gfx* FistWithSword(PlayState* play, const Wield& w, const MtxF* turn = nullptr) {
     Gfx* fist = ResourceMgr_LoadGfxByName(LINK_IS_ADULT ? gLinkAdultLeftHandClosedNearDL : gLinkChildLeftFistNearDL);
-    return HandWithItem(play, fist, w, {}, {}, RollOf(w, kCarried));
+    return HandWithItem(play, fist, w, {}, {}, RollOf(w, kCarried), turn);
 }
 
 // What his back shows with a gear sword on B, in place of vanilla's one list of scabbard, sword and shield: the shield if it
@@ -686,7 +781,7 @@ Gfx* BackWithSword(PlayState* play, const Wield& w, int shield, bool shieldThere
         return alone;
     }
     MtxF at = w.back[gSaveContext.linkAge];
-    return LimbWithItem(play, alone, (Gfx*)w.list->Instructions.data(), at);
+    return LimbWithItem(play, alone, (Gfx*)w.list->Instructions.data(), at, PLAYER_LIMB_SHEATH);
 }
 
 // Moves an arm, and so all it holds, to his left, before its shoulder is placed. The body and the head stay, and with the
@@ -712,7 +807,8 @@ void DrawSword(s32 limb, Gfx** dList, Player* player, PlayState* play) {
         RsGear_HoldsSword(player)) {
         const Wield* w = SwordOnB();
         if (w != nullptr) {
-            *dList = FistWithSword(play, *w);
+            MtxF turn;
+            *dList = FistWithSword(play, *w, TurnPuttingAway(player, *w, &turn) ? &turn : nullptr);
             sDrawn.swords++;
         }
     }

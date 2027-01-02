@@ -2807,6 +2807,24 @@ void Player_WaitToFinishItemChange(PlayState* play, Player* this) {
     Player_UpdateHostileLockOn(this);
 }
 
+// SOH [Fork] sturdy-bassoon#367: how far he is through reaching to put away what is in his hand, 0 to 1. It is 1 on the last
+// tick it is still there, and 0 while nothing is being put away: a sword is turned in his hand by it (RsWield.cpp).
+f32 Player_PutAwayShare(Player* this) {
+    const SkelAnime* anim = &this->upperSkelAnime;
+    f32 from;
+    f32 step;
+    f32 whole;
+
+    if ((this->upperActionFunc != Player_UpperAction_ChangeHeldItem) ||
+        (Player_ItemToItemAction(this->heldItemId) == this->heldItemAction)) {
+        return 0.0f;
+    }
+    from = (anim->playSpeed < 0.0f) ? anim->startFrame : 0.0f;
+    step = ABS(anim->playSpeed) * R_UPDATE_RATE * 0.5f;
+    whole = fabsf(sItemChangeInfo[this->itemChangeType].changeFrame - from) - step;
+    return (whole > 0.0f) ? CLAMP(fabsf(anim->curFrame - from) / whole, 0.0f, 1.0f) : 1.0f;
+}
+
 s32 func_8083499C(Player* this, PlayState* play) {
     if (this->stateFlags1 & PLAYER_STATE1_START_CHANGING_HELD_ITEM) {
         Player_StartChangingHeldItem(this, play);

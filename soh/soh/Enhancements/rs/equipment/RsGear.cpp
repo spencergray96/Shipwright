@@ -297,6 +297,10 @@ extern "C" f32 RsGear_SwordReach(Player* player, f32 vanilla) {
     return LINK_IS_CHILD && RsGear_HoldsSword(player) ? kChildReach : vanilla;
 }
 
+extern "C" int32_t RsGear_SwordTrail(Player* player, int32_t vanilla) {
+    return RsGear_HoldsSword(player) ? TRAIL_TYPE_DRAGON_SCIMITAR : vanilla;
+}
+
 extern "C" int32_t RsGear_IsBow(int32_t item) {
     return RsGear_ItemAction(item) == PLAYER_IA_GEAR_BOW;
 }

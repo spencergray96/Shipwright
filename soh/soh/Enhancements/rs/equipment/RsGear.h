@@ -76,6 +76,8 @@ int32_t RsGear_HoldsSword(Player* player);
 // How far along the hand this player's blade reaches, `vanilla` being its length by held action (sMeleeWeaponLengths).
 // Young Link's gear sword reaches as far as his own sword, not as the adult's.
 f32 RsGear_SwordReach(Player* player, f32 vanilla);
+// The TrailType of this player's swing, `vanilla` being the one by held action. A gear sword's has a colour of its own.
+int32_t RsGear_SwordTrail(Player* player, int32_t vanilla);
 // Whether Link owns a gear bow, so gear arrows are of use to him.
 int32_t RsGear_OwnsBow(void);
 

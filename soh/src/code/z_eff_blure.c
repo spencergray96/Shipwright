@@ -72,8 +72,19 @@ void EffectBlure_AddVertex(EffectBlure* this, Vec3f* p1, Vec3f* p2) {
     }
 }
 
+// Every corner's colour, each keeping its alpha, which is what fades the trail out.
+static void EffectBlure_SetColor(EffectBlure* this, Color_RGBA8 color) {
+    this->p1StartColor.r = this->p2StartColor.r = this->p1EndColor.r = this->p2EndColor.r = color.r;
+    this->p1StartColor.g = this->p2StartColor.g = this->p1EndColor.g = this->p2EndColor.g = color.g;
+    this->p1StartColor.b = this->p2StartColor.b = this->p1EndColor.b = this->p2EndColor.b = color.b;
+}
+
 // SoH: dumb doo doo command to change the type of a weapon's blur on the fly. Link's Swords with unique trail colors.
 void EffectBlureShip_ChangeType(EffectBlure* this, int type) {
+    // SOH [Fork] sturdy-bassoon#367: back to the white every other weapon in this hand starts from.
+    if (this->trailType == TRAIL_TYPE_DRAGON_SCIMITAR && type != TRAIL_TYPE_DRAGON_SCIMITAR) {
+        EffectBlure_SetColor(this, (Color_RGBA8){ 255, 255, 255, 255 });
+    }
     this->trailType = type;
 }
 
@@ -292,6 +303,12 @@ s32 EffectBlure_Update(void* thisx) {
                 color = (Color_RGBA8){ 255, 255, 255, 255 };
                 reset = 1;
             }
+            break;
+        // SOH [Fork] sturdy-bassoon#367: red unless the Cosmetics Editor says otherwise. `changed` is shared by every trail,
+        // so it is not set here; another trail may have, and then `color` is what is applied below.
+        case TRAIL_TYPE_DRAGON_SCIMITAR:
+            color = CVarGetColor(CVAR_COSMETIC("Trails.DragonScimitar.Value"), (Color_RGBA8){ 255, 40, 30, 255 });
+            EffectBlure_SetColor(this, color);
             break;
         default: // don't do anything
             break;

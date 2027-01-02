@@ -8,8 +8,8 @@
  "equip": {
   "hand": "left",
   "fit": {
-   "adult": { "scale": 32, "tilt": 23.4, "nudge": [0, 0, -60] },
-   "child": { "scale": 22, "tilt": 23.4, "nudge": [0, 0, -40] }
+   "adult": { "scale": 32, "tilt": 23.4, "nudge": [190, 0, -60] },
+   "child": { "scale": 22, "tilt": 23.4, "nudge": [130, 0, -40] }
   }
  },
  "props": [

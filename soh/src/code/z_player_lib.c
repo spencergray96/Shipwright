@@ -1840,7 +1840,7 @@ void Player_PostLimbDrawGameplay(PlayState* play, s32 limbIndex, Gfx** dList, Ve
                 // SOH [Fork] sturdy-bassoon#367: a gear sword swings as the Master Sword, and young Link's is shorter.
                 D_80126080.x = RsGear_SwordReach(this, sMeleeWeaponLengths[Player_GetMeleeWeaponHeld(this)]);
                 EffectBlureShip_ChangeType(Effect_GetByIndex(this->meleeWeaponEffectIndex),
-                                           sSwordTypes[Player_GetMeleeWeaponHeld(this)]);
+                                           RsGear_SwordTrail(this, sSwordTypes[Player_GetMeleeWeaponHeld(this)]));
             }
 
             func_80090A28(this, spE4);

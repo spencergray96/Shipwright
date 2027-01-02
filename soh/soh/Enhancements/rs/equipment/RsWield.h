@@ -13,8 +13,8 @@
 //
 // A SWORD (#367) is drawn the same way in the left fist, and by the same hook on his back. Vanilla has one list there for
 // scabbard, sword and shield; with a gear sword on B his back shows the shield alone, cut out of vanilla's own list, and the
-// sword itself while it is put away. The scroll's Link has it too. Young Link's Deku Shield is vanilla's own list for a child
-// with no sword.
+// sword itself while it is put away. As he puts it away it is turned over in his fist, so that it leaves his hand lying as it
+// will on his back. The scroll's Link has it too. Young Link's Deku Shield is vanilla's own list for a child with no sword.
 //
 // The item is mods/rs-props-rs_wield_<token>.o2r, packaged by the build from soh/soh/custom/rs_equipment/. Its `.fit`
 // file holds a matrix for each age, a sword's on his back, a bow's string, and how its arrow lies and which it is; sturdy-bassoon's tools/props/scripts/equip_fit.py

@@ -23,7 +23,8 @@ typedef enum {
     TRAIL_TYPE_MASTER_SWORD,
     TRAIL_TYPE_BIGGORON_SWORD,
     TRAIL_TYPE_STICK,
-    TRAIL_TYPE_HAMMER
+    TRAIL_TYPE_HAMMER,
+    TRAIL_TYPE_DRAGON_SCIMITAR // SOH [Fork] sturdy-bassoon#367
 } TrailType; //SOH [Enhancements]
 
 typedef struct {
