@@ -12,6 +12,7 @@
 #include "soh/Enhancements/rs/boats/RsBoatFit.h"
 #include "soh/Enhancements/rs/items/RsItems.h"
 #include "soh/Enhancements/rs/prefs/FloorText.h"
+#include "soh/Enhancements/rs/text/TextFile.h"
 #include "soh/Enhancements/worldstate/WorldFlags.h"
 
 // Rupees_ChangeBy is C; the same include shape debugconsole.cpp and AgentTest.cpp use.
@@ -103,7 +104,24 @@ static bool Problem(char* buf, size_t len, const char* fmt, ...) {
     return false;
 }
 
+// Points `*text` at what its `{text:key}` tokens say (#170), so every check after this one reads the words a
+// player will. Refuses a key no text file has, by name.
+static bool ResolveKeys(char* buf, size_t len, const char* what, int32_t index, const char** text, std::string* hold) {
+    std::string problem;
+    if (RsTextFile_ResolveInPlace(text, hold, &problem)) {
+        return true;
+    }
+    if (index >= 0) {
+        return Problem(buf, len, "%s[%d]: %s", what, index, problem.c_str());
+    }
+    return Problem(buf, len, "%s: %s", what, problem.c_str());
+}
+
 static bool CheckMarkup(char* buf, size_t len, const char* what, int32_t index, const char* text) {
+    std::string hold;
+    if (!ResolveKeys(buf, len, what, index, &text, &hold)) {
+        return false;
+    }
     const QuestMarkupResult result = QuestMarkup_Validate(text);
     if (result.error == QUEST_MARKUP_OK) {
         return true;
@@ -279,7 +297,12 @@ static bool ValidateDef(const QuestDef* def, char* buf, size_t len) {
     }
     if (def->stepLabels != nullptr) {
         for (int32_t i = 0; i < def->stepCount; i++) {
-            if (!LabelIsClean(def->stepLabels[i])) {
+            const char* label = def->stepLabels[i];
+            std::string hold;
+            if (!ResolveKeys(buf, len, "stepLabels", i, &label, &hold)) {
+                return false;
+            }
+            if (!LabelIsClean(label)) {
                 return Problem(buf, len, "stepLabels[%d] is NULL, or carries percent, hash, quote, caret, ampersand "
                                          "or a control character",
                                i);
@@ -287,7 +310,7 @@ static bool ValidateDef(const QuestDef* def, char* buf, size_t len) {
             // A label is player-facing prose, so it may name a storey - and if it does, it does it
             // with a token (#94). Checked here rather than in LabelIsClean because a token has an
             // OFFSET and a kind to report, which a bool cannot carry.
-            const RsFloorTokenResult token = RsFloorText_Validate(def->stepLabels[i]);
+            const RsFloorTokenResult token = RsFloorText_Validate(label);
             if (token.error != RS_FLOOR_TOKEN_OK) {
                 return Problem(buf, len, "stepLabels[%d]: floor token %s at offset %d", i,
                                RsFloorText_ErrorName(token.error), token.pos);
@@ -299,6 +322,10 @@ static bool ValidateDef(const QuestDef* def, char* buf, size_t len) {
             const char* text = def->stepPickupTexts[i];
             if (text == nullptr) {
                 continue; // this step says the template - the per-entry fallback is the feature (#99)
+            }
+            std::string hold;
+            if (!ResolveKeys(buf, len, "stepPickupTexts", i, &text, &hold)) {
+                return false;
             }
             if (!PickupTextIsClean(text)) {
                 return Problem(buf, len,

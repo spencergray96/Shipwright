@@ -707,6 +707,9 @@
  *             stretch <percent>|bend <degrees>|slim <percent>|lean <degrees>|left <units>|arrow <units>
  *                                          how that gear is drawn (sturdy-bassoon#340): one `rs_wield op=...`
  *                                          marker, as RsWield.h lists. status counts the draws
+ *   agenttest rstext status|list [prefix]|get <key>|reload
+ *                                          the text files behind {text:key} (sturdy-bassoon#170): one `rs_text ...`
+ *                                          marker a line, as TextConsole.h lists
  *   agenttest region get|set <uk|us>|toggle|expand <text...>|overlay [on|off]
  *                                          the save file's FLOOR CONVENTION (sturdy-bassoon#94), which
  *                                          decides whether rs/ prose calls the storey at ground level
@@ -898,6 +901,7 @@
 #include "soh/Enhancements/rs/quest/QuestConsole.h"
 #include "soh/Enhancements/rs/dialogue/NpcConsole.h"
 #include "soh/Enhancements/rs/prefs/RegionConsole.h"
+#include "soh/Enhancements/rs/text/TextConsole.h"
 #include "soh/Enhancements/rs/actors/RsBoatConsole.h"
 #include "soh/Enhancements/rs/actors/RsBalloonConsole.h"
 #include "soh/Enhancements/rs/actors/RsNpcModelConsole.h"
@@ -3960,6 +3964,11 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
         const std::vector<std::string> sub(args.begin() + 2, args.end());
         return ConsoleSink::RunToMarkers(RsNpcConsole_Run, sub, "npc ", output, WriteMarker);
     }
+    // The text files behind `{text:key}` (sturdy-bassoon#170). Same arrangement as `region` below.
+    if (args.size() >= 3 && args[1] == "rstext") {
+        const std::vector<std::string> sub(args.begin() + 2, args.end());
+        return ConsoleSink::RunToMarkers(RsTextConsole_Run, sub, "rs_text ", output, WriteMarker);
+    }
     // The region setting's surface (sturdy-bassoon#94). Same arrangement as `quest` and `npc`
     // above: one implementation (RsRegionConsole_Run) behind two sinks, so the human `region`
     // command and the agent markers cannot drift. This is the leg that makes the substitution
@@ -4165,6 +4174,7 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
               "force <id>|reset <id>|debugwipe | "
               "npc list|dump <id>|resolve <id>|actors|badcheck | "
               "region get|set <uk|us>|toggle|expand <text...>|overlay [on|off] | "
+              "rstext status|list [prefix]|get <key>|reload | "
               "gear [list]|give <token>|take <token>|equip <token> [cleft|cdown|cright]|unequip <token> | "
               "wield [status]|roll carried|aimed|drawn|string <degrees>|roll list|stretch <percent>|bend <degrees>|slim <percent>|lean <degrees>|left <units>|arrow <units> | "
               "worldctx get|set <unset|solo|0xNN>|pick <map>|scenes <map> | "
@@ -4337,6 +4347,7 @@ questpred                evaluate one predicate, negate 0 or 1
 quest =quest             the quest command's options
 npc =npc                 the npc command's options
 region =region          the region command's options
+rstext =rstext          the text files' command
 gear =gear              the gear command's options
 wield =wield            the wield command's options
 worldctx =worldctx       the worldctx command's options
@@ -4410,6 +4421,7 @@ void RegisterAgentTest() {
               "force <id>|reset <id>|debugwipe | "
               "npc list|dump <id>|resolve <id>|actors|badcheck | "
               "region get|set <uk|us>|toggle|expand <text...>|overlay [on|off] | "
+              "rstext status|list [prefix]|get <key>|reload | "
               "gear [list]|give <token>|take <token>|equip <token> [cleft|cdown|cright]|unequip <token> | "
               "wield [status]|roll carried|aimed|drawn|string <degrees>|roll list|stretch <percent>|bend <degrees>|slim <percent>|lean <degrees>|left <units>|arrow <units> | "
               "worldctx get|set <unset|solo|0xNN>|pick <map>|scenes <map> | "

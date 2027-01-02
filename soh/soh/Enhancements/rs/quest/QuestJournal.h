@@ -56,6 +56,7 @@ enum QuestMarkupError {
     QUEST_MARKUP_TOKEN_MISSING_COLON = 10, // `{floor}`
     QUEST_MARKUP_TOKEN_UNKNOWN = 11,       // `{storey:1}`, `{FLOOR:1}` - exact match, like the tags
     QUEST_MARKUP_TOKEN_BAD_INDEX = 12,     // `{floor:}`, `{floor:x}`, `{floor:12}` - one digit, 0..9
+    QUEST_MARKUP_TOKEN_TEXT_KEY = 13,      // `{text:key}` that no text file answers (text/TextFile.h, #170)
     QUEST_MARKUP_ERROR_COUNT,
 };
 

@@ -146,6 +146,7 @@ const char* const sBreakLabels[] = { "an egg", "a bucket&of milk", "a pot of flo
 // A step LABEL carrying a malformed token (#94). Labels take the union of both surfaces' rulebooks
 // AND the token grammar, because a label is the one string that can land on either.
 const char* const sTokenLabels[] = { "an egg", "the key from the {floor:x}", "a pot of flour" };
+const char* const sTextKeyLabels[] = { "an egg", "{text:debug.no_such_line}", "a pot of flour" };
 // Step PICKUP TEXT (#99), one per refusal. The leading NULL entries are part of each fixture: a NULL
 // is how a step asks for the template, so the validator must step over them and still find the bad
 // entry, and its message must name that entry's index rather than the first slot.
@@ -321,6 +322,18 @@ const std::vector<BadDef>& BadDefs() {
         QuestDef def = BaseBad();
         def.stepPickupTexts = sTokenPickupTexts;
         defs.push_back({ "pickup_text_token", def });
+    }
+    // A `{text:key}` no text file answers (sturdy-bassoon#170), at each of the quest's three gates.
+    addProse("text_key_unknown", "{text:debug.no_such_line}");
+    {
+        QuestDef def = BaseBad();
+        def.stepLabels = sTextKeyLabels;
+        defs.push_back({ "text_key_label", def });
+    }
+    {
+        QuestDef def = BaseBad();
+        def.stepPickupTexts = sTextKeyLabels;
+        defs.push_back({ "text_key_pickup", def });
     }
     return defs;
 }

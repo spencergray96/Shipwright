@@ -1,0 +1,44 @@
+{
+  "_about": "Cook's Assistant: quest/quests/CooksAssistantQuest.cpp and dialogue/npcs/CookNpc.cpp name these keys.",
+  "cooks_assistant": {
+    "title": "The #npc:{text:name.cook}#'s Assistant",
+    "hint": "The #npc:{text:name.cook}# frets in his #place:kitchen# whenever a feast is coming.",
+    "step": {
+      "egg": "an egg",
+      "milk": "a bucket of milk",
+      "flour": "a pot of flour"
+    },
+    "pickup": {
+      "egg": "You got an egg!&It is still warm. Try not&to run with it.",
+      "milk": "You got a bucket of milk!&Fresh from the cow, and only&a little of it on your boots.",
+      "flour": "You got a pot of flour!&Most of it is in the pot.&The rest is on your tunic."
+    },
+    "journal": {
+      "premise": "The #npc:{text:name.cook}# at the castle promised the {text:name.duke} a cake and has nothing to bake it with. I said I would fetch what he needs.",
+      "collecting": "I still need:",
+      "egg": "an #item:Egg#",
+      "milk": "a bucket of #item:Milk#",
+      "flour": "a pot of #item:Flour#",
+      "ready": "I have #item:everything he asked for#. I should take it back to the #npc:{text:name.cook}#.",
+      "done": "The #npc:{text:name.cook}# baked his cake in time.",
+      "range_open": "He lets me use his #place:range# whenever I like now."
+    },
+    "cook": {
+      "display": "The {text:name.cook}",
+      "range_open": "My range is yours whenever you need it, friend.",
+      "done": "Thank you again for the ingredients.",
+      "ready": "You have everything I asked for!",
+      "ready_yes": "Here you are",
+      "ready_yes_reply": "Wonderful! Take these rupees - and use my range whenever you like.",
+      "ready_no": "Not just yet",
+      "ready_no_reply": "Do not keep the {text:name.duke} waiting.",
+      "collecting": "Back already? I still need:",
+      "offer": "Will you help me cook?",
+      "offer_yes": "I will help",
+      "offer_yes_reply": "Bless you! I need an egg, a bucket of milk and a pot of flour, and the {text:name.duke} sits down to eat before long.",
+      "offer_no": "Sorry, I am busy",
+      "offer_no_reply": "Oh dear. Oh dear, oh dear.",
+      "other": "Mind the flour. It gets everywhere."
+    }
+  }
+}

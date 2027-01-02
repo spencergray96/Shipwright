@@ -962,6 +962,25 @@ const RsDialogueRule sBadTokenBadIndex[] = {
     { nullptr, 0, "text", sOptTokenBadIndex, 2, RS_DLG_NO_MISSING, RS_DLG_NO_NEXT },
 };
 
+// A `{text:key}` no text file answers (sturdy-bassoon#170), at each string that takes one.
+const RsDialogueRule sBadTextKeyBody[] = {
+    { nullptr, 0, "{text:debug.no_such_line}", nullptr, 0, RS_DLG_NO_MISSING, RS_DLG_NO_NEXT },
+};
+const RsDialogueOption sOptTextKeyLabel[] = {
+    { "{text:debug.no_such_line}", RS_DLG_ACTION_NONE, 0, nullptr, RS_DLG_NO_NEXT },
+    { "No", RS_DLG_ACTION_NONE, 0, nullptr, RS_DLG_NO_NEXT },
+};
+const RsDialogueRule sBadTextKeyLabel[] = {
+    { nullptr, 0, "text", sOptTextKeyLabel, 2, RS_DLG_NO_MISSING, RS_DLG_NO_NEXT },
+};
+const RsDialogueOption sOptTextKeyReply[] = {
+    { "Yes", RS_DLG_ACTION_NONE, 0, "{text:debug.no_such_line}", RS_DLG_NO_NEXT },
+    { "No", RS_DLG_ACTION_NONE, 0, nullptr, RS_DLG_NO_NEXT },
+};
+const RsDialogueRule sBadTextKeyReply[] = {
+    { nullptr, 0, "text", sOptTextKeyReply, 2, RS_DLG_NO_MISSING, RS_DLG_NO_NEXT },
+};
+
 const QuestPredicate sAlwaysGate[] = { QP_ALWAYS() };
 const RsDialogueRule sBadLastConditional[] = {
     { sAlwaysGate, 1, "a conditional last rule", nullptr, 0, RS_DLG_NO_MISSING, RS_DLG_NO_NEXT },
@@ -1184,6 +1203,10 @@ BAD_NPC_DEF(sDefTokenBadIndex, sBadTokenBadIndex, 1);
 // A token in the DISPLAY NAME, which is prose no rule owns.
 const RsNpcDef sBadDisplayToken = { NPC_DEBUG_GIVER, QUEST_TIER_DEBUG, "bad", "Debug: the {floor:} sweeper",
                                     sOkRules, 1 };
+BAD_NPC_DEF(sDefTextKeyBody, sBadTextKeyBody, 1);
+BAD_NPC_DEF(sDefTextKeyLabel, sBadTextKeyLabel, 1);
+BAD_NPC_DEF(sDefTextKeyReply, sBadTextKeyReply, 1);
+const RsNpcDef sDefTextKeyName = { NPC_DEBUG_GIVER, QUEST_TIER_DEBUG, "bad", "{text:debug.no_such_line}", sOkRules, 1 };
 
 // The #96 definitions. The ones carrying nodes cannot go through BAD_NPC_DEF, which stops at
 // `ruleCount` and leaves the node array value-initialised - so they are written out.
@@ -1425,6 +1448,10 @@ const BadEntry sBadDefs[] = {
     // Boat docks (#282), appended.
     { "predicate_boat_state_range", &sDefPredBoatState },
     { "action_boat_dock_op_range", &sDefBoatDockOp },
+    { "text_key_body", &sDefTextKeyBody },
+    { "text_key_label", &sDefTextKeyLabel },
+    { "text_key_reply", &sDefTextKeyReply },
+    { "text_key_name", &sDefTextKeyName },
 };
 
 // RsNpc_Register is idempotent for the same pointer, which is what makes a ShipInit "*" re-run safe.
