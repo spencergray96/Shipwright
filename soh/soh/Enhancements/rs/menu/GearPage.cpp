@@ -16,6 +16,7 @@
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
 #include "soh/Enhancements/rs/equipment/RsGear.h"
 #include "soh/Enhancements/rs/items/RsItems.h"
+#include "soh/Enhancements/rs/text/TextFile.h"
 
 extern "C" {
 #include <z64.h>
@@ -124,7 +125,10 @@ static void GearPageName(int32_t pageIndex, const RsMenuCursorNode* node, RsMenu
     info->subState = RsVanilla_EquipSubState();
     if (def != nullptr) {
         info->item = def->item;
-        info->nameText = def->name;
+        // Must outlive the draw, and the next call is the next tick's.
+        static std::string sName;
+        sName = RsTextFile_Name(std::string("gear.") + def->token + ".name", def->name);
+        info->nameText = sName.c_str();
         info->prompt = RS_MENU_PROMPT_C_EQUIP;
     }
 }

@@ -31,6 +31,9 @@
 // is `name.cook`. Words are [a-z0-9_]. A word starting with '_' is a note to a reader and is skipped. A
 // value may use tokens itself, `{text:...}` or `{floor:N}`, which is how a name is swapped in one place.
 //
+// NAMES THAT ARE NOT PROSE (gear, items, dungeons, the world map's squares) need no token: each has a key already,
+// its table's value is the shipped text, and a file may replace it. TextNames.h lists them.
+//
 // READ TIME, like `{floor:N}` and through the same door: RsFloorText_Expand and QuestMarkup_Parse resolve
 // keys first, so everything composed through them gets this, and a reload shows at the next textbox.
 
@@ -43,6 +46,15 @@ bool RsTextFile_Resolve(const char* text, std::string* out, std::string* problem
 // at it, so the checks after it see what a player will; otherwise leaves both alone.
 bool RsTextFile_ResolveInPlace(const char** text, std::string* hold, std::string* problem);
 
+// A BUILT-IN name (TextNames.h) as a player reads it: what a text file says for `key`, or else `builtIn`, the table's
+// own, which the caller passes because it has it in hand. Tokens expanded.
+std::string RsTextFile_Name(const std::string& key, const std::string& builtIn);
+// The same before its tokens are expanded, for a check that has to report them.
+std::string RsTextFile_RawName(const std::string& key, const std::string& builtIn);
+
+// Whether a text file has a say in that name: it holds the key, or the table's own names one.
+bool RsTextFile_Changes(const std::string& key, const std::string& builtIn);
+
 // Reads the swap folder again and applies it. False when it was refused, with the reason in `*problem`;
 // the text in force is then unchanged. No folder, or an empty one, is a success that leaves shipped text.
 bool RsTextFile_Reload(std::string* problem);
@@ -54,7 +66,8 @@ enum RsTextSwapState {
 };
 
 struct RsTextFileStatus {
-    int32_t keys;     // in force, both layers
+    int32_t keys;     // in force, both layers, the built-in names among them
+    int32_t builtIn;  // names from a table in the code that no file has replaced
     int32_t files;    // shipped files read
     int32_t swapFiles; // swap files in force
     int32_t swapped;  // shipped keys the swap replaces
@@ -67,7 +80,7 @@ RsTextFileStatus RsTextFile_Status();
 struct RsTextFileEntry {
     std::string key;
     std::string value; // as written in the file, tokens and all
-    std::string file;
+    std::string file; // "built-in" for a name no file has
     bool swapped; // from the swap folder
 };
 // The entries whose key starts with `prefix`, in key order. "" is every one.

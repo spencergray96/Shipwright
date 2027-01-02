@@ -14,6 +14,7 @@
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
 #include "soh/SaveManager.h"
 #include "soh/ShipInit.hpp"
+#include "soh/Enhancements/rs/text/TextFile.h"
 
 extern "C" {
 #include <z64.h>
@@ -96,6 +97,24 @@ std::unique_ptr<RsDungeonLayout> RsDungeon_CompiledLayout(const RsDungeon& dunge
         }
     }
     return nullptr;
+}
+
+std::string RsDungeon_TitleKey(const RsDungeon& dungeon) {
+    return "dungeon." + dungeon.slug + ".title";
+}
+
+std::string RsDungeon_AreaKey(const RsDungeon& dungeon, int32_t area) {
+    std::string id = dungeon.layout->areas[area].id;
+    std::replace(id.begin(), id.end(), '-', '_');
+    return "dungeon." + dungeon.slug + ".area." + id;
+}
+
+std::string RsDungeon_Title(const RsDungeon& dungeon) {
+    return RsTextFile_Name(RsDungeon_TitleKey(dungeon), dungeon.layout->title);
+}
+
+std::string RsDungeon_AreaName(const RsDungeon& dungeon, int32_t area) {
+    return RsTextFile_Name(RsDungeon_AreaKey(dungeon, area), dungeon.layout->areas[area].name);
 }
 
 void RsDungeon_SetLayout(RsDungeon& dungeon, const RsDungeonLayout* next) {
@@ -373,7 +392,7 @@ int32_t RsDungeonConsole_Run(const std::vector<std::string>& args, std::vector<s
                       here ? gPlayState->actorCtx.flags.collect : saved.collect, d.layout->areas.size(),
                       (size_t)std::count_if(d.layout->cuts.begin(), d.layout->cuts.end(),
                                             [](const RsDungeonCut& c) { return c.lock >= 0; }),
-                      d.layout->keys.size(), d.layout->title.c_str());
+                      d.layout->keys.size(), RsDungeon_Title(d).c_str());
         lines.push_back(buf);
     };
     if (sub == "list") {

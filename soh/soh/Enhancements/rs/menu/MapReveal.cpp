@@ -11,6 +11,7 @@
 #include "soh/Enhancements/agenttest/AgentTest.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/Enhancements/rs/quest/WorldFlagIds.h"
+#include "soh/Enhancements/rs/text/TextFile.h"
 #include "soh/ShipInit.hpp"
 
 extern "C" {
@@ -86,6 +87,11 @@ bool SameNode(const RsMapChunk& a, const RsMapChunk& b) {
            std::strcmp(a.nodeTitle, b.nodeTitle) == 0;
 }
 
+// The node's title as a player reads it. A node of one chunk is that chunk; a group's own title has no key yet.
+std::string NodeTitle(const RsMapChunk& c) {
+    return std::strcmp(c.nodeTitle, c.title) == 0 ? RsMapReveal_Title(c) : c.nodeTitle;
+}
+
 RsMapRevealStats sStats = { 0, -1, -1, "" };
 
 int32_t FloorDiv(int32_t a, int32_t b) {
@@ -148,6 +154,24 @@ const std::vector<RsMapChunk>& RsMapReveal_Chunks(int16_t sceneId) {
     return it != byScene.end() ? it->second : kNone;
 }
 
+std::vector<const RsMapChunk*> RsMapReveal_AllChunks() {
+    std::vector<const RsMapChunk*> all;
+    for (const auto& [sceneId, chunks] : ChunksByScene()) {
+        for (const RsMapChunk& c : chunks) {
+            all.push_back(&c);
+        }
+    }
+    return all;
+}
+
+std::string RsMapReveal_TitleKey(const RsMapChunk& chunk) {
+    return "map." + std::to_string(chunk.sx) + "_" + std::to_string(chunk.sy) + ".title";
+}
+
+std::string RsMapReveal_Title(const RsMapChunk& chunk) {
+    return RsTextFile_Name(RsMapReveal_TitleKey(chunk), chunk.title);
+}
+
 const RsMapChunk* RsMapReveal_ChunkAt(int16_t sceneId, int32_t sx, int32_t sy) {
     for (const RsMapChunk& c : RsMapReveal_Chunks(sceneId)) {
         if (c.sx == sx && c.sy == sy) {
@@ -180,7 +204,7 @@ int32_t RsMapReveal_RevealNode(int32_t sx, int32_t sy, const char* cause) {
         }
         listed = true;
         for (const RsMapChunk& c : chunks) {
-            if (SameNode(c, *at) && SetSquare(c.sx, c.sy, cause, c.nodeTitle) > 0) {
+            if (SameNode(c, *at) && SetSquare(c.sx, c.sy, cause, NodeTitle(c).c_str()) > 0) {
                 set++;
             }
         }
@@ -210,7 +234,7 @@ int32_t RsMapReveal_Hide(int32_t sx, int32_t sy) {
 int32_t RsMapReveal_RevealAll(int16_t sceneId) {
     int32_t set = 0;
     for (const RsMapChunk& c : RsMapReveal_Chunks(sceneId)) {
-        if (SetSquare(c.sx, c.sy, "console", c.nodeTitle) > 0) {
+        if (SetSquare(c.sx, c.sy, "console", NodeTitle(c).c_str()) > 0) {
             set++;
         }
     }

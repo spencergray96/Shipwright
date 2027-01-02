@@ -7,6 +7,7 @@
 
 #include "RsGear.h"
 #include "soh/Enhancements/console/ConsoleSink.h"
+#include "soh/Enhancements/rs/text/TextFile.h"
 
 extern "C" {
 #include "macros.h"
@@ -36,8 +37,9 @@ int32_t List(std::vector<std::string>& lines) {
     const RsGearDef* held = player != nullptr ? RsGear_HeldBy(player) : nullptr;
     for (int32_t i = 0; i < RsGear_Count(); i++) {
         const RsGearDef* def = RsGear_At(i);
-        Addf(lines, "item token=%s id=%d owned=%d button=%s held=%d", def->token, def->item, RsGear_Owned(def->item),
-             ButtonOf(def->item), def == held || (def->behaviour == RS_GEAR_BOOMERANG && player != nullptr && RsGear_HoldsBoomerang(player)));
+        Addf(lines, "item token=%s id=%d owned=%d button=%s held=%d name=\"%s\"", def->token, def->item, RsGear_Owned(def->item),
+             ButtonOf(def->item), def == held || (def->behaviour == RS_GEAR_BOOMERANG && player != nullptr && RsGear_HoldsBoomerang(player)),
+             RsTextFile_Name(std::string("gear.") + def->token + ".name", def->name).c_str());
     }
     Addf(lines, "op=list result=ok items=%d arrows=%d quiver=%d", RsGear_Count(), AMMO(ITEM_BOW),
          CUR_CAPACITY(UPG_QUIVER));

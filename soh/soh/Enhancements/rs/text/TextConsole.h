@@ -9,7 +9,7 @@
 // `rstext ...` command, and `agenttest rstext ...`, a `[agenttest] rs_text <line>` marker a line.
 //
 // `args[0]` is the subcommand:
-//   status          op=status keys= files= swap=none|on|refused swap_files= swapped= added= problem=""
+//   status          op=status keys= built_in= files= swap=none|on|refused swap_files= swapped= added= problem=""
 //                   `added` counts keys only the swap folder has: a misspelt one replaces nothing
 //   list [prefix]   the keys that start with prefix, one `key= swapped=0|1 file=""` line each
 //   get <key>       op=get key= swapped= file="", then raw="" as the file has it and text="" as a player reads it

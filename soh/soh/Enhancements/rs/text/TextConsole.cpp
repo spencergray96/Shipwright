@@ -23,7 +23,8 @@ std::string Quoted(std::string s) {
 std::string Describe() {
     const RsTextFileStatus status = RsTextFile_Status();
     const char* swap = status.swap == RS_TEXT_SWAP_ON ? "on" : status.swap == RS_TEXT_SWAP_REFUSED ? "refused" : "none";
-    return "keys=" + std::to_string(status.keys) + " files=" + std::to_string(status.files) + " swap=" + swap +
+    return "keys=" + std::to_string(status.keys) + " built_in=" + std::to_string(status.builtIn) +
+           " files=" + std::to_string(status.files) + " swap=" + swap +
            " swap_files=" + std::to_string(status.swapFiles) + " swapped=" + std::to_string(status.swapped) +
            " added=" + std::to_string(status.added) + " problem=" + Quoted(status.problem);
 }

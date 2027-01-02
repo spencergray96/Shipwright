@@ -1,6 +1,8 @@
 // Text files (sturdy-bassoon#170). See TextFile.h.
 #include "TextFile.h"
 
+#include "TextNames.h"
+
 #include <algorithm>
 #include <cstring>
 #include <filesystem>
@@ -19,6 +21,7 @@
 #include "soh/Enhancements/rs/dialogue/NpcDialogue.h"
 #include "soh/Enhancements/rs/dialogue/NpcIds.h"
 #include "soh/Enhancements/rs/interactions/Interaction.h"
+#include "soh/Enhancements/rs/prefs/FloorText.h"
 #include "soh/Enhancements/rs/quest/Quest.h"
 #include "soh/Enhancements/rs/quest/QuestDef.h"
 #include "soh/Notification/Notification.h"
@@ -36,6 +39,7 @@ namespace {
 
 const char kShippedGlob[] = "rs/text/*.json";
 const char kSwapFolder[] = "text-swap";
+const char kBuiltIn[] = "built-in";
 const char kOpen[] = "{text:";
 constexpr size_t kOpenLen = sizeof(kOpen) - 1;
 // How deep a value may name another: a line, a phrase in it, a name in that. A key that names itself is
@@ -46,12 +50,14 @@ struct Entry {
     std::string value;
     std::string file;
     bool swapped = false;
+    bool builtIn = false; // from a table in the code (TextNames.h); no file has this key
 };
 using Table = std::map<std::string, Entry>;
 
 // What is in force, and the shipped half of it, which a reload starts from.
 Table sTable;
 Table sShipped;
+Table sBuiltIn; // every built-in name as its table has it
 bool sShippedRead = false;
 int32_t sShippedFiles = 0;
 std::string sShippedProblem;
@@ -195,8 +201,18 @@ void EnsureShipped() {
         }
         sShippedFiles++;
     }
+    const size_t written = sShipped.size();
+    for (const RsTextName& name : RsTextNames_All()) {
+        if (!KeyIsClean(name.key)) {
+            SPDLOG_ERROR("RsTextFile: '{}' cannot be a text key, so that name cannot be swapped", name.key);
+            continue;
+        }
+        sBuiltIn.emplace(name.key, Entry{ name.value, kBuiltIn, false, true });
+    }
+    sShipped.insert(sBuiltIn.begin(), sBuiltIn.end()); // a shipped file's own wins
     sTable = sShipped;
-    SPDLOG_INFO("RsTextFile: {} keys from {} shipped files", sShipped.size(), sShippedFiles);
+    SPDLOG_INFO("RsTextFile: {} keys from {} shipped files, {} built-in names", written, sShippedFiles,
+                sShipped.size() - written);
 }
 
 // Every *.json directly in the swap folder, in name order. True with nothing read when there is no folder.
@@ -276,7 +292,7 @@ bool ResolveInto(const std::string& text, int32_t depth, std::string* out, std::
 
 // --- the swap -----------------------------------------------------------------------------------
 
-// Every registered definition against the text in force: the same gates registration asks.
+// Every registered definition against the text in force, by the gates registration asks, and every built-in name.
 bool EveryDefinitionHolds(std::string* problem) {
     char why[192];
     for (int32_t id = 0; id < QUEST_MAX; id++) {
@@ -300,7 +316,7 @@ bool EveryDefinitionHolds(std::string* problem) {
             return false;
         }
     }
-    return true;
+    return RsTextNames_Hold(problem);
 }
 
 // Whether every definition holds with `candidate` in force, which it then is; otherwise the table is as it was.
@@ -369,6 +385,26 @@ bool ApplySwap(std::string* problem) {
     return true;
 }
 
+// Nothing registers a built-in name, so a shipped file's replacement for one is checked here. A bad one is taken out
+// and the table's own name stands: left in, it would be drawn, and would fail every swap after it.
+void DropBadShippedNames() {
+    EnsureShipped();
+    std::string problem;
+    std::string key;
+    while (!RsTextNames_Hold(&problem, &key)) {
+        SPDLOG_ERROR("RsTextFile: {}; the built-in name is used", problem);
+        if (sShippedProblem.empty()) {
+            sShippedProblem = problem;
+        }
+        const auto own = sBuiltIn.find(key);
+        if (own == sBuiltIn.end() || sShipped[key].builtIn) {
+            return; // the table's own name is what is wrong: there is nothing to go back to
+        }
+        sShipped[key] = own->second;
+        sTable = sShipped;
+    }
+}
+
 // A refusal at launch, held until the player can read it.
 std::string sLaunchNotice;
 
@@ -378,6 +414,7 @@ void OnFrameTextFile() {
     static bool applied = false;
     if (!applied) {
         applied = true;
+        DropBadShippedNames();
         RsTextFile_Reload(&sLaunchNotice);
     }
     // A player's own file, so they are told where they will see it: in the game and two seconds into a scene.
@@ -437,6 +474,23 @@ bool RsTextFile_ResolveInPlace(const char** text, std::string* hold, std::string
     return true;
 }
 
+std::string RsTextFile_RawName(const std::string& key, const std::string& builtIn) {
+    EnsureShipped();
+    const auto found = sTable.find(key);
+    // The caller's own over the table's copy of it: a dungeon's layout can be replaced by a live file.
+    return found == sTable.end() || found->second.builtIn ? builtIn : found->second.value;
+}
+
+bool RsTextFile_Changes(const std::string& key, const std::string& builtIn) {
+    EnsureShipped();
+    const auto found = sTable.find(key);
+    return (found != sTable.end() && !found->second.builtIn) || builtIn.find(kOpen) != std::string::npos;
+}
+
+std::string RsTextFile_Name(const std::string& key, const std::string& builtIn) {
+    return RsFloorText_Compose(RsTextFile_RawName(key, builtIn));
+}
+
 bool RsTextFile_Reload(std::string* problem) {
     EnsureShipped();
     std::string why;
@@ -465,6 +519,7 @@ RsTextFileStatus RsTextFile_Status() {
     status.swap = sSwapState;
     status.problem = !sSwapProblem.empty() ? sSwapProblem : sShippedProblem;
     for (const auto& [key, entry] : sTable) {
+        status.builtIn += entry.builtIn ? 1 : 0;
         if (entry.swapped) {
             (sShipped.count(key) != 0 ? status.swapped : status.added)++;
         }
