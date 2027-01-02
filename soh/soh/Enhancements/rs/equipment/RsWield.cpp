@@ -80,8 +80,11 @@ struct ArrowModel {
 struct Wield {
     std::shared_ptr<Fast::DisplayList> list; // held: its address is stable only while the resource lives
     std::string shoots;                      // the arrow it shoots when the unlocked tier's is not in mods/, or empty
+    bool left = false;                       // for his left hand: a sword
     bool hasFit[kAges] = {};
     MtxF fit[kAges] = {};
+    bool hasBack[kAges] = {};
+    MtxF back[kAges] = {}; // a left-hand item's: its model space to the sheath limb's, put away
     bool hasString[kAges] = {};
     Vec3f string[kAges][3] = {}; // the two nocks and the point it is drawn back to, in the hand limb's space
     bool hasArrow[kAges] = {};
@@ -97,7 +100,8 @@ struct Wield {
     Thumb thumb[kAges] = {};
 
     bool Ready() const {
-        return list != nullptr && hasFit[LINK_AGE_ADULT] && hasFit[LINK_AGE_CHILD];
+        return list != nullptr && hasFit[LINK_AGE_ADULT] && hasFit[LINK_AGE_CHILD] &&
+               (!left || (hasBack[LINK_AGE_ADULT] && hasBack[LINK_AGE_CHILD]));
     }
 };
 
@@ -110,6 +114,9 @@ struct {
     int32_t firstPerson = 0;
     int32_t strings = 0;
     int32_t arrows = 0;
+    int32_t swords = 0; // left fists with a sword, in play
+    int32_t backs = 0;  // and swords put away on his back
+    int32_t portraits = 0; // and either, on the scroll's Link
     int32_t arrowModels = 0; // arrows drawn as the bow's own, held or loosed
     Vec3f arrowAt = {};      // where the last nocked arrow passed the wood before it was slid, in the limb's space
     float arrowMoved = 0.0f; // and how far that moved it to the palm's side,
@@ -149,7 +156,7 @@ Vtx sStringHalf[] = {
 };
 
 int NumbersOf(const std::string& what) {
-    static const std::map<std::string, int> sCounts = { { "fit", 12 },  { "string", 9 }, { "arrow", 2 },
+    static const std::map<std::string, int> sCounts = { { "fit", 12 }, { "back", 12 },  { "string", 9 }, { "arrow", 2 },
                                                         { "roll", kRolls + 2 }, { "first", 3 },  { "thumb", 8 },
                                                         { "shape", kShapes + 1 } };
     auto found = sCounts.find(what);
@@ -177,9 +184,10 @@ bool ReadFit(Wield& w, const std::string& text) {
             continue;
         }
         if (what == "hand") {
-            if (name != "right") {
-                return false; // only the bow's slot is drawn, and he holds that in his right
+            if (name != "right" && name != "left") {
+                return false;
             }
+            w.left = name == "left";
             continue;
         }
         if (what == "shoots") {
@@ -234,6 +242,11 @@ bool ReadFit(Wield& w, const std::string& text) {
         if (what == "thumb") {
             w.thumb[age] = { n[0], n[1], n[2], n[3], { n[4], n[5], n[6] }, n[7] };
             w.hasThumb[age] = true;
+            continue;
+        }
+        if (what == "back") {
+            w.back[age] = MatrixOf(n);
+            w.hasBack[age] = true;
             continue;
         }
         w.fit[age] = MatrixOf(n);
@@ -317,7 +330,7 @@ std::unique_ptr<Wield> Load(const std::string& token) {
         return w;
     }
     if (!ReadFit(*w, TextOf(path + ".fit"))) {
-        SPDLOG_ERROR("[rs_wield] {}.fit does not read, or is for his left hand: Link holds vanilla's", path);
+        SPDLOG_ERROR("[rs_wield] {}.fit does not read: Link holds vanilla's", path);
         return std::make_unique<Wield>();
     }
     auto list = std::dynamic_pointer_cast<Fast::DisplayList>(resources->LoadResource(path, true));
@@ -345,7 +358,15 @@ const Wield* HeldBow(Player* player, PlayState* play) {
         return nullptr;
     }
     const RsGearDef* gear = RsGear_HeldBy(player);
-    return gear != nullptr ? WieldOf(gear->token) : nullptr;
+    const Wield* w = gear != nullptr ? WieldOf(gear->token) : nullptr;
+    return w != nullptr && !w->left ? w : nullptr;
+}
+
+// The gear sword on his B button, drawn or put away, or null: a vanilla one is there, or no archive for it.
+const Wield* SwordOnB() {
+    const RsGearDef* gear = RsGear_SwordOnB();
+    const Wield* w = gear != nullptr ? WieldOf(gear->token) : nullptr;
+    return w != nullptr && w->left ? w : nullptr;
 }
 
 bool IsFirstPerson(const Player* player) {
@@ -399,50 +420,76 @@ void FoldThumbOf(PlayState* play, Gfx* load, const Thumb& thumb) {
     load[0].words.w1 = (uintptr_t)folded;
 }
 
-// Vanilla's first-person arm without its weapon, by age. Its lists draw the weapon's triangles first and then the hand
-// (the child's, his whole arm), finer than the third-person fist, so a copy with the first `weapon` triangles blanked
-// is the arm alone. Copied for each draw: a kept copy would hold vertex pointers the interpreter resolved into it, past
-// an unload of the list they came from. A list with another count is not vanilla's (a pack's own mesh): null, and the
-// fist stands in.
-struct FirstPersonArm {
+// A vanilla list that draws an item together with something to keep, less the item: a copy with the triangles from
+// `from` up to `to` blanked. Copied for each draw: a kept copy would hold vertex pointers the interpreter resolved into it,
+// past an unload of the list they came from. A list with another count than `total` is not vanilla's (a pack's own mesh):
+// null. `thumb`, if any, is folded.
+struct Cut {
     const char* path;
-    int weapon;
+    int from;
+    int to;
     int total;
 };
-constexpr int kArmMost = 400; // commands; vanilla's longer list is 176
+constexpr int kCutMost = 400; // commands; vanilla's longest here is 176
 
-Gfx* FirstPersonArmOf(PlayState* play, const Wield& w) {
-    static const FirstPersonArm sArms[kAges] = {
-        { gLinkAdultRightHandHoldingBowFirstPersonDL, 62, 172 },
-        { gLinkChildRightArmStretchedSlingshotDL, 22, 196 },
-    };
-    const FirstPersonArm& a = sArms[gSaveContext.linkAge];
-    const Gfx* from = ResourceMgr_LoadGfxByName(a.path);
+Gfx* CutCopy(PlayState* play, const Cut& cut, const Thumb* thumb = nullptr) {
+    const Gfx* from = ResourceMgr_LoadGfxByName(cut.path);
     if (from == nullptr) {
         return nullptr;
     }
-    Gfx* arm = (Gfx*)Graph_Alloc(play->state.gfxCtx, kArmMost * sizeof(Gfx));
+    Gfx* copy = (Gfx*)Graph_Alloc(play->state.gfxCtx, kCutMost * sizeof(Gfx));
     const Gfx blank = gsDPPipeSync();
     int tris = 0;
-    for (int i = 0; i < kArmMost - 1; i++) {
+    for (int i = 0; i < kCutMost - 1; i++) {
         const uint8_t op = (uint8_t)(from[i].words.w0 >> 24);
         const int here = op == (uint8_t)G_TRI1 ? 1 : op == (uint8_t)G_TRI2 ? 2 : 0;
-        arm[i] = here != 0 && tris < a.weapon ? blank : from[i];
+        copy[i] = here != 0 && tris >= cut.from && tris < cut.to ? blank : from[i];
         tris += here;
         if (op == (uint8_t)G_ENDDL) {
-            return tris == a.total ? arm : nullptr;
+            return tris == cut.total ? copy : nullptr;
         }
         // These carry a path's hash in a second word, which is no command.
         if (op == (uint8_t)G_SETTIMG_OTR_HASH || op == (uint8_t)G_VTX_OTR_HASH || op == (uint8_t)G_DL_OTR_HASH ||
             op == (uint8_t)G_MARKER) {
             i++;
-            arm[i] = from[i];
-            if (op == (uint8_t)G_VTX_OTR_HASH && w.hasThumb[gSaveContext.linkAge]) {
-                FoldThumbOf(play, &arm[i - 1], w.thumb[gSaveContext.linkAge]);
+            copy[i] = from[i];
+            if (op == (uint8_t)G_VTX_OTR_HASH && thumb != nullptr) {
+                FoldThumbOf(play, &copy[i - 1], *thumb);
             }
         }
     }
     return nullptr;
+}
+
+// Vanilla's first-person arm without its weapon, by age. Its lists draw the weapon's triangles first and then the hand
+// (the child's, his whole arm), finer than the third-person fist. When null, the fist stands in.
+Gfx* FirstPersonArmOf(PlayState* play, const Wield& w) {
+    static const Cut sArms[kAges] = {
+        { gLinkAdultRightHandHoldingBowFirstPersonDL, 0, 62, 172 },
+        { gLinkChildRightArmStretchedSlingshotDL, 0, 22, 196 },
+    };
+    const int age = gSaveContext.linkAge;
+    return CutCopy(play, sArms[age], w.hasThumb[age] ? &w.thumb[age] : nullptr);
+}
+
+// The shield on his back without the scabbard vanilla draws it with, or null where he has none there.
+Gfx* ShieldOnBack(PlayState* play, int shield) {
+    static const Cut sAdultHylian = { gLinkAdultHylianShieldAndSheathNearDL, 0, 16, 38 };
+    static const Cut sAdultMirror = { gLinkAdultMirrorShieldAndSheathNearDL, 28, 44, 50 };
+    static const Cut sChildHylian = { gLinkChildHylianShieldAndSheathNearDL, 0, 17, 33 };
+    const Cut* cut = nullptr;
+    if (shield == PLAYER_SHIELD_HYLIAN) {
+        cut = LINK_IS_ADULT ? &sAdultHylian : &sChildHylian;
+    } else if (shield == PLAYER_SHIELD_MIRROR && LINK_IS_ADULT) {
+        cut = &sAdultMirror;
+    } else if (shield == PLAYER_SHIELD_DEKU && LINK_IS_CHILD) {
+        return ResourceMgr_LoadGfxByName(gLinkChildDekuShieldWithMatrixDL); // vanilla's own, for a child with no sword
+    }
+    if (cut == nullptr) {
+        return nullptr;
+    }
+    Gfx* alone = CutCopy(play, *cut);
+    return alone != nullptr ? alone : ResourceMgr_LoadGfxByName(cut->path);
 }
 
 float RollOf(const Wield& w, int name) {
@@ -591,31 +638,55 @@ Gfx* ReshapedItem(PlayState* play, const Wield& w, const Shape& to) {
     return copy;
 }
 
-// The hand, then the item under its fit. The item's materials set modes the limbs after it do not reset, so the
-// setup every limb starts from is put back behind it.
-Gfx* HandWithItem(PlayState* play, Gfx* hand, const Wield& w, const Vec3f& moved, const Shape& shape) {
+// What a limb draws of its own, if anything, then the item at `at`. The item's materials set modes the limbs after it do
+// not reset, so the setup every limb starts from is put back behind it.
+Gfx* LimbWithItem(PlayState* play, Gfx* limb, Gfx* item, MtxF& at) {
+    Mtx* fit = (Mtx*)Graph_Alloc(play->state.gfxCtx, sizeof(Mtx));
+    Matrix_MtxFToMtx(&at, fit);
+    Gfx* list = (Gfx*)Graph_Alloc(play->state.gfxCtx, 16 * sizeof(Gfx));
+    Gfx* p = list;
+    if (limb != nullptr) {
+        gSPDisplayList(p++, limb);
+    }
+    gSPMatrix(p++, fit, G_MTX_PUSH | G_MTX_MUL | G_MTX_MODELVIEW);
+    gSPDisplayList(p++, item);
+    gSPPopMatrix(p++, G_MTX_MODELVIEW);
+    p = Gfx_SetupDL(p, SETUPDL_25);
+    gSPEndDisplayList(p++);
+    return list;
+}
+
+// The hand, then the item under its fit, turned `roll` degrees about the grip.
+Gfx* HandWithItem(PlayState* play, Gfx* hand, const Wield& w, const Vec3f& moved, const Shape& shape, float roll) {
     MtxF at = w.fit[gSaveContext.linkAge];
     if (shape.changes) { // its vertices are already where the fit puts them
         at = {};
         at.xx = at.yy = at.zz = at.ww = 1.0f;
     }
-    const Vec3f x = Roll(w, sRoll, { at.xx, at.yx, at.zx }, true), y = Roll(w, sRoll, { at.xy, at.yy, at.zy }, true),
-                z = Roll(w, sRoll, { at.xz, at.yz, at.zz }, true), o = Roll(w, sRoll, { at.xw, at.yw, at.zw });
+    const Vec3f x = Roll(w, roll, { at.xx, at.yx, at.zx }, true), y = Roll(w, roll, { at.xy, at.yy, at.zy }, true),
+                z = Roll(w, roll, { at.xz, at.yz, at.zz }, true), o = Roll(w, roll, { at.xw, at.yw, at.zw });
     at.xx = x.x, at.yx = x.y, at.zx = x.z;
     at.xy = y.x, at.yy = y.y, at.zy = y.z;
     at.xz = z.x, at.yz = z.y, at.zz = z.z;
     at.xw = o.x + moved.x, at.yw = o.y + moved.y, at.zw = o.z + moved.z;
-    Mtx* fit = (Mtx*)Graph_Alloc(play->state.gfxCtx, sizeof(Mtx));
-    Matrix_MtxFToMtx(&at, fit);
-    Gfx* list = (Gfx*)Graph_Alloc(play->state.gfxCtx, 16 * sizeof(Gfx));
-    Gfx* p = list;
-    gSPDisplayList(p++, hand);
-    gSPMatrix(p++, fit, G_MTX_PUSH | G_MTX_MUL | G_MTX_MODELVIEW);
-    gSPDisplayList(p++, shape.changes ? ReshapedItem(play, w, shape) : (Gfx*)w.list->Instructions.data());
-    gSPPopMatrix(p++, G_MTX_MODELVIEW);
-    p = Gfx_SetupDL(p, SETUPDL_25);
-    gSPEndDisplayList(p++);
-    return list;
+    return LimbWithItem(play, hand, shape.changes ? ReshapedItem(play, w, shape) : (Gfx*)w.list->Instructions.data(), at);
+}
+
+// A sword in his left fist.
+Gfx* FistWithSword(PlayState* play, const Wield& w) {
+    Gfx* fist = ResourceMgr_LoadGfxByName(LINK_IS_ADULT ? gLinkAdultLeftHandClosedNearDL : gLinkChildLeftFistNearDL);
+    return HandWithItem(play, fist, w, {}, {}, RollOf(w, kCarried));
+}
+
+// What his back shows with a gear sword on B, in place of vanilla's one list of scabbard, sword and shield: the shield if it
+// is there, and the sword if it is put away. Never vanilla's scabbard, which no gear fits. Null for nothing.
+Gfx* BackWithSword(PlayState* play, const Wield& w, int shield, bool shieldThere, bool swordThere) {
+    Gfx* alone = shieldThere ? ShieldOnBack(play, shield) : nullptr;
+    if (!swordThere) {
+        return alone;
+    }
+    MtxF at = w.back[gSaveContext.linkAge];
+    return LimbWithItem(play, alone, (Gfx*)w.list->Instructions.data(), at);
 }
 
 // Moves an arm, and so all it holds, to his left, before its shoulder is placed. The body and the head stay, and with the
@@ -632,7 +703,52 @@ void ShiftLeft(const Wield& w, const Player* player) {
     Matrix_Translate(along(m.xx, m.yx, m.zx), along(m.xy, m.yy, m.zy), along(m.xz, m.yz, m.zz), MTXMODE_APPLY);
 }
 
+// A gear sword, in his hand or on his back. Vanilla's first person hides both, and a null list stays so.
+void DrawSword(s32 limb, Gfx** dList, Player* player, PlayState* play) {
+    if (player != GET_PLAYER(play) || IsFirstPerson(player)) {
+        return;
+    }
+    if (limb == PLAYER_LIMB_L_HAND && *dList != nullptr && player->leftHandType == PLAYER_MODELTYPE_LH_SWORD &&
+        RsGear_HoldsSword(player)) {
+        const Wield* w = SwordOnB();
+        if (w != nullptr) {
+            *dList = FistWithSword(play, *w);
+            sDrawn.swords++;
+        }
+    }
+    // The list may be null here: vanilla gives young Link no scabbard without the Kokiri Sword on B.
+    const int sheath = player->sheathType;
+    if (limb == PLAYER_LIMB_SHEATH && sheath >= PLAYER_MODELTYPE_SHEATH_16 && sheath <= PLAYER_MODELTYPE_SHEATH_19) {
+        const Wield* w = SwordOnB();
+        if (w != nullptr) {
+            const bool put = sheath == PLAYER_MODELTYPE_SHEATH_16 || sheath == PLAYER_MODELTYPE_SHEATH_18;
+            *dList = BackWithSword(play, *w, player->currentShield,
+                                   sheath == PLAYER_MODELTYPE_SHEATH_18 || sheath == PLAYER_MODELTYPE_SHEATH_19, put);
+            sDrawn.backs += put;
+        }
+    }
+}
+
+// The same for the scroll's Link, who always has his sword drawn (Player_OverrideLimbDrawPause, PauseLink.cpp).
+void DrawPortraitSword(s32 limb, Gfx** dList, PlayState* play) {
+    // With SoH's Triforce pose his hands are empty.
+    if ((limb != PLAYER_LIMB_L_HAND && limb != PLAYER_LIMB_SHEATH) ||
+        CVarGetInteger(CVAR_GENERAL("PauseMenuAnimatedLinkTriforce"), 0)) {
+        return;
+    }
+    const Wield* w = SwordOnB();
+    if (w == nullptr) {
+        return;
+    }
+    const int shield = SHIELD_EQUIP_TO_PLAYER(CUR_EQUIP_VALUE(EQUIP_TYPE_SHIELD));
+    *dList = limb == PLAYER_LIMB_L_HAND
+                 ? FistWithSword(play, *w)
+                 : BackWithSword(play, *w, shield, LINK_IS_CHILD && shield == PLAYER_SHIELD_HYLIAN, false);
+    sDrawn.portraits++;
+}
+
 void DrawLimb(s32 limb, Gfx** dList, Player* player, PlayState* play) {
+    DrawSword(limb, dList, player, play);
     const Wield* w = HeldBow(player, play);
     if (w == nullptr) {
         return;
@@ -668,7 +784,7 @@ void DrawLimb(s32 limb, Gfx** dList, Player* player, PlayState* play) {
         hand = ResourceMgr_LoadGfxByName(LINK_IS_ADULT ? gLinkAdultRightHandClosedNearDL
                                                        : gLinkChildRightHandClosedNearDL);
     }
-    *dList = HandWithItem(play, hand, *w, moved, ShapeNow(*w, firstPerson));
+    *dList = HandWithItem(play, hand, *w, moved, ShapeNow(*w, firstPerson), sRoll);
     sDrawn.fists++;
     sDrawn.firstPerson += firstPerson;
 }
@@ -1033,6 +1149,18 @@ void RegisterWield() {
             DrawLimb(limb, dList, player, play);
             va_end(args);
         });
+    GameInteractor::Instance->RegisterGameHookForFilter<GameInteractor::OnVanillaBehavior>(
+        [](GIVanillaBehavior flag, bool*, va_list) { return flag == VB_PLAYER_OVERRIDE_LIMB_DRAW_PAUSE; },
+        [](GIVanillaBehavior, bool*, va_list original) {
+            va_list args;
+            va_copy(args, original);
+            s32 limb = va_arg(args, s32);
+            Gfx** dList = va_arg(args, Gfx**);
+            va_arg(args, void*); // Link himself, who is not the one drawn
+            PlayState* play = va_arg(args, PlayState*);
+            DrawPortraitSword(limb, dList, play);
+            va_end(args);
+        });
     REGISTER_VB_SHOULD(VB_PLAYER_DRAW_BOW_STRING, {
         Player* player = va_arg(args, Player*);
         PlayState* play = va_arg(args, PlayState*);
@@ -1058,16 +1186,16 @@ int32_t RsWieldConsole_Run(const std::vector<std::string>& args, std::vector<std
     const std::string sub = args.empty() ? "status" : args[0];
     if (sub == "status") {
         Player* player = gPlayState != nullptr ? GET_PLAYER(gPlayState) : nullptr;
-        const RsGearDef* gear = player != nullptr ? RsGear_HeldBy(player) : nullptr;
+        const RsGearDef* gear = player == nullptr ? nullptr : RsGear_HoldsSword(player) ? RsGear_SwordOnB() : RsGear_HeldBy(player);
         const Wield* w = gear != nullptr ? WieldOf(gear->token) : nullptr;
         const ArrowModel* arrow = w != nullptr ? ArrowOf(*w) : nullptr;
         const auto shape = [&](int name) { return w != nullptr ? ShapeOf(*w, name) : 0.0f; };
         const auto roll = [&](int name) { return w != nullptr ? RollOf(*w, name) : 0.0f; };
-        Addf(lines, "op=status result=ok held=%s loaded=%d fists=%d first_person=%d strings=%d arrows=%d "
+        Addf(lines, "op=status result=ok held=%s loaded=%d fists=%d first_person=%d swords=%d backs=%d portraits=%d strings=%d arrows=%d "
              "shoots=%s arrow_models=%d "
              "arrow_at=%.0f,%.0f,%.0f arrow_moved=%.0f arrow_up=%.0f arrow_met=%.2f,%.2f,%.2f roll=%.0f,%.0f,%.0f,%.0f roll_now=%.0f stretch=%.0f bend=%.0f slim=%.0f lean=%.0f left=%.0f",
              gear != nullptr ? gear->token : "none", w != nullptr, sDrawn.fists,
-             sDrawn.firstPerson, sDrawn.strings, sDrawn.arrows, arrow != nullptr ? arrow->token.c_str() : "vanilla",
+             sDrawn.firstPerson, sDrawn.swords, sDrawn.backs, sDrawn.portraits, sDrawn.strings, sDrawn.arrows, arrow != nullptr ? arrow->token.c_str() : "vanilla",
              sDrawn.arrowModels, sDrawn.arrowAt.x, sDrawn.arrowAt.y, sDrawn.arrowAt.z,
              sDrawn.arrowMoved, sDrawn.arrowUp, sDrawn.arrowMet.x, sDrawn.arrowMet.y, sDrawn.arrowMet.z, roll(kCarried), roll(kAimed), roll(kDrawn), roll(kString), sRoll,
              shape(kStretch), shape(kBend), shape(kSlim), shape(kLean), shape(kLeft));

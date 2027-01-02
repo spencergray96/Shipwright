@@ -26,10 +26,10 @@ using ConsoleSink::Addf;
 namespace {
 
 const char* const kButtons[] = { "b", "cleft", "cdown", "cright", "dup", "ddown", "dleft", "dright" };
-constexpr int32_t kEquipTo = 4; // `equip` takes the C buttons; the D-pad is the Gear page's, with SoH's DpadEquips
+constexpr int32_t kEquipTo = 4; // `equip` takes B for a sword and the C buttons for the rest; the D-pad is the Gear page's, with SoH's DpadEquips
 
 const char* ButtonOf(int32_t item) {
-    for (int32_t b = 1; b < (int32_t)std::size(kButtons); b++) {
+    for (int32_t b = 0; b < (int32_t)std::size(kButtons); b++) {
         if (gSaveContext.equips.buttonItems[b] == item) {
             return kButtons[b];
         }
@@ -43,10 +43,11 @@ int32_t List(std::vector<std::string>& lines) {
     for (int32_t i = 0; i < RsGear_Count(); i++) {
         const RsGearDef* def = RsGear_At(i);
         Addf(lines, "item token=%s id=%d owned=%d button=%s held=%d name=\"%s\"", def->token, def->item, RsGear_Owned(def->item),
-             ButtonOf(def->item), def == held || (def->behaviour == RS_GEAR_BOOMERANG && player != nullptr && RsGear_HoldsBoomerang(player)),
+             ButtonOf(def->item), def == held || (def->behaviour == RS_GEAR_BOOMERANG && player != nullptr && RsGear_HoldsBoomerang(player)) ||
+                 (player != nullptr && def == RsGear_SwordOnB() && RsGear_HoldsSword(player)),
              RsTextFile_Name(std::string("gear.") + def->token + ".name", def->name).c_str());
     }
-    Addf(lines, "op=list result=ok items=%d arrows=%d capacity=%d tier=%d arrow=%s vanilla_arrows=%d", RsGear_Count(),
+    Addf(lines, "op=list result=ok items=%d b=%d arrows=%d capacity=%d tier=%d arrow=%s vanilla_arrows=%d", RsGear_Count(), gSaveContext.equips.buttonItems[0],
          RsArrows_Count(), RsArrows_Capacity(), RsArrows_Tier()->tier, RsArrows_Tier()->token, AMMO(ITEM_BOW));
     return 0;
 }
@@ -236,6 +237,12 @@ int32_t RsGearConsole_Run(const std::vector<std::string>& args, std::vector<std:
     if (def == nullptr) {
         return Refuse(lines, sub, "unknown_gear");
     }
+    // A sword put by while a horse or a game has B comes off once B is his again: what would go in its place there is the
+    // button's status, and none reads as a Deku Stick.
+    if ((sub == "take" || sub == "unequip") && RsGear_SwordOnB() == def &&
+        gSaveContext.equips.buttonItems[0] != def->item) {
+        return Refuse(lines, sub, "b_in_use");
+    }
     if (sub == "give") {
         RsGear_Give(def->item);
     } else if (sub == "take") {
@@ -246,13 +253,16 @@ int32_t RsGearConsole_Run(const std::vector<std::string>& args, std::vector<std:
         if (gPlayState == nullptr) {
             return Refuse(lines, sub, "no_play");
         }
-        const std::string where = args.size() == 3 ? args[2] : "cleft";
-        const auto button = std::find(std::begin(kButtons) + 1, std::begin(kButtons) + kEquipTo, where);
-        if (button == std::begin(kButtons) + kEquipTo) {
+        const bool sword = RsGear_IsSword(def->item) != 0;
+        const std::string where = args.size() == 3 ? args[2] : sword ? "b" : "cleft";
+        const auto button = std::find(std::begin(kButtons), std::begin(kButtons) + kEquipTo, where);
+        if (button == std::begin(kButtons) + kEquipTo || (button == std::begin(kButtons)) != sword) {
             return Refuse(lines, sub, "bad_button");
         }
         RsGear_Give(def->item);
-        RsGear_Equip(def->item, (int32_t)(button - std::begin(kButtons)));
+        if (!RsGear_Equip(def->item, (int32_t)(button - std::begin(kButtons)))) {
+            return Refuse(lines, sub, "b_in_use");
+        }
     }
     Addf(lines, "op=%s result=ok item=%s owned=%d button=%s", sub.c_str(), def->token, RsGear_Owned(def->item),
          ButtonOf(def->item));
@@ -264,17 +274,17 @@ namespace {
 const ConsoleSink::Command gearCommand(
     "gear", RsGearConsole_Run,
     "RuneScape weapons that are items of their own, at both ages (sturdy-bassoon#340): list | give <token> | take <token> | "
-    "equip <token> [cleft|cdown|cright] | unequip <token> | arrows [<count>|capacity <n>|tier <n>|drop <count>|roll <drop> <times>] | "
+    "equip <token> [b|cleft|cdown|cright] | unequip <token> | arrows [<count>|capacity <n>|tier <n>|drop <count>|roll <drop> <times>] | "
     "icon [reload [token]|watch on|off]. Try equip magic_shortbow. arrows are the gear bows' own (#366). "
     "icon shows an item icon's new look without a restart (#366).",
     { { "list|give|take|equip|unequip|arrows|icon", Ship::ArgumentType::TEXT },
       { "token|count|capacity|tier|drop|roll|reload|watch", Ship::ArgumentType::TEXT, true },
-      { "cleft|cdown|cright|number|small|medium|large|on|off|token", Ship::ArgumentType::TEXT, true },
+      { "b|cleft|cdown|cright|number|small|medium|large|on|off|token", Ship::ArgumentType::TEXT, true },
       { "times", Ship::ArgumentType::TEXT, true } });
 
 const ConsoleSink::Hints gearHints("gear", R"(
 list                every piece: is it his, which button, is it in his hand
-equip               onto a C button at the age he is now, given first if need be
+equip               onto a button at the age he is now, given first if need be
   magic_shortbow    the RS magic shortbow, a bow at both ages
     cleft           C-left, the default
     cdown           C-down
@@ -283,15 +293,20 @@ equip               onto a C button at the age he is now, given first if need be
     cleft           C-left, the default
     cdown           C-down
     cright          C-right
+  dragon_scimitar   the RS dragon scimitar, a sword at both ages
+    b               B, the default and a sword's only button
 unequip             off every button, still his
   magic_shortbow    the RS magic shortbow
   gear_boomerang    the mod's boomerang
+  dragon_scimitar   the RS dragon scimitar; his own sword is back on B
 give                his to keep
   magic_shortbow    the RS magic shortbow, which shoots gear arrows
   gear_boomerang    the mod's boomerang
-take                no longer his
+  dragon_scimitar   the RS dragon scimitar
+take                no longer his, until the save is next loaded
   magic_shortbow    the RS magic shortbow
   gear_boomerang    the mod's boomerang
+  dragon_scimitar   the RS dragon scimitar; his own sword is back on B
 arrows              what the gear bows shoot: how many, what kind
   <count>           have this many
   capacity <n>      carry up to this many, 1 to 99

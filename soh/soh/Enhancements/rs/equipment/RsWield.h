@@ -11,8 +11,13 @@
 // swaps the whole "hand holding a bow" list for a two-part one (the fist, then the item under its fit). No vanilla
 // table is touched, no hand is redrawn, and the vanilla bow and slingshot are drawn as ever.
 //
+// A SWORD (#367) is drawn the same way in the left fist, and by the same hook on his back. Vanilla has one list there for
+// scabbard, sword and shield; with a gear sword on B his back shows the shield alone, cut out of vanilla's own list, and the
+// sword itself while it is put away. The scroll's Link has it too. Young Link's Deku Shield is vanilla's own list for a child
+// with no sword.
+//
 // The item is mods/rs-props-rs_wield_<token>.o2r, packaged by the build from soh/soh/custom/rs_equipment/. Its `.fit`
-// file holds a matrix for each age, a bow's string, and how its arrow lies and which it is; sturdy-bassoon's tools/props/scripts/equip_fit.py
+// file holds a matrix for each age, a sword's on his back, a bow's string, and how its arrow lies and which it is; sturdy-bassoon's tools/props/scripts/equip_fit.py
 // composes them from the list's `equip` block and says what they mean. A new fit needs a repackage and a
 // restart, not a compile.
 //
@@ -23,12 +28,14 @@
 // vanilla's.
 
 // The `wield` console command, and `agenttest wield` (each line an `rs_wield <line>` marker). `args[0]`:
-//   status        op=status result=ok held=<token|none> loaded=<0|1> fists=<n> first_person=<n> strings=<n>
+//   status        op=status result=ok held=<token|none> loaded=<0|1> fists=<n> first_person=<n> swords=<n>
+//                 backs=<n> portraits=<n> strings=<n>
 //                 arrows=<n> shoots=<token|vanilla> arrow_models=<n> arrow_at=<x>,<y>,<z> arrow_moved=<n> arrow_up=<n> arrow_met=<x>,<y>,<z> roll=<carried>,<aimed>,<drawn>,<string> roll_now=<degrees>
 //                 stretch=<percent> bend=<degrees> slim=<percent> lean=<degrees> left=<units>
 //                 `loaded` is whether the archive gave a list and a fit. The counts are draws since the game
 //                 started: the hand with the item, how many of those were in first person, the bowstring, and the
-//                 nocked arrows slid clear of the wood. `shoots` is the arrow this bow draws, vanilla when its archive is
+//                 nocked arrows slid clear of the wood. `swords` is the left fist with a gear sword, `backs` that sword put
+//                 away, `portraits` either on the scroll's Link. `shoots` is the arrow this bow draws, vanilla when its archive is
 //                 missing, and `arrow_models` how often one was drawn, held, flying or stuck. They are how a run with nobody watching tells that it drew.
 //                 `arrow_at` is where the last nocked arrow passed the wood, in the hand limb's units, before it was
 //                 moved `arrow_moved` aside and `arrow_up` up the grip: what a list's `arrow` is set from. `arrow_met` is

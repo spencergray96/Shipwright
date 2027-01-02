@@ -18,6 +18,7 @@
 #include <libultraship/bridge/consolevariablebridge.h>
 
 #include "RsMenu.h"
+#include "soh/Enhancements/rs/equipment/RsGear.h"
 #include "soh/cvar_prefixes.h"
 #include "soh/frame_interpolation.h"
 
@@ -59,8 +60,11 @@ static void LoadPauseLink(PlayState* play) {
 
 // KaleidoScope_DrawPlayerWork, verbatim but for the buffer and the restore: the three poses (child;
 // adult without the Master Sword; adult with it), the framebuffer switch on WORK_DISP, and
-// Player_DrawPause with the save's current sword, tunic, shield and boots.
+// Player_DrawPause with the save's current sword, tunic, shield and boots. With a gear sword on B he stands as with the
+// Master Sword, and RsWield.cpp puts the gear in his hand.
 static void DrawPauseLinkWork(PlayState* play) {
+    const int32_t sword =
+        RsGear_SwordOnB() != nullptr ? EQUIP_VALUE_SWORD_MASTER : CUR_EQUIP_VALUE(EQUIP_TYPE_SWORD);
     Vec3f pos;
     Vec3s rot;
     f32 scale;
@@ -70,7 +74,7 @@ static void DrawPauseLinkWork(PlayState* play) {
         pos.y = -130.0f;
         pos.z = -150.0f;
         scale = 0.046f;
-    } else if (CUR_EQUIP_VALUE(EQUIP_TYPE_SWORD) != EQUIP_VALUE_SWORD_MASTER &&
+    } else if (sword != EQUIP_VALUE_SWORD_MASTER &&
                !CVarGetInteger(CVAR_GENERAL("PauseMenuAnimatedLinkTriforce"), 0)) {
         pos.x = 25.0f;
         pos.y = -228.0f;
@@ -95,7 +99,7 @@ static void DrawPauseLinkWork(PlayState* play) {
     Matrix_Push();
     gsSPSetFB(WORK_DISP++, gPauseLinkFrameBuffer);
     Player_DrawPause(play, sBuffer, &sSkelAnime, &pos, &rot, scale,
-                     SWORD_EQUIP_TO_PLAYER(CUR_EQUIP_VALUE(EQUIP_TYPE_SWORD)),
+                     SWORD_EQUIP_TO_PLAYER(sword),
                      TUNIC_EQUIP_TO_PLAYER(CUR_EQUIP_VALUE(EQUIP_TYPE_TUNIC)),
                      SHIELD_EQUIP_TO_PLAYER(CUR_EQUIP_VALUE(EQUIP_TYPE_SHIELD)),
                      BOOTS_EQUIP_TO_PLAYER(CUR_EQUIP_VALUE(EQUIP_TYPE_BOOTS)));

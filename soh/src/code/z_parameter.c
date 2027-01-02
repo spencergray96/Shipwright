@@ -1598,6 +1598,8 @@ void Inventory_SwapAgeEquipment(void) {
         for (i = 0; i < ARRAY_COUNT(gSaveContext.equips.buttonItems); i++) {
             if (i != 0) {
                 gSaveContext.childEquips.buttonItems[i] = gSaveContext.equips.buttonItems[i];
+            } else if (RsGear_IsSword(gSaveContext.equips.buttonItems[i])) {
+                gSaveContext.childEquips.buttonItems[i] = gSaveContext.equips.buttonItems[i];
             } else {
                 gSaveContext.childEquips.buttonItems[i] = ITEM_SWORD_KOKIRI;
             }
@@ -1972,7 +1974,11 @@ u8 Item_Give(PlayState* play, u8 item) {
             }
 
         } else if (item == ITEM_SWORD_MASTER) {
-            gSaveContext.equips.buttonItems[0] = ITEM_SWORD_MASTER;
+            // SOH [Fork] sturdy-bassoon#367: a gear sword stays on B. Young Link is given the Master Sword each time he
+            // draws it from the pedestal, and Inventory_SwapAgeEquipment then keeps what is on B for him.
+            if (!RsGear_IsSword(gSaveContext.equips.buttonItems[0])) {
+                gSaveContext.equips.buttonItems[0] = ITEM_SWORD_MASTER;
+            }
             gSaveContext.equips.equipment &= (u16) ~(0xF << (EQUIP_TYPE_SWORD * 4));
             gSaveContext.equips.equipment |= EQUIP_VALUE_SWORD_MASTER << (EQUIP_TYPE_SWORD * 4);
             if (play != NULL) {
@@ -5976,7 +5982,8 @@ void Interface_Draw(PlayState* play) {
             if ((gSaveContext.equips.buttonItems[0] != ITEM_SWORD_KOKIRI) &&
                 (gSaveContext.equips.buttonItems[0] != ITEM_SWORD_MASTER) &&
                 (gSaveContext.equips.buttonItems[0] != ITEM_SWORD_BGS) &&
-                (gSaveContext.equips.buttonItems[0] != ITEM_SWORD_KNIFE)) {
+                (gSaveContext.equips.buttonItems[0] != ITEM_SWORD_KNIFE) &&
+                !RsGear_IsSword(gSaveContext.equips.buttonItems[0])) {
                 if (gSaveContext.buttonStatus[0] != BTN_ENABLED) {
                     gSaveContext.equips.buttonItems[0] = gSaveContext.buttonStatus[0];
                     GameInteractor_Should(VB_TEMP_B_RESTORE_SWORDLESS, true);

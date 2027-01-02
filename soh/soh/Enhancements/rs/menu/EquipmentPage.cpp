@@ -29,6 +29,7 @@
 #include "soh/Enhancements/enhancementTypes.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
+#include "soh/Enhancements/rs/equipment/RsGear.h"
 
 extern "C" {
 #include <z64.h>
@@ -319,7 +320,8 @@ static void EquipmentPageDraw(struct PlayState* play, int32_t pageIndex, void* u
     // The equipped outlines: around the current sword, shield, tunic and boots, 2 outside the icon.
     for (int32_t row = 0; row < kRows; row++) {
         const int32_t value = CUR_EQUIP_VALUE(row);
-        if (value == 0) {
+        // A gear sword on B (sturdy-bassoon#367) has no cell yet, and the vanilla sword it stands in for is not on him.
+        if (value == 0 || (row == EQUIP_TYPE_SWORD && RsGear_SwordOnB() != nullptr)) {
             continue;
         }
         const int32_t point = row * kCols + value;
@@ -391,7 +393,9 @@ static void EquipWithA(PlayState* play, int32_t point, int32_t cursorItem) {
     const int32_t x = point % kCols;
     const int32_t y = point / kCols;
     bool swordButtonOnly = false;
-    if (CVarGetInteger(CVAR_ENHANCEMENT("EquipmentCanBeRemoved"), 0)) {
+    // With a gear sword on B no vanilla one is on him to take off: A puts on the one he picks.
+    const bool gearSword = y == 0 && RsGear_SwordOnB() != nullptr;
+    if (!gearSword && CVarGetInteger(CVAR_ENHANCEMENT("EquipmentCanBeRemoved"), 0)) {
         const int32_t toggle = CVarGetInteger(CVAR_ENHANCEMENT("SwordToggle"), SWORD_TOGGLE_NONE);
         if (toggle == SWORD_TOGGLE_BOTH_AGES || (toggle == SWORD_TOGGLE_CHILD && LINK_IS_CHILD)) {
             if (y == 0 && x == CUR_EQUIP_VALUE(EQUIP_TYPE_SWORD)) {

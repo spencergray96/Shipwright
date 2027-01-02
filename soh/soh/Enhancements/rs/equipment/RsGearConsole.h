@@ -8,15 +8,18 @@
 // The `gear` console command, and `agenttest gear` (each line a `rs_gear <line>` marker): RsGear.h's items, which the
 // Gear page equips in play (sturdy-bassoon#340). `args[0]`:
 //   list | (none)            a line each: `item token=magic_shortbow id=158 owned=1 button=cleft held=0
-//                            name="Magic Shortbow"`, then `op=list result=ok items=<n> arrows=<n> capacity=<n> tier=<n>
+//                            name="Magic Shortbow"`, then `op=list result=ok items=<n> b=<item> arrows=<n> capacity=<n> tier=<n>
 //                            arrow=<token> vanilla_arrows=<n>`: the gear bows' own arrows (RsArrows.h), then the vanilla
-//                            bow's count. `button` is this age's (dup, ddown, dleft and dright too), or none
+//                            bow's count. `b` is the item number on B, gear or not. `button` is this age's (b, dup, ddown, dleft and dright too), or none
 //   give <token>             his to keep
-//   take <token>             no longer his, and off every button at both ages
-//   equip <token> [cleft|cdown|cright]
-//                            on that C button (C-left by default) of the age he is now, given first if it is not his.
-//                            What was there comes off; the Items page puts it back
-//   unequip <token>          off every button at both ages, still his
+//   take <token>             no longer his, and off every button at both ages. The next load gives it back while RsGear.cpp's
+//                            kOnEverySave names it
+//   equip <token> [b|cleft|cdown|cright]
+//                            on that button of the age he is now, given first if it is not his: a sword on b and nowhere
+//                            else, the rest on a C button (C-left by default), or `error=bad_button`. What was there comes
+//                            off; the Items page puts it back, or for b the Equipment page. `error=b_in_use` while a horse
+//                            or a game has lent B to something else, for take and unequip too
+//   unequip <token>          off every button at both ages, still his. Off b, the vanilla sword he had chosen is back
 //   arrows                   the gear bows' arrows: `op=arrows result=ok count=<n> capacity=<n> tier=<n> arrow=<token>
 //                            rs_item=<id> icons=<0-5> pickups=<n,n,..|none> last_at=<x,y,z|none> vanilla_pickups=<n> name="<name>"`. `icons` is how
 //                            many of the tier's five are packed, `pickups` what each gear arrow drop in the scene gives, `last_at` where the last one is, and
@@ -43,7 +46,7 @@
 //                            `rs_gear event=icon_reload token=<token> variant=<v> result=ok`. Off at every start
 // Taking gear arrows, by hand or not, leaves the marker
 // `rs_gear event=arrows_gain count=<n> added=<n> total=<n> capacity=<n> arrow=<token>`.
-// rc=1 with `error=unknown_gear`, `error=bad_button`, `error=no_play` (equip, with no save loaded) or `error=usage`.
+// rc=1 with `error=unknown_gear`, `error=bad_button`, `error=b_in_use`, `error=no_play` (equip, with no save loaded) or `error=usage`.
 int32_t RsGearConsole_Run(const std::vector<std::string>& args, std::vector<std::string>& lines);
 
 #endif // SOH_RS_GEAR_CONSOLE_H

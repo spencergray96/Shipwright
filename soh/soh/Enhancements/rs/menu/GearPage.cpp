@@ -1,6 +1,7 @@
 /*
  * GearPage.cpp - RuneScape gear on the scroll (sturdy-bassoon#340): the Items page's grid, with a slot for each row of
- * RsGear.cpp's list, in its order. A slot is empty until the piece is his. A C button puts it on that button, as an item
+ * RsGear.cpp's list, in its order, but for swords: those go on B, and where they are picked is not settled
+ * (sturdy-bassoon#367). A slot is empty until the piece is his. A C button puts it on that button, as an item
  * goes on one from the Items page, flying icon and all; gear has no age, so nothing here is ever grey.
  *
  * Draws through the menu's helpers only (RsMenu.h's page seam) - no OPEN_DISPS, no Gfx macro here.
@@ -29,9 +30,20 @@ extern PlayState* gPlayState;
 
 static_assert(ITEM_GEAR_LAST - ITEM_GEAR_FIRST < RsSlotGrid_kSlots, "more gear than the page has slots");
 
+// The gear this slot is for, or NULL.
+static const RsGearDef* GearFor(int32_t slot) {
+    for (int32_t i = 0; i < RsGear_Count(); i++) {
+        const RsGearDef* def = RsGear_At(i);
+        if (!RsGear_IsSword(def->item) && slot-- == 0) {
+            return def;
+        }
+    }
+    return nullptr;
+}
+
 // The gear he has in this slot, or NULL.
 static const RsGearDef* GearIn(int32_t slot) {
-    const RsGearDef* def = RsGear_At(slot);
+    const RsGearDef* def = GearFor(slot);
     return def != nullptr && RsGear_Owned(def->item) ? def : nullptr;
 }
 
@@ -158,7 +170,7 @@ void RsMenuGearPage_Describe(RsMenuPortInfo* info) {
     info->pageIndex = sPageIndex;
     RsSlotGrid_Describe(sGrid, info);
     for (RsMenuSlotInfo& s : info->slots) {
-        const RsGearDef* def = RsGear_At(s.slot);
+        const RsGearDef* def = GearFor(s.slot);
         if (def != nullptr) {
             s.item = def->item;
             s.itemName = RsVanilla_ItemToken(s.item);

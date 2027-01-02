@@ -19,6 +19,7 @@ extern "C" {
 #include "macros.h"
 #include "functions.h"
 #include "variables.h"
+extern PlayState* gPlayState;
 }
 
 namespace {
@@ -27,13 +28,16 @@ namespace {
 const RsGearDef kGear[] = {
     { ITEM_GEAR_FIRST + 0, "magic_shortbow", "Magic Shortbow", RS_GEAR_BOW },
     { ITEM_GEAR_FIRST + 1, "gear_boomerang", "RS Boomerang", RS_GEAR_BOOMERANG }, // vanilla's model until it has its own
+    { ITEM_GEAR_FIRST + 2, "dragon_scimitar", "Dragon Scimitar", RS_GEAR_SWORD },
 };
 constexpr int32_t kCount = ARRAY_COUNT(kGear);
 static_assert(ITEM_GEAR_FIRST + kCount - 1 <= ITEM_GEAR_LAST, "widen ITEM_GEAR_LAST, gItemIcons and its extern");
 
-// A STAND-IN until sturdy-bassoon#366 settles how Link gets the Magic Shortbow (a chest, a shop, a quest): every save
-// has it from when it is loaded, on no button. To end it, delete this and its line in the OnLoadGame hook.
-constexpr int32_t kOnEverySave = ITEM_GEAR_FIRST + 0;
+// A STAND-IN until the owner settles how Link gets each of these (a chest, a shop, a quest; sturdy-bassoon#366, #367): every
+// save has them from when it is loaded, on no button. To end it for one, take it out of here.
+constexpr int32_t kOnEverySave[] = { ITEM_GEAR_FIRST + 0, ITEM_GEAR_FIRST + 1, ITEM_GEAR_FIRST + 2 };
+
+constexpr f32 kChildReach = 3000.0f; // the Kokiri Sword's, in sMeleeWeaponLengths
 
 bool sOwned[kCount] = {};
 
@@ -55,6 +59,42 @@ int32_t IndexOf(int32_t item) {
 
 ItemEquips* const kEquips[] = { &gSaveContext.equips, &gSaveContext.childEquips, &gSaveContext.adultEquips };
 
+// The vanilla sword an age's equipment value says he chose, as B names it.
+u8 ChosenSword(const ItemEquips& equips) {
+    switch ((equips.equipment & gEquipMasks[EQUIP_TYPE_SWORD]) >> gEquipShifts[EQUIP_TYPE_SWORD]) {
+        case EQUIP_VALUE_SWORD_KOKIRI:
+            return ITEM_SWORD_KOKIRI;
+        case EQUIP_VALUE_SWORD_MASTER:
+            return ITEM_SWORD_MASTER;
+        case EQUIP_VALUE_SWORD_BIGGORON:
+            return gSaveContext.bgsFlag == 0 &&
+                           CHECK_OWNED_EQUIP_ALT(EQUIP_TYPE_SWORD, EQUIP_INV_SWORD_BROKENGIANTKNIFE)
+                       ? ITEM_SWORD_KNIFE
+                       : ITEM_SWORD_BGS;
+        default:
+            return ITEM_NONE;
+    }
+}
+
+// B after its gear sword came off.
+void SwordBack(ItemEquips& equips) {
+    if (&equips == &gSaveContext.childEquips) {
+        // What vanilla always keeps here. His equipment value says the Master Sword, which he had just drawn from the
+        // pedestal when it was stored.
+        equips.buttonItems[0] = ITEM_SWORD_KOKIRI;
+        return;
+    }
+    equips.buttonItems[0] = ChosenSword(equips);
+    if (equips.buttonItems[0] == ITEM_NONE && &equips == &gSaveContext.equips) {
+        gSaveContext.infTable[29] = 1; // swordless, or the HUD fills the empty B again
+    }
+}
+
+// Whether B's item is one a horse or a game puts there for a while.
+bool IsLent(int32_t on) {
+    return on == ITEM_BOW || on == ITEM_SLINGSHOT || on == ITEM_BOMBCHU || on == ITEM_FISHING_POLE;
+}
+
 // Takes gear off the buttons, at both ages: `item`, or with -1 whatever is no longer his or no longer exists.
 void ClearButtons(int32_t item) {
     for (ItemEquips* equips : kEquips) {
@@ -62,19 +102,26 @@ void ClearButtons(int32_t item) {
             const int32_t on = equips->buttonItems[b];
             const bool gear = on >= ITEM_GEAR_FIRST && on <= ITEM_GEAR_LAST;
             if (gear && (item < 0 ? RsGear_Owned(on) == 0 : on == item)) {
-                equips->buttonItems[b] = ITEM_NONE;
-                if (b > 0) {
-                    equips->cButtonSlots[b - 1] = SLOT_NONE;
+                if (b == 0) {
+                    SwordBack(*equips);
+                    continue;
                 }
+                equips->buttonItems[b] = ITEM_NONE;
+                equips->cButtonSlots[b - 1] = SLOT_NONE;
             }
         }
+    }
+    // The sword put by while B is lent to something else.
+    const int32_t lent = gSaveContext.buttonStatus[0];
+    if (RsGear_IsSword(lent) && (item < 0 ? RsGear_Owned(lent) == 0 : lent == item)) {
+        gSaveContext.buttonStatus[0] = ChosenSword(gSaveContext.equips);
     }
 }
 
 // --- the save section -------------------------------------------------------------------------------------------
 //
 // One flag a piece of gear, keyed by TOKEN, and since version 2 the gear bows' arrows (RsArrows.h):
-//   "rsGear": { "magic_shortbow": true, "gear_boomerang": false, "arrows": 30, "arrowCapacity": 30, "arrowTier": 0 }
+//   "rsGear": { "magic_shortbow": true, "gear_boomerang": true, "dragon_scimitar": true, "arrows": 30, "arrowCapacity": 30, "arrowTier": 0 }
 // A new row is a new key and reads false from an older file. A version 1 file, whose gear bow shot the vanilla bow's
 // arrows, loads with a full count of its own; the vanilla count and quiver stay as they were. What is on a button is the item number in vanilla's own `equips`, which is why the
 // list's numbers never change; a number no row has any more is cleared once the file is loaded.
@@ -117,8 +164,8 @@ void RegisterGear() {
     SaveManager::Instance->AddLoadFunction("rsGear", 1, LoadGearV1);
     SaveManager::Instance->AddLoadFunction("rsGear", 2, LoadGearV2);
     GameInteractor::Instance->RegisterGameHook<GameInteractor::OnLoadGame>([](int32_t) {
-        if (!RsGear_Owned(kOnEverySave)) {
-            RsGear_Give(kOnEverySave);
+        for (const int32_t item : kOnEverySave) {
+            RsGear_Give(item);
         }
         ClearButtons(-1);
     });
@@ -183,10 +230,18 @@ extern "C" void RsGear_Take(int32_t item) {
 }
 
 extern "C" int32_t RsGear_Equip(int32_t item, int32_t button) {
-    if (!RsGear_Owned(item) || button < 1 || button > 3) {
+    if (!RsGear_Owned(item) || button < 0 || button > 3 || (button == 0) != (RsGear_IsSword(item) != 0)) {
         return 0;
     }
     ItemEquips& equips = gSaveContext.equips;
+    if (button == 0) {
+        if (IsLent(equips.buttonItems[0])) {
+            return 0;
+        }
+        equips.buttonItems[0] = (u8)item;
+        gSaveContext.infTable[29] = 0; // not swordless
+        return 1;
+    }
     for (int32_t b = 1; b < (int32_t)ARRAY_COUNT(equips.buttonItems); b++) {
         if (equips.buttonItems[b] == item) {
             equips.buttonItems[b] = ITEM_NONE;
@@ -202,8 +257,44 @@ extern "C" int32_t RsGear_ItemAction(int32_t item) {
     if (def == nullptr) {
         return PLAYER_IA_NONE;
     }
-    // A boomerang shares vanilla's action: aiming, the throw, the catch and the camera all ask for it by name.
-    return def->behaviour == RS_GEAR_BOW ? PLAYER_IA_GEAR_BOW : PLAYER_IA_BOOMERANG;
+    // A boomerang and a sword share vanilla's action: aiming, the throw, the catch and the camera all ask for the one by
+    // name, and for the other the swings, its damage and the last blow on Ganon.
+    switch (def->behaviour) {
+        case RS_GEAR_BOW:
+            return PLAYER_IA_GEAR_BOW;
+        case RS_GEAR_SWORD:
+            return PLAYER_IA_SWORD_MASTER;
+        default:
+            return PLAYER_IA_BOOMERANG;
+    }
+}
+
+extern "C" int32_t RsGear_IsSword(int32_t item) {
+    const RsGearDef* def = RsGear_Def(item);
+    return def != nullptr && def->behaviour == RS_GEAR_SWORD;
+}
+
+extern "C" const RsGearDef* RsGear_SwordOnB(void) {
+    const int32_t on = gSaveContext.equips.buttonItems[0];
+    if (RsGear_IsSword(on)) {
+        return RsGear_Def(on);
+    }
+    // B lent on horseback or in a game: its sword waits in the button's status, which is 0 or 255 otherwise. It can stay
+    // there afterwards, so an empty B counts only while he is not swordless: with no bow, a horse empties it.
+    const bool lent = IsLent(on) || (on == ITEM_NONE && gSaveContext.infTable[29] == 0);
+    return lent && RsGear_IsSword(gSaveContext.buttonStatus[0]) ? RsGear_Def(gSaveContext.buttonStatus[0]) : nullptr;
+}
+
+extern "C" int32_t RsGear_HoldsSword(Player* player) {
+    // By B alone: the action is the Master Sword's own, and a cutscene that has young Link draw his sword gives him the
+    // Kokiri Sword's. Dark Link is a Player too, and holds the Master Sword.
+    return gPlayState != nullptr && player == GET_PLAYER(gPlayState) &&
+           (player->heldItemAction == PLAYER_IA_SWORD_MASTER || player->heldItemAction == PLAYER_IA_SWORD_KOKIRI) &&
+           RsGear_SwordOnB() != nullptr;
+}
+
+extern "C" f32 RsGear_SwordReach(Player* player, f32 vanilla) {
+    return LINK_IS_CHILD && RsGear_HoldsSword(player) ? kChildReach : vanilla;
 }
 
 extern "C" int32_t RsGear_IsBow(int32_t item) {

@@ -700,7 +700,7 @@
  *                     |walls image|lines|wallwidth|diagwidth|diagstrength <n>|default|walledge crisp|soft (#364)
  *                                          the round HUD minimap in RS scenes (sturdy-bassoon#306): one
  *                                          `rs_minimap op=...` marker a line, as RsMinimapConsole.h lists
- *   agenttest gear [list]|give <token>|take <token>|equip <token> [cleft|cdown|cright]|unequip <token>
+ *   agenttest gear [list]|give <token>|take <token>|equip <token> [b|cleft|cdown|cright]|unequip <token>
  *             |arrows [<count>|capacity <n>|tier <n>|drop <count>|roll <drop> <times>]
  *             |icon [reload [token]|watch on|off]
  *                                          RS weapons that are items of their own (sturdy-bassoon#340): one
@@ -4177,7 +4177,7 @@ int32_t AgentTestCommand(std::shared_ptr<Ship::Console> console, const std::vect
               "npc list|dump <id>|resolve <id>|actors|badcheck | "
               "region get|set <uk|us>|toggle|expand <text...>|overlay [on|off] | "
               "rstext status|list [prefix]|get <key>|reload | "
-              "gear [list]|give <token>|take <token>|equip <token> [cleft|cdown|cright]|unequip <token>|arrows [<count>|capacity <n>|tier <n>|drop <count>|roll <drop> <times>]|"
+              "gear [list]|give <token>|take <token>|equip <token> [b|cleft|cdown|cright]|unequip <token>|arrows [<count>|capacity <n>|tier <n>|drop <count>|roll <drop> <times>]|"
               "icon [reload [token]|watch on|off] | "
               "wield [status]|roll carried|aimed|drawn|string <degrees>|roll list|stretch <percent>|bend <degrees>|slim <percent>|lean <degrees>|left <units>|arrow <units> | "
               "worldctx get|set <unset|solo|0xNN>|pick <map>|scenes <map> | "
@@ -4425,7 +4425,7 @@ void RegisterAgentTest() {
               "npc list|dump <id>|resolve <id>|actors|badcheck | "
               "region get|set <uk|us>|toggle|expand <text...>|overlay [on|off] | "
               "rstext status|list [prefix]|get <key>|reload | "
-              "gear [list]|give <token>|take <token>|equip <token> [cleft|cdown|cright]|unequip <token>|arrows [<count>|capacity <n>|tier <n>|drop <count>|roll <drop> <times>]|"
+              "gear [list]|give <token>|take <token>|equip <token> [b|cleft|cdown|cright]|unequip <token>|arrows [<count>|capacity <n>|tier <n>|drop <count>|roll <drop> <times>]|"
               "icon [reload [token]|watch on|off] | "
               "wield [status]|roll carried|aimed|drawn|string <degrees>|roll list|stretch <percent>|bend <degrees>|slim <percent>|lean <degrees>|left <units>|arrow <units> | "
               "worldctx get|set <unset|solo|0xNN>|pick <map>|scenes <map> | "

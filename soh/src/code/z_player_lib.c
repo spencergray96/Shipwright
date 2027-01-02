@@ -1837,7 +1837,8 @@ void Player_PostLimbDrawGameplay(PlayState* play, s32 limbIndex, Gfx** dList, Ve
             if (Player_HoldsBrokenKnife(this)) {
                 D_80126080.x = 1500.0f;
             } else {
-                D_80126080.x = sMeleeWeaponLengths[Player_GetMeleeWeaponHeld(this)];
+                // SOH [Fork] sturdy-bassoon#367: a gear sword swings as the Master Sword, and young Link's is shorter.
+                D_80126080.x = RsGear_SwordReach(this, sMeleeWeaponLengths[Player_GetMeleeWeaponHeld(this)]);
                 EffectBlureShip_ChangeType(Effect_GetByIndex(this->meleeWeaponEffectIndex),
                                            sSwordTypes[Player_GetMeleeWeaponHeld(this)]);
             }
@@ -2268,7 +2269,8 @@ void Player_DrawPause(PlayState* play, u8* segment, SkelAnime* skelAnime, Vec3f*
         uintptr_t anim = 0; // Initialise anim
 
         s16 EquipedStance;
-        if (CUR_EQUIP_VALUE(EQUIP_TYPE_SWORD) >= EQUIP_VALUE_SWORD_BIGGORON) {
+        // SOH [Fork] sturdy-bassoon#367: a gear sword is one-handed, whatever vanilla sword it stands in for.
+        if (CUR_EQUIP_VALUE(EQUIP_TYPE_SWORD) >= EQUIP_VALUE_SWORD_BIGGORON && RsGear_SwordOnB() == NULL) {
             EquipedStance = 1;
         } else if (CUR_EQUIP_VALUE(EQUIP_TYPE_SHIELD) == EQUIP_VALUE_SWORD_NONE) {
             EquipedStance = 2;

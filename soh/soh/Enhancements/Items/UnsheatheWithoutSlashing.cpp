@@ -1,4 +1,5 @@
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
+#include "soh/Enhancements/rs/equipment/RsGear.h"
 #include "soh/ShipInit.hpp"
 #include "soh/cvar_prefixes.h"
 
@@ -13,7 +14,8 @@ void RegisterUnsheatheWithoutSlashing() {
     COND_VB_SHOULD(VB_USE_HELD_ITEM_AFTER_CHANGE, CVAR_UNSHEATHE_VALUE, {
         Player* player = va_arg(args, Player*);
         ItemID heldItemId = static_cast<ItemID>(player->heldItemId);
-        if ((heldItemId == ITEM_SWORD_KOKIRI) || (heldItemId == ITEM_SWORD_MASTER)) {
+        if ((heldItemId == ITEM_SWORD_KOKIRI) || (heldItemId == ITEM_SWORD_MASTER) ||
+            RsGear_IsSword(heldItemId)) {
             *should = false;
         }
     });
